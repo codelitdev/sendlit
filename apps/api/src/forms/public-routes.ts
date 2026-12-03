@@ -6,6 +6,7 @@ import { escapeHtml } from "../utils/html";
 import {
   confirmationSenderIssue,
   confirmSignup,
+  FORM_UNAVAILABLE,
   getPublicForm,
   type SignupForm,
   submitSignup,
@@ -46,8 +47,6 @@ function safeRedirect(form: SignupForm): string | null {
 }
 
 const wantsHtml = (req: Request) => !req.is("application/json");
-
-const CANT_SEND = "This form can't accept signups right now. Please try again later.";
 
 // The emailed link lands on a page with a button, so link scanners that
 // open it don't subscribe anyone.
@@ -142,7 +141,9 @@ router.post("/f/:formId", async (req: Request, res: Response) => {
       if (outcome === "rate_limited")
         return res.status(429).json({ error: "too_many_requests" });
       if (outcome === "unavailable")
-        return res.status(503).json({ error: "form_unavailable", message: CANT_SEND });
+        return res
+          .status(503)
+          .json({ error: "form_unavailable", message: FORM_UNAVAILABLE });
       return res.status(200).json({ status: outcome });
     }
     if (outcome === "invalid") {
@@ -169,7 +170,7 @@ router.post("/f/:formId", async (req: Request, res: Response) => {
       return res
         .status(503)
         .type("html")
-        .send(formPage(found.form.formId, found.teamName, CANT_SEND));
+        .send(formPage(found.form.formId, found.teamName, FORM_UNAVAILABLE));
     }
     const redirect = safeRedirect(found.form);
     if (redirect) return res.redirect(303, redirect);

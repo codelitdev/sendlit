@@ -84,6 +84,8 @@ import {
   createSignupFormBodySchema,
   signupFormSchema,
   signupFormSenderErrorSchema,
+  signupFormSubmissionSchema,
+  submitSignupFormBodySchema,
   updateSignupFormBodySchema,
 } from "./schemas/forms";
 import {
@@ -2274,6 +2276,23 @@ const formsContract = c.router(
       path: "/forms/:formId",
       responses: { 204: c.noBody(), 404: errorSchema },
       summary: "Delete a signup form",
+    },
+    submit: {
+      method: "POST",
+      path: "/forms/:formId/submissions",
+      body: submitSignupFormBodySchema,
+      responses: {
+        200: signupFormSubmissionSchema,
+        400: errorSchema,
+        404: errorSchema,
+        429: errorSchema,
+        503: signupFormSenderErrorSchema.extend({
+          error: z.literal("form_unavailable"),
+        }),
+      },
+      summary: "Submit a signup to a form",
+      description:
+        "Signs someone up through the form from your own server, for a signup page you host yourself. It works like a submission to the form's public URL: double opt-in forms email the confirmation link and subscribe only once it's clicked, single opt-in never resubscribes someone who unsubscribed, and suppressed or disposable addresses are dropped quietly. A double opt-in form doesn't email someone who is already subscribed. Pass `clientIp` so the per-IP rate limit applies to the person, not your server. Fails with 400 `invalid_email`, 429 `too_many_requests`, or 503 `form_unavailable` when the team can't send the confirmation email.",
     },
   },
   { metadata: { tag: "Contacts" } },

@@ -65,6 +65,7 @@ new SendLit({
 | `sendlit.templates`      | `list`, `listSystem`, `get`, `create`, `update`, `duplicate`, `remove`                                                                                               |
 | `sendlit.sequences`      | Broadcasts and sequences: `create`, `list`, `listAll`, `get`, `update`, `remove`, `addEmail`, `updateEmail`, `publishChanges`, `discardChanges`, `emailVersions`, `restoreEmailVersion`, `removeEmail`, `start`, `pause`, `stats`, `deliveries`, `listAllDeliveries`, `subscribers`, `sendEmailTest` |
 | `sendlit.emails`         | Transactional email: `send`, `get`, `list`, `listAll`                                                                                                                |
+| `sendlit.forms`          | Signup forms: `list`, `get`, `create`, `update`, `remove`, and `submit` to sign someone up from your server (double opt-in forms email a confirmation link) |
 | `sendlit.events`         | Custom events: `track`, and `definitions.list`, `definitions.get`, `definitions.create`, `definitions.update`, `definitions.delete`                                  |
 | `sendlit.provisioning`   | Organization key only: `provisionTeam`, `getTeam`, `updateTeam`, `createTeamKey`, `suspendTeam`, `resumeTeam`, `archiveTeam`, `getTeamUsage`                         |
 | `sendlit.suppressions`   | `list`, `listAll`, `get`, `release`                                                                                                                                  |

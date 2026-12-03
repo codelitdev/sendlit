@@ -1,11 +1,18 @@
-import { createSignupFormBodySchema, signupFormSchema } from "@sendlit/api-contract";
+import {
+  createSignupFormBodySchema,
+  signupFormSchema,
+  signupFormSubmissionSchema,
+  submitSignupFormBodySchema,
+} from "@sendlit/api-contract";
 import { z } from "zod";
 import {
   createForm,
   deleteForm,
+  FORM_UNAVAILABLE,
   FormSenderError,
   getForm,
   listForms,
+  submitToTeamForm,
   toPublicForms,
   updateForm,
 } from "../../forms/queries";
@@ -114,6 +121,42 @@ export const formTools = (): SendLitMcpTool[] => [
       return (await deleteForm(context.teamId, args.formId))
         ? { deleted: true }
         : notFound();
+    },
+  }),
+
+  dedicatedTool({
+    name: "submit_signup_form",
+    title: "Submit Signup Form",
+    operationId: "forms.submit",
+    risk: "write",
+    description:
+      "Signs someone up through a signup form, as if they had filled it in: a double opt-in form emails them a confirmation link (unless they're already subscribed) and subscribes them once they click it; single opt-in subscribes new addresses straight away. Suppressed and disposable addresses are dropped quietly. Fails with invalid_email, too_many_requests, or form_unavailable when the team can't send the confirmation email.",
+    inputSchema: submitSignupFormBodySchema.extend({ formId: z.string() }),
+    outputSchema: signupFormSubmissionSchema,
+    annotations: { openWorldHint: true },
+    async handler({ context, args }) {
+      const { formId, clientIp, ...signup } = args;
+      const outcome = await submitToTeamForm({
+        teamId: context.teamId,
+        formId,
+        ...signup,
+        ip: clientIp ?? null,
+      });
+      switch (outcome) {
+        case "not_found":
+          return notFound();
+        case "invalid":
+          return toolError("validation_failed", { reason: "invalid_email" });
+        case "rate_limited":
+          return toolError("rate_limited", { reason: "too_many_requests" });
+        case "unavailable":
+          return toolError("conflict", {
+            reason: "form_unavailable",
+            message: FORM_UNAVAILABLE,
+          });
+        default:
+          return { status: outcome };
+      }
     },
   }),
 ];

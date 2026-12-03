@@ -53,3 +53,30 @@ export const createSignupFormBodySchema = z.object({
 export const updateSignupFormBodySchema = createSignupFormBodySchema.partial();
 
 export type SignupFormInput = z.infer<typeof createSignupFormBodySchema>;
+
+/** A signup submitted by the team's own server (for example a platform
+ * collecting emails on its own pages) instead of the hosted form. */
+export const submitSignupFormBodySchema = z.object({
+  email: z.string().trim().min(1).max(254),
+  name: z.string().trim().max(200).optional(),
+  clientIp: z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .optional()
+    .describe(
+      "IP address of the person signing up. Per-IP rate limits apply to it; without it they apply to the calling server.",
+    ),
+});
+
+export const signupFormSubmissionSchema = z.object({
+  status: z
+    .enum(["confirmation_sent", "subscribed"])
+    .describe(
+      "`confirmation_sent` for double opt-in forms, `subscribed` for single opt-in. The same for every address, accepted or quietly dropped.",
+    ),
+});
+
+export type SubmitSignupFormInput = z.infer<typeof submitSignupFormBodySchema>;
+export type SignupFormSubmission = z.infer<typeof signupFormSubmissionSchema>;

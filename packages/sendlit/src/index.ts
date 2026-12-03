@@ -4,6 +4,7 @@ export * from "./resources/contacts";
 export * from "./resources/delivery-events";
 export * from "./resources/emails";
 export * from "./resources/events";
+export * from "./resources/forms";
 export * from "./resources/overview";
 export * from "./resources/provisioning";
 export * from "./resources/segments";

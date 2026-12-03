@@ -96,6 +96,7 @@ const operationScopes = {
   "forms.get": MCP_SCOPES.contactsRead,
   "forms.update": MCP_SCOPES.contactsWrite,
   "forms.remove": MCP_SCOPES.contactsWrite,
+  "forms.submit": MCP_SCOPES.contactsWrite,
   "contacts.export": MCP_SCOPES.contactsRead,
   "sequences.sendEmailTest": MCP_SCOPES.sequencesWrite,
   "sequences.removeEmail": MCP_SCOPES.sequencesWrite,
