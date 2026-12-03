@@ -8,6 +8,7 @@ import {
 import { and, count, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { fireEvent } from "../automation/fire-event";
 import { EventType } from "../config/constants";
+import type { ConsentContext } from "../contacts/consent-context";
 import {
   afterContactCreated,
   afterContactUpdated,
@@ -185,10 +186,13 @@ export async function trackEvent({
   teamId,
   source,
   body,
+  consent,
 }: {
   teamId: string;
   source: EventSource;
   body: TrackEventBody;
+  /** Recorded as the opt-in of a contact this event creates. */
+  consent: ConsentContext;
 }): Promise<TrackEventResult> {
   const name = body.eventName;
   const properties = (body.properties ?? {}) as Record<string, unknown>;
@@ -244,6 +248,10 @@ export async function trackEvent({
           email: body.email!,
           name: body.contact?.name,
           customFields: (body.contact?.customFields ?? {}) as CustomFields,
+          consent: {
+            ...consent,
+            source: consent.source ?? `event:${name}`.slice(0, 64),
+          },
         });
         current = result.contact;
         created = result.created;
@@ -254,9 +262,7 @@ export async function trackEvent({
           teamId,
           current.contactId,
           contactPatch!,
-          {
-            mergeCustomFields: true,
-          },
+          { mergeCustomFields: true, consent: null },
         );
         if (updated) current = updated.row;
       }

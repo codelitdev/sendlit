@@ -14,6 +14,8 @@ export const contactImportFields = [
   "tags",
   "status",
   "created_at",
+  /** When the person opted in; kept as a claimed time in the consent history. */
+  "opted_in_at",
   /** Each value becomes a `<column>:<value>` tag, e.g. beehiiv's `tier`. */
   "tag_from_value",
   "custom_field",
@@ -59,18 +61,30 @@ headers("created_at", [
   "created",
   "created_date",
   "date_added",
+  "signup_date",
+  "sign_up_date",
+  "joined_at",
+]);
+headers("opted_in_at", [
+  "opted_in_at",
+  "optin_time",
+  "opt_in_time",
+  "opt_in_date",
+  "confirm_time",
   "subscribed_at",
   "subscribe_date",
   "subscription_date",
-  "signup_date",
-  "sign_up_date",
-  "optin_time",
-  "confirm_time",
-  "joined_at",
+  "consent_date",
 ]);
 headers("tag_from_value", ["tier", "plan", "subscription_tier"]);
-// Written by SendLit's own export; the suppression list carries it.
-headers("ignore", ["suppression_reason"]);
+// Written by SendLit's own export; the suppression list and consent history
+// carry them.
+headers("ignore", [
+  "suppression_reason",
+  "consent_channel",
+  "consent_source",
+  "consent_wording",
+]);
 
 /** The SendLit field a column header most likely holds; anything
  * unrecognised becomes a custom field keyed by its normalized header. */

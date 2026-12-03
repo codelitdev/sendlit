@@ -93,6 +93,7 @@ describe("MCP track_event", () => {
     expect(trackEvent).toHaveBeenCalledWith({
       teamId: "team-1",
       source: "mcp",
+      consent: expect.objectContaining({ channel: "mcp" }),
       body: expect.objectContaining({
         email: "a@example.com",
         eventName: "course purchased",

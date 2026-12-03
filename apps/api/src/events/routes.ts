@@ -5,6 +5,7 @@ import rateLimit from "express-rate-limit";
 import { requireAuth } from "../auth/middleware";
 import { requireTeam } from "../auth/require-team";
 import { isPlanGateError } from "../billing/errors";
+import { requestConsentContext } from "../contacts/consent-context";
 import {
   createEventDefinition,
   deleteEventDefinition,
@@ -68,6 +69,7 @@ const impl = s.router(contract.events, {
         teamId: (req as any).teamId,
         source: sourceOf(req),
         body,
+        consent: requestConsentContext(req),
       });
       return { status: 202, body: result };
     } catch (err) {

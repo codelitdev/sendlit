@@ -60,7 +60,7 @@ new SendLit({
 
 | Resource                 | Methods                                                                                                                                                              |
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sendlit.contacts`       | `create`, `list`, `listAll`, `get`, `update`, `remove`, `addTag`, `removeTag`, `deliveries`, `events`                                                                |
+| `sendlit.contacts`       | `create`, `list`, `listAll`, `get`, `update`, `remove`, `addTag`, `removeTag`, `deliveries`, `events`, `consent`, `import`                                           |
 | `sendlit.segments`       | `create`, `list`, `get`, `update`, `remove`                                                                                                                          |
 | `sendlit.templates`      | `list`, `listSystem`, `get`, `create`, `update`, `duplicate`, `remove`                                                                                               |
 | `sendlit.sequences`      | Broadcasts and sequences: `create`, `list`, `listAll`, `get`, `update`, `remove`, `addEmail`, `updateEmail`, `publishChanges`, `discardChanges`, `emailVersions`, `restoreEmailVersion`, `removeEmail`, `start`, `pause`, `stats`, `deliveries`, `listAllDeliveries`, `subscribers`, `sendEmailTest` |
@@ -89,6 +89,42 @@ Request and response types are exported too, for example `Contact`,
 - Tags passed to `create` don't fire `tag:added`. Use `subscriber:added` as
   the onboarding trigger, or call `addTag` after creating the contact if you
   want a tag trigger.
+
+### Consent records
+
+Every change to a contact's subscription is kept in its consent history, as
+proof of consent (GDPR Art. 7). Pass what the person agreed to with `create`
+or `update`, and read the history with `contacts.consent`:
+
+```ts
+const contact = await sendlit.contacts.create({
+    email: user.email,
+    consent: {
+        source: "checkout", // your own name for where consent was collected
+        wording: "Email me about new courses", // the exact checkbox text
+        actor: "contact", // the person ticked the box themself
+        ipAddress: request.ip,
+        userAgent: request.headers["user-agent"],
+    },
+});
+
+// Opting in again (or out) later:
+await sendlit.contacts.update(contact.contactId, {
+    subscribed: true,
+    consent: { source: "account_settings", wording: "Send me news", actor: "contact" },
+});
+
+const history = await sendlit.contacts.consent(contact.contactId);
+```
+
+- `create` records consent only when it creates the contact. For an existing
+  contact, call `update` with `subscribed`.
+- `update` records an event when `subscribed` changes, or when you pass
+  `consent` with `subscribed` to record an unchanged choice again.
+- `consentedAt` back-dates the event to when the person agreed, as a claimed
+  time next to the time SendLit recorded it.
+- `contacts.import` needs `consentConfirmed: true` when any row is imported
+  subscribed.
 
 ### Custom events
 

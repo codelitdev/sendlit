@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, mock, vi } from "bun:test";
 import { eq } from "drizzle-orm";
+import { testConsent } from "../test/fixtures";
 
 mock.module("../db/client", async () => {
   const { makeTestDb } = await import("../test/db");
@@ -238,6 +239,8 @@ describe("bulk contact deletion", () => {
     });
 
     const imported = await importContacts({
+      actor: testConsent,
+      consentConfirmed: true,
       teamId: team.id,
       contacts: [{ email: "gone@example.com", status: "subscribed" }],
     });
@@ -251,7 +254,11 @@ describe("bulk contact deletion", () => {
 
     // Re-adding it by hand still can't be mailed: sends check the list.
     await deleteContact(team.id, reimported.contactId);
-    await createContact({ teamId: team.id, email: "gone@example.com" });
+    await createContact({
+      consent: testConsent,
+      teamId: team.id,
+      email: "gone@example.com",
+    });
     expect(await isRecipientSuppressed(team.id, "gone@example.com")).toBe(true);
   });
 

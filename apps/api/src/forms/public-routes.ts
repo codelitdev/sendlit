@@ -14,10 +14,15 @@ import {
 
 const router = Router();
 
+/** What the hosted page asks the person to agree to; kept in their
+ * consent record as the wording they saw. */
+export const hostedFormWording = (teamName: string) =>
+  `Subscribe to ${teamName}: get emails from ${teamName}. You can unsubscribe at any time.`;
+
 const formPage = (formId: string, teamName: string, message = "") =>
   page(
     `Subscribe to ${teamName}`,
-    `<h1>Subscribe to ${escapeHtml(teamName)}</h1>${message ? `<p>${escapeHtml(message)}</p>` : ""}<form method="post" action="/f/${encodeURIComponent(formId)}" style="display:grid;gap:.75rem;text-align:left"><label>Email<br><input type="email" name="email" required style="width:100%;padding:.5rem;box-sizing:border-box"></label><label>Name (optional)<br><input type="text" name="name" style="width:100%;padding:.5rem;box-sizing:border-box"></label><input type="text" name="website" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true"><button type="submit">Subscribe</button></form>`,
+    `<h1>Subscribe to ${escapeHtml(teamName)}</h1><p>Get emails from ${escapeHtml(teamName)}. You can unsubscribe at any time.</p>${message ? `<p>${escapeHtml(message)}</p>` : ""}<form method="post" action="/f/${encodeURIComponent(formId)}" style="display:grid;gap:.75rem;text-align:left"><label>Email<br><input type="email" name="email" required style="width:100%;padding:.5rem;box-sizing:border-box"></label><label>Name (optional)<br><input type="text" name="name" style="width:100%;padding:.5rem;box-sizing:border-box"></label><input type="text" name="website" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true"><input type="hidden" name="consent_wording" value="${escapeHtml(hostedFormWording(teamName))}"><button type="submit">Subscribe</button></form>`,
   );
 
 const donePage = (teamName: string, doubleOptIn: boolean) =>
@@ -64,7 +69,10 @@ router.get("/f/confirm/:token", (_req: Request, res: Response) => {
 // The click on the confirmation page; a GET (as link scanners do) never subscribes.
 router.post("/f/confirm/:token", async (req: Request, res: Response) => {
   try {
-    const { status, form } = await confirmSignup(req.params.token);
+    const { status, form } = await confirmSignup(req.params.token, undefined, {
+      ip: req.ip,
+      userAgent: req.get("user-agent"),
+    });
     if (status !== "confirmed" || !form) {
       return res
         .status(404)
@@ -134,6 +142,15 @@ router.post("/f/:formId", async (req: Request, res: Response) => {
             email: String(body.email ?? ""),
             name: typeof body.name === "string" ? body.name : null,
             ip: req.ip,
+            consent: {
+              // Embedded forms may post the text their checkbox or button
+              // shows, the way the hosted page does.
+              wording:
+                typeof body.consent_wording === "string"
+                  ? body.consent_wording.trim() || null
+                  : null,
+              userAgent: req.get("user-agent") ?? null,
+            },
           });
     if (!wantsHtml(req)) {
       if (outcome === "invalid")

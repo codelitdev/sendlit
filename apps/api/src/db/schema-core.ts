@@ -20,6 +20,14 @@ import {
 } from "drizzle-orm/pg-core";
 import { genId, genPublicId } from "./id";
 
+/** Consent details captured at a double opt-in form submission. */
+export type SignupConsent = {
+  source?: string;
+  wording?: string;
+  ipAddress?: string;
+  userAgent?: string;
+};
+
 /** A `CHECK` enforcing that a public-id column always carries its resource's
  * prefix (`cnt_`, `seq_`, ...) — defense in depth alongside `genPublicId()`,
  * so a malformed value can never be inserted even by code that bypasses it
@@ -825,6 +833,71 @@ export const contacts = pgTable(
       table.email,
     ),
     contactIdCheck: publicIdCheck("contacts_contact_id_check", table.contactId, "cnt"),
+  }),
+);
+
+/** Proof of consent (GDPR Art. 7(1)): an append-only history of every
+ * opt-in, opt-out and suppression of a contact. `contacts.subscribed` stays
+ * the current state and every change to it adds one row in the same
+ * transaction (`contacts/consent.ts`). Rows are never updated; they are
+ * deleted with their contact (or team). Contacts that predate this table got
+ * one `pre_tracking` row holding their state at migration time, so no
+ * history is invented. `contactId` is the contact's *internal* id. */
+export const contactConsentEvents = pgTable(
+  "contact_consent_events",
+  {
+    id: uuid("id").$defaultFn(genId).primaryKey(),
+    consentEventId: text("consent_event_id")
+      .notNull()
+      .unique()
+      .$defaultFn(() => genPublicId("cev")),
+    teamId: uuid("team_id")
+      .notNull()
+      .references(() => teams.id, { onDelete: "cascade" }),
+    contactId: uuid("contact_id")
+      .notNull()
+      .references(() => contacts.id, { onDelete: "cascade" }),
+    action: text("action").notNull(), // opt_in | opt_out | suppressed
+    channel: text("channel").notNull(), // see `consentChannels` in the API contract
+    // The client app's own label (`checkout`, `storefront_signup`), or the
+    // suppression reason for `suppression` events.
+    source: text("source"),
+    wording: text("wording"),
+    // When the caller or the imported file says it happened; a claim.
+    consentedAt: timestamp("consented_at", { withTimezone: true }),
+    actorType: text("actor_type").notNull(), // contact | member | api_key | system
+    actorUserId: text("actor_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    apiKeyId: text("api_key_id"), // public `tak_...` id; keys can be deleted
+    externalActorId: text("external_actor_id"),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    formId: text("form_id"), // public `frm_...` id
+    doubleOptIn: boolean("double_opt_in"),
+    importId: text("import_id"),
+    importConfirmed: boolean("import_confirmed"),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    consentEventIdCheck: publicIdCheck(
+      "contact_consent_events_consent_event_id_check",
+      table.consentEventId,
+      "cev",
+    ),
+    contactRecordedIdx: index("contact_consent_events_contact_id_recorded_at_idx").on(
+      table.contactId,
+      table.recordedAt,
+    ),
+    teamIdx: index("contact_consent_events_team_id_idx").on(table.teamId),
+    actionCheck: check(
+      "contact_consent_events_action_check",
+      sql`${table.action} IN ('opt_in', 'opt_out', 'suppressed')`,
+    ),
+    actorTypeCheck: check(
+      "contact_consent_events_actor_type_check",
+      sql`${table.actorType} IN ('contact', 'member', 'api_key', 'system')`,
+    ),
   }),
 );
 
@@ -2661,6 +2734,9 @@ export const signupConfirmations = pgTable(
       .references(() => signupForms.id, { onDelete: "cascade" }),
     email: text("email").notNull(),
     name: text("name"),
+    // What the person agreed to when they submitted the form, recorded in
+    // their consent history once they confirm.
+    consent: jsonb("consent").$type<SignupConsent>(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

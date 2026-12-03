@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { isIP } from "node:net";
 import {
   SIGNUP_CONFIRMATION_TOKEN_PLACEHOLDER,
   SIGNUP_CONFIRMATION_URL_PLACEHOLDER,
@@ -6,9 +7,15 @@ import {
 } from "@sendlit/api-contract";
 import { and, asc, eq, gt, isNull } from "drizzle-orm";
 import { emailDomain, isDisposableDomain } from "../abuse/email-domains";
+import type { ConsentContext } from "../contacts/consent-context";
 import { createContact, findContactByEmail, updateContact } from "../contacts/queries";
 import { db } from "../db/client";
-import { signupConfirmations, signupForms, teams } from "../db/schema";
+import {
+  type SignupConsent,
+  signupConfirmations,
+  signupForms,
+  teams,
+} from "../db/schema";
 import { resolveDeliverySource } from "../delivery/queries";
 import { getActiveSuppressionReasons } from "../delivery-feedback/suppression-queries";
 import { captureError, captureEvent } from "../observability";
@@ -201,10 +208,44 @@ export type SignupOutcome =
   | "invalid"
   | "unavailable";
 
+/** What a signup through a form records: the wording and place the
+ * person saw, and their IP and browser. */
+export type FormConsentInput = {
+  source?: string | null;
+  wording?: string | null;
+  userAgent?: string | null;
+};
+
+const validIp = (ip: string | null | undefined) => (ip && isIP(ip) ? ip : null);
+
+function formConsent(
+  form: SignupForm,
+  doubleOptIn: boolean,
+  details: SignupConsent,
+): ConsentContext {
+  return {
+    channel: "form",
+    actorType: "contact",
+    formId: form.formId,
+    doubleOptIn,
+    source: details.source ?? null,
+    wording: details.wording ?? null,
+    ipAddress: validIp(details.ipAddress),
+    userAgent: details.userAgent ?? null,
+    // Confirming a form again is a fresh opt-in worth keeping as proof.
+    reaffirmed: true,
+  };
+}
+
 /** Subscribes (or resubscribes) a contact through a form and adds its tags.
  * Creating the contact fires "subscriber added" sequences, e.g. a welcome
  * email. */
-async function subscribe(form: SignupForm, email: string, name?: string | null) {
+async function subscribe(
+  form: SignupForm,
+  email: string,
+  name: string | null | undefined,
+  consent: ConsentContext,
+) {
   const existing = await findContactByEmail(form.teamId, email);
   if (!existing) {
     await createContact({
@@ -212,14 +253,20 @@ async function subscribe(form: SignupForm, email: string, name?: string | null) 
       email,
       name: name || undefined,
       tags: form.tags,
+      consent,
     });
     return;
   }
-  await updateContact(form.teamId, existing.contactId, {
-    subscribed: true,
-    tags: [...new Set([...existing.tags, ...form.tags])],
-    ...(name && !existing.name && { name }),
-  });
+  await updateContact(
+    form.teamId,
+    existing.contactId,
+    {
+      subscribed: true,
+      tags: [...new Set([...existing.tags, ...form.tags])],
+      ...(name && !existing.name && { name }),
+    },
+    consent,
+  );
 }
 
 /**
@@ -238,8 +285,17 @@ export async function submitSignup(input: {
   name?: string | null;
   ip?: string | null;
   confirmation?: SignupConfirmationOptions;
+  consent?: FormConsentInput;
 }): Promise<SignupOutcome> {
   const email = normalizeEmail(input.email);
+  const consent: SignupConsent = {
+    ...(input.consent?.source && { source: input.consent.source }),
+    ...(input.consent?.wording && { wording: input.consent.wording.slice(0, 2_000) }),
+    ...(validIp(input.ip) && { ipAddress: validIp(input.ip)! }),
+    ...(input.consent?.userAgent && {
+      userAgent: input.consent.userAgent.slice(0, 512),
+    }),
+  };
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return "invalid";
   const name = input.name?.trim().slice(0, 200) || null;
   const formKey = input.form.formId;
@@ -261,7 +317,9 @@ export async function submitSignup(input: {
 
   if (!input.form.doubleOptIn) {
     const existing = await findContactByEmail(input.form.teamId, email);
-    if (!existing) await subscribe(input.form, email, name);
+    if (!existing) {
+      await subscribe(input.form, email, name, formConsent(input.form, false, consent));
+    }
     captureEvent({
       event: "signup_form_subscribed",
       source: "forms.submit",
@@ -288,6 +346,7 @@ export async function submitSignup(input: {
     formId: input.form.id,
     email,
     name,
+    consent,
     expiresAt: new Date(Date.now() + CONFIRMATION_TTL_MS),
   });
   const link = input.confirmation?.url
@@ -335,10 +394,13 @@ export async function submitSignup(input: {
 }
 
 /** Completes a double opt-in signup from the emailed link. `scope` limits
- * it to one team's form, for confirmations arriving through the API. */
+ * it to one team's form, for confirmations arriving through the API.
+ * `click` is the confirming person's IP and browser; the consent record
+ * falls back to the ones from the signup when it's unknown. */
 export async function confirmSignup(
   token: string,
   scope?: { teamId: string; formId: string },
+  click: { ip?: string | null; userAgent?: string | null } = {},
 ): Promise<{ status: "confirmed" | "invalid"; form?: SignupForm }> {
   const [row] = await db
     .select({ confirmation: signupConfirmations, form: signupForms })
@@ -368,7 +430,17 @@ export async function confirmSignup(
       )
       .returning({ id: signupConfirmations.id });
     if (claimed) {
-      await subscribe(row.form, row.confirmation.email, row.confirmation.name);
+      const signup = row.confirmation.consent ?? {};
+      await subscribe(
+        row.form,
+        row.confirmation.email,
+        row.confirmation.name,
+        formConsent(row.form, true, {
+          ...signup,
+          ...(validIp(click.ip) && { ipAddress: click.ip! }),
+          ...(click.userAgent && { userAgent: click.userAgent.slice(0, 512) }),
+        }),
+      );
       captureEvent({
         event: "signup_form_confirmed",
         source: "forms.confirm",
@@ -389,6 +461,7 @@ export async function submitToTeamForm(input: {
   name?: string | null;
   ip?: string | null;
   confirmation?: SignupConfirmationOptions;
+  consent?: FormConsentInput;
 }): Promise<SignupOutcome | "not_found"> {
   const found = await getPublicForm(input.formId);
   if (!found || found.form.teamId !== input.teamId) return "not_found";
@@ -411,5 +484,6 @@ export async function submitToTeamForm(input: {
     name: input.name,
     ip: input.ip,
     confirmation: input.confirmation,
+    consent: input.consent,
   });
 }

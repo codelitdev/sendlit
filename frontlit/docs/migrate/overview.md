@@ -28,7 +28,10 @@ it under **Contacts → Import**; see [Import contacts](/docs/email-marketing/co
    [Domain authentication](/docs/email-marketing/domain-authentication).
 4. **Import the CSV** under **Contacts → Import**. Check the column mapping,
    and add a tag such as `beehiiv` to everyone so you can find them later.
-   Unsubscribed, bounced and complained contacts stay that way.
+   Unsubscribed, bounced and complained contacts stay that way. Confirm that
+   these people agreed to receive marketing email from you; the importer
+   keeps it, with the export's opt-in dates, in each contact's
+   [consent record](/docs/email-marketing/contacts#consent-records).
 5. **Recreate signup forms and your welcome email.** Create a
    [signup form](/docs/email-marketing/signup-forms) and replace the old embed on
    your site. Rebuild your welcome email as a [sequence](/docs/email-marketing/sequences)

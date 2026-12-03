@@ -12,7 +12,8 @@ describe("guessContactImportField", () => {
     expect(guessContactImportField("First Name")).toBe("first_name");
     expect(guessContactImportField("LNAME")).toBe("last_name");
     expect(guessContactImportField("status")).toBe("status");
-    expect(guessContactImportField("OPTIN_TIME")).toBe("created_at");
+    expect(guessContactImportField("OPTIN_TIME")).toBe("opted_in_at");
+    expect(guessContactImportField("subscribed_at")).toBe("opted_in_at");
     expect(guessContactImportField("created_at")).toBe("created_at");
     expect(guessContactImportField("tier")).toBe("tag_from_value");
     expect(guessContactImportField("TAGS")).toBe("tags");

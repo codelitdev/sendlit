@@ -90,6 +90,24 @@ const cases: Case[] = [
     { method: "DELETE", path: "/contacts/con_1/tags/vip" },
   ],
   [
+    "contacts.consent",
+    (s) => s.contacts.consent("con_1"),
+    { method: "GET", path: "/contacts/con_1/consent" },
+  ],
+  [
+    "contacts.import",
+    (s) =>
+      s.contacts.import({
+        contacts: [{ email: "a@example.com" }],
+        consentConfirmed: true,
+      }),
+    {
+      method: "POST",
+      path: "/contacts/import",
+      body: { contacts: [{ email: "a@example.com" }], consentConfirmed: true },
+    },
+  ],
+  [
     "contacts.deliveries",
     (s) => s.contacts.deliveries("con_1"),
     { method: "GET", path: "/contacts/con_1/deliveries" },

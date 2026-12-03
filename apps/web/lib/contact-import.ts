@@ -2,6 +2,7 @@ import {
   type ContactImportField,
   type ContactImportStatus,
   normalizeImportHeader,
+  normalizeImportStatus,
 } from "@sendlit/api-contract";
 import type { ImportContactRow } from "@/lib/api";
 
@@ -61,7 +62,17 @@ export function toImportRows(
         ? first("status") !== undefined && { status: first("status") }
         : fileStatus !== "subscribed" && { status: fileStatus }),
       ...(first("created_at") && { createdAt: first("created_at") }),
+      ...(first("opted_in_at") && { optedInAt: first("opted_in_at") }),
       ...(Object.keys(customFields).length > 0 && { customFields }),
     };
+  });
+}
+
+/** Whether any row would be imported subscribed, which needs the
+ * importer's confirmation that these people agreed to marketing email. */
+export function importsSubscribed(rows: ImportContactRow[]): boolean {
+  return rows.some((row) => {
+    const result = normalizeImportStatus(row.status);
+    return "status" in result && result.status === "subscribed";
   });
 }

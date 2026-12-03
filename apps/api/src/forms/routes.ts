@@ -81,6 +81,7 @@ const impl = s.router(contract.forms, {
       name: body.name,
       ip: body.clientIp ?? req.ip,
       confirmation: body.confirmation,
+      consent: body.consent,
     });
     switch (outcome) {
       case "not_found":
@@ -103,10 +104,11 @@ const impl = s.router(contract.forms, {
     if (!(await getForm(teamId, params.formId))) {
       return { status: 404, body: { error: "Form not found" } };
     }
-    const { status } = await confirmSignup(body.token, {
-      teamId,
-      formId: params.formId,
-    });
+    const { status } = await confirmSignup(
+      body.token,
+      { teamId, formId: params.formId },
+      { ip: body.clientIp, userAgent: body.userAgent },
+    );
     if (status !== "confirmed") {
       return { status: 400, body: { error: "invalid_token" } };
     }

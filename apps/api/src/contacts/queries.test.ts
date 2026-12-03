@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
+import { testConsent } from "../test/fixtures";
 
 mock.module("../db/client", async () => {
   const { makeTestDb } = await import("../test/db");
@@ -38,11 +39,13 @@ describe("contact queries", () => {
     const { team } = await seedTeamAndContact(tdb);
 
     const first = await createContact({
+      consent: testConsent,
       teamId: team.id,
       email: "  ADA@Example.COM ",
       name: "Ada",
     });
     const second = await createContact({
+      consent: testConsent,
       teamId: team.id,
       email: "ada@example.com",
       name: "Changed",
@@ -76,15 +79,25 @@ describe("contact queries", () => {
       1,
     );
     expect(
-      await updateContact(two.team.id, one.contact.contactId, {
-        name: "Wrong tenant",
-      }),
+      await updateContact(
+        two.team.id,
+        one.contact.contactId,
+        {
+          name: "Wrong tenant",
+        },
+        testConsent,
+      ),
     ).toBeNull();
     expect(
-      await updateContact(one.team.id, one.contact.contactId, {
-        name: "Ada Updated",
-        subscribed: false,
-      }),
+      await updateContact(
+        one.team.id,
+        one.contact.contactId,
+        {
+          name: "Ada Updated",
+          subscribed: false,
+        },
+        testConsent,
+      ),
     ).toMatchObject({
       name: "Ada Updated",
       subscribed: false,
@@ -198,9 +211,14 @@ describe("contact queries", () => {
         },
       },
     });
-    await updateContact(team.id, contact.contactId, {
-      customFields: contact.customFields,
-    });
+    await updateContact(
+      team.id,
+      contact.contactId,
+      {
+        customFields: contact.customFields,
+      },
+      testConsent,
+    );
     const [basicRow] = await tdb
       .insert(contacts)
       .values({
@@ -220,15 +238,20 @@ describe("contact queries", () => {
 
     // Direct inserts bypass query helpers, so use updateContact to build
     // the custom-field index for the second row.
-    await updateContact(team.id, basicContactId, {
-      customFields: {
-        plan: "free",
-        score: 3,
-        activeCustomer: false,
-        "courselit.products": ["course_999"],
-        lastActiveAt: "2026-01-01T08:00:00.000Z",
+    await updateContact(
+      team.id,
+      basicContactId,
+      {
+        customFields: {
+          plan: "free",
+          score: 3,
+          activeCustomer: false,
+          "courselit.products": ["course_999"],
+          lastActiveAt: "2026-01-01T08:00:00.000Z",
+        },
       },
-    });
+      testConsent,
+    );
 
     expect(
       (

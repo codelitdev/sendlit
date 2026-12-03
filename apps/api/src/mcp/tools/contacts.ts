@@ -1,5 +1,7 @@
 import type { PlatformErrorCode } from "@codelitdev/platform";
 import {
+  consentHistorySchema,
+  consentInputSchema,
   contactDeletionSchema,
   contactFilterSchema,
   contactSelectionObjectSchema,
@@ -12,6 +14,8 @@ import {
 } from "@sendlit/api-contract";
 import { z } from "zod";
 import { countSelection, selectionCondition } from "../../contacts/bulk-delete";
+import { listConsentEvents } from "../../contacts/consent";
+import { consentContextFor } from "../../contacts/consent-context";
 import {
   getContactDeletion,
   startContactDeletion,
@@ -32,7 +36,7 @@ import {
 import type { ContactFilterWithAggregator } from "../../contacts/segment";
 import { getSegment } from "../../contacts/segments-queries";
 import { omitInternal } from "../../utils/public";
-import type { SendLitMcpTool } from "../context";
+import type { SendLitMcpContext, SendLitMcpTool } from "../context";
 import { dedicatedTool } from "../tool";
 import { isPlanGateError, notFound, planGateError, toolError } from "./responses";
 import {
@@ -65,6 +69,21 @@ function selectionError(status: number, body: Record<string, unknown>) {
   return toolError(SELECTION_ERROR_CODES[status] ?? "validation_failed", details);
 }
 
+function mcpConsentContext(
+  context: SendLitMcpContext,
+  input?: z.infer<typeof consentInputSchema>,
+) {
+  return consentContextFor(
+    {
+      authKind: context.authKind,
+      userId: context.user?.id,
+      apiKeyId: context.apiKeyId,
+    },
+    "mcp",
+    input,
+  );
+}
+
 export const contactTools = (): SendLitMcpTool[] => [
   dedicatedTool({
     name: "import_contacts",
@@ -72,7 +91,7 @@ export const contactTools = (): SendLitMcpTool[] => [
     operationId: "contacts.import",
     risk: "write",
     description:
-      "Imports up to 1000 contacts per call from another platform's export (beehiiv, Mailchimp, Substack, Kit, ...), matched by email. Pass each row's source status as-is (e.g. Active, Paused, Inactive, Pending, unsubscribed, cleaned): a status only gets stricter, so an import never re-subscribes anyone, bounced/complained rows are imported unsubscribed and suppressed, and paused contacts get the `paused` tag. Tags and custom fields merge into existing contacts and an earlier createdAt is kept. Imports don't trigger sequences. Returns created/updated/unchanged counts and the skipped rows with reasons.",
+      "Imports up to 1000 contacts per call from another platform's export (beehiiv, Mailchimp, Substack, Kit, ...), matched by email. Pass each row's source status as-is (e.g. Active, Paused, Inactive, Pending, unsubscribed, cleaned): a status only gets stricter, so an import never re-subscribes anyone, bounced/complained rows are imported unsubscribed and suppressed, and paused contacts get the `paused` tag. Tags and custom fields merge into existing contacts and an earlier createdAt is kept. Imports don't trigger sequences. When any row would be imported subscribed, consentConfirmed must be true: ask the user to confirm that these people agreed to receive marketing email from them, and never set it on your own. Pass each row's original opt-in time as optedInAt when the export has one. Returns the importId, created/updated/unchanged counts and the skipped rows with reasons.",
     inputSchema: importContactsBodySchema,
     outputSchema: importContactsResultSchema,
     annotations: { openWorldHint: false },
@@ -82,9 +101,17 @@ export const contactTools = (): SendLitMcpTool[] => [
           teamId: context.teamId,
           userId: context.user?.id,
           ...args,
+          actor: mcpConsentContext(context),
         });
       } catch (error) {
         if (isPlanGateError(error)) return planGateError(error);
+        if ((error as Error)?.message === "consent_confirmation_required") {
+          return toolError("validation_failed", {
+            reason: "consent_confirmation_required",
+            message:
+              "Ask the user to confirm that these people agreed to receive marketing email from them, then pass consentConfirmed: true.",
+          });
+        }
         throw error;
       }
     },
@@ -239,6 +266,23 @@ export const contactTools = (): SendLitMcpTool[] => [
   }),
 
   dedicatedTool({
+    name: "get_contact_consent",
+    title: "Get Contact Consent History",
+    operationId: "contacts.consent",
+    risk: "read",
+    description:
+      "Returns a contact's consent history, newest first: every opt-in, opt-out and suppression with how it reached SendLit (channel), where it was collected (source), the wording the person agreed to, who made it, and for forms and imports the IP address, user agent, double opt-in and import confirmation. A pre_tracking event means the contact existed before SendLit kept consent records.",
+    inputSchema: z.object({ contactId: z.string().describe("Contact ID") }),
+    outputSchema: consentHistorySchema,
+    annotations: { idempotentHint: true, openWorldHint: false },
+    async handler({ context, args }) {
+      const contact = await getContactByContactId(args.contactId);
+      if (!contact || contact.teamId !== context.teamId) return notFound();
+      return { items: await listConsentEvents(context.teamId, contact.id) };
+    },
+  }),
+
+  dedicatedTool({
     name: "create_contact",
     title: "Create Contact",
     operationId: "contacts.create",
@@ -254,12 +298,22 @@ export const contactTools = (): SendLitMcpTool[] => [
         .describe(
           "Arbitrary scalar or scalar-array attributes such as company, age, plan, roles, product ids, etc.",
         ),
+      consent: consentInputSchema
+        .optional()
+        .describe(
+          "How the person opted in (source, the wording they agreed to, when); recorded in their consent history",
+        ),
     }),
     outputSchema: contactSchema,
     annotations: { openWorldHint: false },
     async handler({ context, args }) {
       try {
-        const contact = await createContact({ teamId: context.teamId, ...args });
+        const { consent, ...input } = args;
+        const contact = await createContact({
+          teamId: context.teamId,
+          ...input,
+          consent: mcpConsentContext(context, consent),
+        });
         return omitInternal(contact);
       } catch (err: any) {
         if (isPlanGateError(err)) return planGateError(err);
@@ -286,13 +340,23 @@ export const contactTools = (): SendLitMcpTool[] => [
       customFields: customFieldsSchema
         .optional()
         .describe("Custom fields (replaces existing)"),
+      consent: consentInputSchema
+        .optional()
+        .describe(
+          "How the person opted in or out; recorded in their consent history when subscribed changes, or with subscribed set to re-record an unchanged choice",
+        ),
     }),
     outputSchema: contactSchema,
     annotations: { openWorldHint: false },
     async handler({ context, args }) {
-      const { contactId, ...patch } = args;
+      const { contactId, consent, ...patch } = args;
       try {
-        const contact = await updateContact(context.teamId, contactId, patch);
+        const contact = await updateContact(
+          context.teamId,
+          contactId,
+          patch,
+          mcpConsentContext(context, consent),
+        );
         if (!contact) return notFound();
         return omitInternal(contact);
       } catch (error) {

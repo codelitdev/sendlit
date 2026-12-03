@@ -43,7 +43,10 @@ it from the form's row, or link to it from anywhere.
 
 To put the form on your own website, choose **Embed** and paste the HTML. Style
 it as you like, but keep the field names: `email` (required), `name`
-(optional) and the hidden `website` field, which catches spam bots.
+(optional) and the hidden `website` field, which catches spam bots. The
+hidden `consent_wording` field is kept in each subscriber's
+[consent record](/docs/email-marketing/contacts#consent-records) as the text
+they agreed to, so make it match what your form says.
 
 ```html
 <form action="https://<your SendLit API>/f/frm_..." method="post">
@@ -51,6 +54,8 @@ it as you like, but keep the field names: `email` (required), `name`
   <input type="text" name="name" placeholder="Your name">
   <input type="text" name="website" tabindex="-1" autocomplete="off"
     style="position:absolute;left:-9999px" aria-hidden="true">
+  <input type="hidden" name="consent_wording"
+    value="Subscribe to our emails. You can unsubscribe at any time.">
   <button type="submit">Subscribe</button>
 </form>
 ```
@@ -61,7 +66,7 @@ From JavaScript, post JSON to the same URL; it allows cross-origin requests:
 await fetch("https://<your SendLit API>/f/frm_...", {
   method: "POST",
   headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({ email, name }),
+  body: JSON.stringify({ email, name, consent_wording: "Send me your newsletter" }),
 });
 // 200 { "status": "confirmation_sent" | "subscribed" }
 // 400 { "error": "invalid_email" }, 429 { "error": "too_many_requests" }

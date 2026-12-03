@@ -17,6 +17,8 @@ export type SendLitMcpContext = {
   teamId: string;
   /** The signed-in person for OAuth; `null` for a team API key. */
   user: User | null;
+  /** Public id of the team API key, for a team API key. */
+  apiKeyId?: string | null;
   /** OAuth scopes granted to the token; empty for a team API key. */
   scopes: readonly string[];
   requestId: string;
@@ -139,6 +141,7 @@ export async function resolveMcpContext({
       authKind: auth.kind,
       teamId,
       user: auth.user,
+      apiKeyId: auth.kind === "team_key" ? auth.apiKeyId : null,
       scopes: auth.kind === "oauth" ? auth.scopes : [],
       requestId: headerValue(headers, "x-request-id") ?? "",
     },

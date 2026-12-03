@@ -17,9 +17,13 @@ const mocks = {
   countSelection: vi.fn(),
   startContactDeletion: vi.fn(),
   getContactDeletion: vi.fn(),
+  listConsentEvents: vi.fn(),
 };
 
 mock.module("../../contacts/import", () => ({ importContacts: mocks.importContacts }));
+mock.module("../../contacts/consent", () => ({
+  listConsentEvents: mocks.listConsentEvents,
+}));
 // events.test.ts mocks the same module; bun shares mocks across files run
 // in one process, so both list every export either one needs.
 mock.module("../../contacts/queries", () => ({
@@ -92,6 +96,7 @@ describe("MCP contact tools", () => {
       "list_contacts",
       "get_contact",
       "get_contact_deliveries",
+      "get_contact_consent",
       "create_contact",
       "update_contact",
       "add_contact_tag",
@@ -146,6 +151,7 @@ describe("MCP contact tools", () => {
       teamId: "team-1",
       email: "reader@example.com",
       customFields: { plan: "pro" },
+      consent: expect.objectContaining({ channel: "mcp", actorType: "system" }),
     });
     expect(created).toMatchObject({
       createdAt: "2026-08-09T10:00:00.000Z",
@@ -187,9 +193,12 @@ describe("MCP contact tools", () => {
         error: { code: "not_found" },
       });
     }
-    expect(mocks.updateContact).toHaveBeenCalledWith("team-1", "cnt_1", {
-      name: "Ada",
-    });
+    expect(mocks.updateContact).toHaveBeenCalledWith(
+      "team-1",
+      "cnt_1",
+      { name: "Ada" },
+      expect.objectContaining({ channel: "mcp" }),
+    );
     expect(mocks.addTagToContact).toHaveBeenCalledWith("team-1", "cnt_1", "vip");
   });
 
@@ -412,5 +421,63 @@ describe("MCP contact tools", () => {
       error: { code: "forbidden", safeDetails: { reason: "insufficient_scope" } },
     });
     expect(mocks.deleteContact).not.toHaveBeenCalled();
+  });
+});
+
+describe("MCP consent", () => {
+  it("reads the team's own contact's consent history only", async () => {
+    mocks.getContactByContactId.mockResolvedValue({ id: "c-1", teamId: "team-1" });
+    mocks.listConsentEvents.mockResolvedValue([{ consentEventId: "cev_1" }]);
+    await expect(call("get_contact_consent", { contactId: "cnt_1" })).resolves.toEqual({
+      items: [{ consentEventId: "cev_1" }],
+    });
+    expect(mocks.listConsentEvents).toHaveBeenCalledWith("team-1", "c-1");
+
+    mocks.listConsentEvents.mockClear();
+    mocks.getContactByContactId.mockResolvedValue({ id: "c-2", teamId: "team-2" });
+    const other = await call("get_contact_consent", { contactId: "cnt_2" });
+    expect(other).toMatchObject({ error: { code: "not_found" } });
+    expect(mocks.listConsentEvents).not.toHaveBeenCalled();
+  });
+
+  it("records changes as MCP, by the key or the signed-in member", async () => {
+    mocks.updateContact.mockResolvedValue({ contactId: "cnt_1" });
+    await call(
+      "update_contact",
+      { contactId: "cnt_1", subscribed: false, consent: { source: "support_ticket" } },
+      { ...teamKeyContext, apiKeyId: "tak_1" },
+    );
+    expect(mocks.updateContact).toHaveBeenCalledWith(
+      "team-1",
+      "cnt_1",
+      { subscribed: false },
+      expect.objectContaining({
+        channel: "mcp",
+        actorType: "api_key",
+        apiKeyId: "tak_1",
+        source: "support_ticket",
+      }),
+    );
+
+    mocks.createContact.mockResolvedValue({ contactId: "cnt_2" });
+    await call("create_contact", { email: "a@example.com" }, oauthContext);
+    expect(mocks.createContact).toHaveBeenCalledWith(
+      expect.objectContaining({
+        consent: expect.objectContaining({
+          channel: "mcp",
+          actorType: "member",
+          actorUserId: "user-1",
+        }),
+      }),
+    );
+  });
+
+  it("explains a missing import confirmation", async () => {
+    mocks.importContacts.mockRejectedValue(new Error("consent_confirmation_required"));
+    const result = await call("import_contacts", {
+      contacts: [{ email: "a@example.com" }],
+    });
+    expect(result).toMatchObject({ error: { code: "validation_failed" } });
+    expect(JSON.stringify(result)).toContain("consent_confirmation_required");
   });
 });

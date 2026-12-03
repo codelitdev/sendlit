@@ -177,6 +177,8 @@ export function embedSnippet(form: SignupForm): string {
   <input type="text" name="name" placeholder="Your name">
   <!-- Leave this hidden field in place: it stops spam bots. -->
   <input type="text" name="website" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true">
+  <!-- Kept in each subscriber's consent record: match it to what your form says. -->
+  <input type="hidden" name="consent_wording" value="Subscribe to our emails. You can unsubscribe at any time.">
   <button type="submit">Subscribe</button>
 </form>`;
 }

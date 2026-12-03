@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { toImportRows } from "./contact-import";
+import { importsSubscribed, toImportRows } from "./contact-import";
 
 const csv = (headers: string[], rows: Record<string, string>[]) => ({
   fileName: "export.csv",
@@ -44,5 +44,35 @@ describe("toImportRows", () => {
     expect(toImportRows(file, mapping, "unsubscribed")).toEqual([
       { row: 2, email: "a@example.com", status: "Paused", tags: ["tier:premium"] },
     ]);
+  });
+});
+
+describe("consent on import", () => {
+  it("keeps the opt-in date and knows when the importer must confirm consent", () => {
+    const file = {
+      fileName: "members.csv",
+      headers: ["Email", "OPTIN_TIME", "Status"],
+      rows: [
+        {
+          Email: "a@example.com",
+          OPTIN_TIME: "2024-05-06 07:08:09",
+          Status: "subscribed",
+        },
+        { Email: "b@example.com", OPTIN_TIME: "", Status: "unsubscribed" },
+      ],
+    };
+    const mapping = {
+      Email: "email",
+      OPTIN_TIME: "opted_in_at",
+      Status: "status",
+    } as const;
+    const rows = toImportRows(file, mapping);
+    expect(rows[0].optedInAt).toBe("2024-05-06 07:08:09");
+    expect(rows[1]).not.toHaveProperty("optedInAt");
+    expect(importsSubscribed(rows)).toBe(true);
+    expect(importsSubscribed([rows[1]])).toBe(false);
+    expect(importsSubscribed(toImportRows(file, mapping, "subscribed").slice(1))).toBe(
+      false,
+    );
   });
 });

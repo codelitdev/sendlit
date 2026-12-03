@@ -40,7 +40,7 @@ import {
 } from "@/components/ui/table";
 import { type ImportContactsResult, importContacts } from "@/lib/api";
 import { ApiError } from "@/lib/api-client";
-import { type ParsedCsv, toImportRows } from "@/lib/contact-import";
+import { importsSubscribed, type ParsedCsv, toImportRows } from "@/lib/contact-import";
 
 /** Rows sent per request; the API accepts at most 1000. */
 const CHUNK_SIZE = 1000;
@@ -53,6 +53,7 @@ const FIELD_LABELS: Record<ContactImportField, string> = {
   tags: "Tags (comma-separated)",
   status: "Subscription status",
   created_at: "Signup date",
+  opted_in_at: "Opt-in date (consent record)",
   tag_from_value: "Tag from value",
   custom_field: "Custom field",
   ignore: "Don't import",
@@ -91,6 +92,7 @@ export function ImportContactsDialog({ onImported }: { onImported: () => void })
   const [mapping, setMapping] = useState<Record<string, ContactImportField>>({});
   const [tagsForAll, setTagsForAll] = useState("");
   const [importPending, setImportPending] = useState(false);
+  const [consentConfirmed, setConsentConfirmed] = useState(false);
   const [fileStatus, setFileStatus] = useState<ContactImportStatus>("subscribed");
   const [progress, setProgress] = useState(0);
   const [result, setResult] = useState<ImportContactsResult | null>(null);
@@ -102,6 +104,7 @@ export function ImportContactsDialog({ onImported }: { onImported: () => void })
     setMapping({});
     setTagsForAll("");
     setImportPending(false);
+    setConsentConfirmed(false);
     setFileStatus("subscribed");
     setProgress(0);
     setResult(null);
@@ -145,6 +148,10 @@ export function ImportContactsDialog({ onImported }: { onImported: () => void })
   const hasStatusColumn = csv
     ? csv.headers.some((header) => mapping[header] === "status")
     : false;
+  const needsConsent =
+    csv && emailColumns === 1
+      ? importsSubscribed(toImportRows(csv, mapping, fileStatus))
+      : false;
 
   async function runImport() {
     if (!csv) return;
@@ -154,6 +161,7 @@ export function ImportContactsDialog({ onImported }: { onImported: () => void })
       .map((tag) => tag.trim())
       .filter(Boolean);
     const total: ImportContactsResult = {
+      importId: "",
       created: 0,
       updated: 0,
       unchanged: 0,
@@ -169,6 +177,7 @@ export function ImportContactsDialog({ onImported }: { onImported: () => void })
           ...(tags.length > 0 && { tags }),
           pending: importPending ? "unsubscribed" : "skip",
           source: csv.fileName,
+          ...(consentConfirmed && { consentConfirmed: true }),
         });
         total.created += chunk.created;
         total.updated += chunk.updated;
@@ -340,6 +349,24 @@ export function ImportContactsDialog({ onImported }: { onImported: () => void })
                 </span>
               </Label>
             </div>
+            {needsConsent && (
+              <div className="flex items-start gap-2 rounded-md border p-3">
+                <Checkbox
+                  id="import-consent"
+                  checked={consentConfirmed}
+                  onCheckedChange={(checked) => setConsentConfirmed(checked === true)}
+                />
+                <Label htmlFor="import-consent" className="leading-snug font-normal">
+                  <span>
+                    <span className="font-medium">
+                      These people agreed to receive marketing email from us.
+                    </span>{" "}
+                    Required to import contacts as subscribed. It&apos;s kept in each
+                    contact&apos;s consent history with your name and the import.
+                  </span>
+                </Label>
+              </div>
+            )}
           </div>
         )}
 
@@ -399,7 +426,10 @@ export function ImportContactsDialog({ onImported }: { onImported: () => void })
               <Button variant="outline" onClick={reset}>
                 Choose another file
               </Button>
-              <Button onClick={runImport} disabled={emailColumns !== 1}>
+              <Button
+                onClick={runImport}
+                disabled={emailColumns !== 1 || (needsConsent && !consentConfirmed)}
+              >
                 Import {csv?.rows.length.toLocaleString()} contacts
               </Button>
             </>

@@ -6,6 +6,8 @@ import {
   type SuppressionReason,
   suppressionReasonStrength,
 } from "../config/constants";
+import { recordConsentEvents } from "../contacts/consent";
+import { suppressionConsentContext } from "../contacts/consent-context";
 import { db } from "../db/client";
 import { contacts, emailSuppressionActions, emailSuppressions } from "../db/schema";
 import { normalizeEmail } from "../utils/email";
@@ -140,23 +142,40 @@ export async function addOrStrengthenSuppression({
   const normalized = normalizeEmail(recipientEmail);
   const hash = hashRecipient(normalized);
 
-  // A spam complaint also unsubscribes the contact, permanently: releasing
-  // the suppression later doesn't resubscribe them (Mailchimp/Klaviyo
-  // practice). Hard bounces stay a delivery matter only.
-  if (reason === "complaint") {
-    await db
-      .update(contacts)
-      .set({ subscribed: false, updatedAt: new Date() })
-      .where(
-        and(
-          eq(contacts.teamId, teamId),
-          eq(contacts.email, normalized),
-          eq(contacts.subscribed, true),
-        ),
-      );
-  }
-
   return db.transaction(async (tx) => {
+    // A spam complaint also unsubscribes the contact, permanently: releasing
+    // the suppression later doesn't resubscribe them (Mailchimp/Klaviyo
+    // practice). Hard bounces stay a delivery matter only. Either way the
+    // contact's consent history says what happened.
+    const [contact] = await tx
+      .select({ id: contacts.id, subscribed: contacts.subscribed })
+      .from(contacts)
+      .where(and(eq(contacts.teamId, teamId), eq(contacts.email, normalized)))
+      .limit(1)
+      .for("update");
+    const consent = suppressionConsentContext(
+      reason,
+      actorType === "workspace_user" ? actorUserId : null,
+    );
+    let consentRecorded = false;
+    if (reason === "complaint" && contact?.subscribed) {
+      await tx
+        .update(contacts)
+        .set({ subscribed: false, updatedAt: new Date() })
+        .where(eq(contacts.id, contact.id));
+      await recordConsentEvents(tx, [
+        { teamId, contactId: contact.id, action: "opt_out", context: consent },
+      ]);
+      consentRecorded = true;
+    }
+    /** A new or stronger suppression stops mail to the contact. */
+    const recordSuppressed = async () => {
+      if (!contact || consentRecorded) return;
+      await recordConsentEvents(tx, [
+        { teamId, contactId: contact.id, action: "suppressed", context: consent },
+      ]);
+    };
+
     const [existing] = await tx
       .select()
       .from(emailSuppressions)
@@ -196,6 +215,7 @@ export async function addOrStrengthenSuppression({
         actorUserId: actorUserId ?? null,
         explanation: explanation ?? null,
       });
+      await recordSuppressed();
       return row;
     }
 
@@ -232,6 +252,7 @@ export async function addOrStrengthenSuppression({
         actorUserId: actorUserId ?? null,
         explanation: explanation ?? null,
       });
+      await recordSuppressed();
     }
 
     return row;
