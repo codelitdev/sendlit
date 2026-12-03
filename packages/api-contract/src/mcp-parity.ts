@@ -159,6 +159,10 @@ export const mcpParityManifest: readonly McpParityManifestEntry[] = [
   required("forms.update", "update_signup_form", "write"),
   required("forms.remove", "delete_signup_form", "destructive"),
   required("forms.submit", "submit_signup_form", "write"),
+  restOnly(
+    "forms.confirm",
+    "Confirming a double opt-in signup is the subscriber's own click on the page their confirmation link opens; an agent confirming on their behalf would defeat double opt-in.",
+  ),
   required("contacts.export", "export_contacts", "read"),
   required("sequences.sendEmailTest", "send_sequence_email_test", "write"),
   required("sequences.removeEmail", "delete_sequence_email", "destructive"),

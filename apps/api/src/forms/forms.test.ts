@@ -32,6 +32,7 @@ mock.module("../observability", () => ({
 }));
 
 const { eq } = await import("drizzle-orm");
+const { submitSignupFormBodySchema } = await import("@sendlit/api-contract");
 const { db } = await import("../db/client");
 const { contacts, signupConfirmations } = await import("../db/schema");
 const { seedTeamAndContact, truncateAll } = await import("../test/db");
@@ -185,6 +186,77 @@ describe("signup forms", () => {
     expect(mocks.captureError.mock.calls.at(-1)?.[0]).toMatchObject({
       source: "forms.api_submit",
     });
+  });
+
+  it("sends the caller's own confirmation email and link, confirmed through its form only", async () => {
+    const { team } = await seedTeamAndContact(tdb, { team: { name: "Acme" } });
+    const { team: other } = await seedTeamAndContact(tdb, {
+      team: { name: "Other" },
+      contact: { email: "other@example.com" },
+    });
+    const form = await createForm(team.id, { name: "Newsletter", tags: ["news"] });
+    const otherForm = await createForm(team.id, { name: "Other list" });
+
+    expect(
+      await submitToTeamForm({
+        teamId: team.id,
+        formId: form.formId,
+        email: "Neu@Example.com",
+        name: "Nina",
+        confirmation: {
+          url: "https://school.example/newsletter/confirm/{{token}}?lang=de&x=1",
+          email: {
+            subject: "Bitte bestätige dein Abo",
+            html: '<p>Hallo</p><a href="{{confirmUrl}}">Ja</a>',
+            text: "Bestätigen: {{confirmUrl}}",
+          },
+        },
+      }),
+    ).toBe("confirmation_sent");
+    const sent = mocks.createTransactionalEmail.mock.calls.at(-1)?.[0];
+    expect(sent.subject).toBe("Bitte bestätige dein Abo");
+    const token = String(
+      sent.text.match(/newsletter\/confirm\/([^?\s]+)\?lang=de&x=1$/)?.[1],
+    );
+    expect(token.length).toBeGreaterThan(20);
+    expect(sent.html).toBe(
+      `<p>Hallo</p><a href="https://school.example/newsletter/confirm/${token}?lang=de&amp;x=1">Ja</a>`,
+    );
+
+    // Another team, or another form of the same team, can't confirm it.
+    expect(
+      (await confirmSignup(token, { teamId: other.id, formId: form.formId })).status,
+    ).toBe("invalid");
+    expect(
+      (await confirmSignup(token, { teamId: team.id, formId: otherForm.formId }))
+        .status,
+    ).toBe("invalid");
+    expect(await findContactByEmail(team.id, "neu@example.com")).toBeNull();
+
+    expect(
+      (await confirmSignup(token, { teamId: team.id, formId: form.formId })).status,
+    ).toBe("confirmed");
+    expect(await findContactByEmail(team.id, "neu@example.com")).toMatchObject({
+      subscribed: true,
+      name: "Nina",
+      tags: ["news"],
+    });
+  });
+
+  it("only takes confirmation links and emails that carry the placeholders", () => {
+    const parse = (confirmation: unknown) =>
+      submitSignupFormBodySchema.safeParse({ email: "a@example.com", confirmation })
+        .success;
+    const email = {
+      subject: "Confirm",
+      html: "<a href='{{confirmUrl}}'>Yes</a>",
+      text: "{{confirmUrl}}",
+    };
+    expect(parse({ url: "https://site.example/c/{{token}}", email })).toBe(true);
+    expect(parse({ url: "https://site.example/c/" })).toBe(false);
+    expect(parse({ url: "javascript:alert(1)//{{token}}" })).toBe(false);
+    expect(parse({ email: { ...email, html: "<p>no link</p>" } })).toBe(false);
+    expect(parse({ email: { ...email, text: "no link" } })).toBe(false);
   });
 
   it("rejects unknown and expired confirmation links", async () => {

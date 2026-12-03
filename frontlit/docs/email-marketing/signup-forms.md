@@ -112,6 +112,51 @@ limit counts them and not your server. A double opt-in form doesn't email
 someone who is already subscribed. With the SDK, call
 `sendlit.forms.submit(formId, { email, name, clientIp })`.
 
+### Send your own confirmation email
+
+For a double opt-in form, you can write the confirmation email yourself and
+point its link at your own page, for example to match your site's language.
+Add `confirmation` to the submission:
+
+```js
+body: JSON.stringify({
+  email,
+  name,
+  clientIp,
+  confirmation: {
+    url: "https://example.com/newsletter/confirm/{{token}}",
+    email: {
+      subject: "Confirm your subscription",
+      html: '<p><a href="{{confirmUrl}}">Yes, subscribe me</a></p>',
+      text: "Confirm your subscription: {{confirmUrl}}",
+    },
+  },
+}),
+```
+
+- `url` must contain `{{token}}`, which is replaced with the confirmation token.
+- Both bodies must contain `{{confirmUrl}}`, which is replaced with the link.
+- You can pass either one on its own. Without `url`, the link opens SendLit's
+  confirmation page. Without `email`, SendLit sends its own email.
+
+Your page confirms the signup when the person presses a button on it:
+
+```js
+await fetch("https://<your SendLit API>/forms/frm_.../confirmations", {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+    "x-sendlit-apikey": process.env.SENDLIT_API_KEY,
+  },
+  body: JSON.stringify({ token }),
+});
+// 200 { "status": "confirmed" }, or 400 { "error": "invalid_token" }
+```
+
+Don't confirm when the page loads: email security scanners open links too.
+The token works for three days, and only with the form it was sent from. With
+the SDK, call `sendlit.forms.confirm(formId, token)`.
+
 ## API and MCP
 
 Manage forms with the `/forms` endpoints in the [API reference](/docs/api-reference)

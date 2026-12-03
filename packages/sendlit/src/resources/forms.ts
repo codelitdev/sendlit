@@ -10,6 +10,7 @@ export type CreateSignupFormInput = Body<typeof routes.create>;
 export type UpdateSignupFormInput = Body<typeof routes.update>;
 export type SubmitSignupFormInput = Body<typeof routes.submit>;
 export type SignupFormSubmission = Ok<typeof routes.submit>;
+export type SignupConfirmation = Ok<typeof routes.confirm>;
 
 /** Signup forms: people subscribe on the hosted page, through an HTML form
  * posting to it, or through `submit` from your own server. */
@@ -57,6 +58,18 @@ export class Forms {
     return this.http.request(routes.submit, {
       params: { formId: assertId(formId, "formId") },
       body: input,
+    });
+  }
+
+  /**
+   * Confirms a double opt-in signup from the token in its link, for a
+   * confirmation page you host (`confirmation.url` on `submit`). Call it only
+   * when the person presses a button there: link scanners open links too.
+   */
+  async confirm(formId: string, token: string): Promise<SignupConfirmation> {
+    return this.http.request(routes.confirm, {
+      params: { formId: assertId(formId, "formId") },
+      body: { token },
     });
   }
 }

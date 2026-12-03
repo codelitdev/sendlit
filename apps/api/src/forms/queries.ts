@@ -1,4 +1,9 @@
 import { randomBytes } from "node:crypto";
+import {
+  SIGNUP_CONFIRMATION_TOKEN_PLACEHOLDER,
+  SIGNUP_CONFIRMATION_URL_PLACEHOLDER,
+  type SignupConfirmationOptions,
+} from "@sendlit/api-contract";
 import { and, asc, eq, gt, isNull } from "drizzle-orm";
 import { emailDomain, isDisposableDomain } from "../abuse/email-domains";
 import { createContact, findContactByEmail, updateContact } from "../contacts/queries";
@@ -232,6 +237,7 @@ export async function submitSignup(input: {
   email: string;
   name?: string | null;
   ip?: string | null;
+  confirmation?: SignupConfirmationOptions;
 }): Promise<SignupOutcome> {
   const email = normalizeEmail(input.email);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return "invalid";
@@ -284,14 +290,28 @@ export async function submitSignup(input: {
     name,
     expiresAt: new Date(Date.now() + CONFIRMATION_TTL_MS),
   });
-  const link = `${getSiteUrl()}/f/confirm/${token}`;
+  const link = input.confirmation?.url
+    ? input.confirmation.url.replaceAll(SIGNUP_CONFIRMATION_TOKEN_PLACEHOLDER, token)
+    : `${getSiteUrl()}/f/confirm/${token}`;
+  const custom = input.confirmation?.email;
   try {
     await createTransactionalEmail({
       teamId: input.form.teamId,
       to: email,
-      subject: `Confirm your subscription to ${input.teamName}`,
-      html: `<p>Please confirm that you want to receive emails from ${escapeHtml(input.teamName)}.</p><p><a href="${link}">Yes, subscribe me</a></p><p>If you didn't sign up, ignore this email and you won't hear from us.</p>`,
-      text: `Please confirm that you want to receive emails from ${input.teamName}:\n${link}\n\nIf you didn't sign up, ignore this email and you won't hear from us.`,
+      ...(custom
+        ? {
+            subject: custom.subject,
+            html: custom.html.replaceAll(
+              SIGNUP_CONFIRMATION_URL_PLACEHOLDER,
+              escapeHtml(link),
+            ),
+            text: custom.text.replaceAll(SIGNUP_CONFIRMATION_URL_PLACEHOLDER, link),
+          }
+        : {
+            subject: `Confirm your subscription to ${input.teamName}`,
+            html: `<p>Please confirm that you want to receive emails from ${escapeHtml(input.teamName)}.</p><p><a href="${escapeHtml(link)}">Yes, subscribe me</a></p><p>If you didn't sign up, ignore this email and you won't hear from us.</p>`,
+            text: `Please confirm that you want to receive emails from ${input.teamName}:\n${link}\n\nIf you didn't sign up, ignore this email and you won't hear from us.`,
+          }),
     });
   } catch (error) {
     logger.warn(
@@ -314,9 +334,11 @@ export async function submitSignup(input: {
   return expected;
 }
 
-/** Completes a double opt-in signup from the emailed link. */
+/** Completes a double opt-in signup from the emailed link. `scope` limits
+ * it to one team's form, for confirmations arriving through the API. */
 export async function confirmSignup(
   token: string,
+  scope?: { teamId: string; formId: string },
 ): Promise<{ status: "confirmed" | "invalid"; form?: SignupForm }> {
   const [row] = await db
     .select({ confirmation: signupConfirmations, form: signupForms })
@@ -330,6 +352,9 @@ export async function confirmSignup(
     )
     .limit(1);
   if (!row) return { status: "invalid" };
+  if (scope && (row.form.teamId !== scope.teamId || row.form.formId !== scope.formId)) {
+    return { status: "invalid" };
+  }
   // Link scanners and repeat clicks land here too; confirming twice is fine.
   if (!row.confirmation.confirmedAt) {
     const [claimed] = await db
@@ -363,6 +388,7 @@ export async function submitToTeamForm(input: {
   email: string;
   name?: string | null;
   ip?: string | null;
+  confirmation?: SignupConfirmationOptions;
 }): Promise<SignupOutcome | "not_found"> {
   const found = await getPublicForm(input.formId);
   if (!found || found.form.teamId !== input.teamId) return "not_found";
@@ -384,5 +410,6 @@ export async function submitToTeamForm(input: {
     email: input.email,
     name: input.name,
     ip: input.ip,
+    confirmation: input.confirmation,
   });
 }
