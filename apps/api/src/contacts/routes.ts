@@ -12,6 +12,8 @@ import { listContactEvents } from "../events/queries";
 import { omitInternal } from "../utils/public";
 import { serializeDates } from "../utils/serialize";
 import { countSelection, selectionCondition } from "./bulk-delete";
+import { listConsentEvents } from "./consent";
+import { requestConsentContext } from "./consent-context";
 import { getContactDeletion, startContactDeletion } from "./deletion-queue";
 import { exportContactsCsv } from "./export";
 import { importContacts } from "./import";
@@ -74,9 +76,11 @@ async function resolveContactFilters(
 const impl = s.router(contract.contacts, {
   create: async ({ body, req }) => {
     try {
+      const { consent, ...input } = body;
       const contact = await createContact({
         teamId: (req as any).teamId,
-        ...body,
+        ...input,
+        consent: requestConsentContext(req, consent),
       });
       return { status: 201, body: serializeDates(omitInternal(contact)) };
     } catch (error) {
@@ -131,6 +135,7 @@ const impl = s.router(contract.contacts, {
         teamId: (req as any).teamId,
         userId: (req as any).user?.id,
         ...body,
+        actor: requestConsentContext(req),
       });
       return { status: 200, body: result };
     } catch (error: any) {
@@ -181,7 +186,13 @@ const impl = s.router(contract.contacts, {
   update: async ({ params, body, req }) => {
     let contact: Awaited<ReturnType<typeof updateContact>>;
     try {
-      contact = await updateContact((req as any).teamId, params.contactId, body);
+      const { consent, ...patch } = body;
+      contact = await updateContact(
+        (req as any).teamId,
+        params.contactId,
+        patch,
+        requestConsentContext(req, consent),
+      );
     } catch (error) {
       if (isPlanGateError(error)) {
         return {
@@ -228,6 +239,17 @@ const impl = s.router(contract.contacts, {
       return { status: 404, body: { error: "contact_not_found" } };
     }
     return { status: 200, body: await listContactEvents(contact.id, query) };
+  },
+  consent: async ({ params, req }) => {
+    const teamId = (req as any).teamId;
+    const contact = await getContactByContactId(params.contactId);
+    if (!contact || contact.teamId !== teamId) {
+      return { status: 404, body: { error: "contact_not_found" } };
+    }
+    return {
+      status: 200,
+      body: { items: await listConsentEvents(teamId, contact.id) },
+    };
   },
   remove: async ({ params, req }) => {
     await deleteContact(

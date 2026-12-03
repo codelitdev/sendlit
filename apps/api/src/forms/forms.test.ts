@@ -41,6 +41,7 @@ const { addOrStrengthenSuppression } = await import(
   "../delivery-feedback/suppression-queries"
 );
 const { findContactByEmail } = await import("../contacts/queries");
+const { listConsentEvents } = await import("../contacts/consent");
 const {
   confirmSignup,
   createForm,
@@ -534,5 +535,100 @@ describe("public form routes", () => {
         teamId: team.id,
       });
     });
+  });
+});
+
+describe("form consent records", () => {
+  it("records a single opt-in with the person's IP, browser and wording", async () => {
+    const { team } = await seedTeamAndContact(tdb);
+    const form = await createForm(team.id, { name: "Newsletter", doubleOptIn: false });
+
+    await submitToTeamForm({
+      teamId: team.id,
+      formId: form.formId,
+      email: "reader@example.com",
+      ip: "203.0.113.9",
+      consent: {
+        source: "blog_footer",
+        wording: "Send me the weekly digest",
+        userAgent: "Safari",
+      },
+    });
+
+    const contact = await findContactByEmail(team.id, "reader@example.com");
+    expect(await listConsentEvents(team.id, contact!.id)).toEqual([
+      expect.objectContaining({
+        action: "opt_in",
+        channel: "form",
+        actorType: "contact",
+        formId: form.formId,
+        doubleOptIn: false,
+        source: "blog_footer",
+        wording: "Send me the weekly digest",
+        ipAddress: "203.0.113.9",
+        userAgent: "Safari",
+      }),
+    ]);
+  });
+
+  it("records a double opt-in once confirmed, with the confirming click", async () => {
+    const { team } = await seedTeamAndContact(tdb, { team: { name: "Acme" } });
+    const form = await createForm(team.id, { name: "Newsletter" });
+
+    await submitSignup({
+      form,
+      teamName: "Acme",
+      email: "doi@example.com",
+      ip: "203.0.113.10",
+      consent: { wording: "Yes, email me", userAgent: "Chrome" },
+    });
+    await confirmSignup(confirmationToken(), undefined, {
+      ip: "198.51.100.20",
+      userAgent: "Chrome mobile",
+    });
+
+    const contact = await findContactByEmail(team.id, "doi@example.com");
+    expect(await listConsentEvents(team.id, contact!.id)).toEqual([
+      expect.objectContaining({
+        action: "opt_in",
+        channel: "form",
+        doubleOptIn: true,
+        wording: "Yes, email me",
+        ipAddress: "198.51.100.20",
+        userAgent: "Chrome mobile",
+      }),
+    ]);
+  });
+
+  it("records the hosted page's wording and the browser that submitted it", async () => {
+    const { team } = await seedTeamAndContact(tdb, { team: { name: "Acme" } });
+    const form = await createForm(team.id, { name: "Newsletter", doubleOptIn: false });
+    const page = await requestApp(app(), `/f/${form.formId}`);
+    const wording = String(page.body).match(
+      /name="consent_wording" value="([^"]+)"/,
+    )?.[1];
+    expect(wording).toContain("Subscribe to Acme");
+
+    await requestApp(app(), `/f/${form.formId}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        "user-agent": "HostedBrowser/1.0",
+      },
+      body: new URLSearchParams({
+        email: "hosted@example.com",
+        consent_wording: wording!,
+      }).toString(),
+    });
+
+    const contact = await findContactByEmail(team.id, "hosted@example.com");
+    expect(await listConsentEvents(team.id, contact!.id)).toEqual([
+      expect.objectContaining({
+        channel: "form",
+        wording:
+          "Subscribe to Acme: get emails from Acme. You can unsubscribe at any time.",
+        userAgent: "HostedBrowser/1.0",
+      }),
+    ]);
   });
 });

@@ -5,6 +5,7 @@ import { db } from "../db/client";
 import { contacts } from "../db/schema";
 import { getActiveSuppressionReasons } from "../delivery-feedback/suppression-queries";
 import { normalizeEmail } from "../utils/email";
+import { latestOptIns } from "./consent";
 import { type Contact, listContactsConditions } from "./queries";
 import type { ContactFilterWithAggregator } from "./segment";
 
@@ -30,10 +31,15 @@ function customFieldCell(value: CustomFields[string] | undefined): string {
   return Array.isArray(value) ? value.join(", ") : String(value);
 }
 
+type OptIn =
+  Awaited<ReturnType<typeof latestOptIns>> extends Map<string, infer T> ? T : never;
+
 /**
  * Every contact of the team, or those matching `filter`, as CSV: email,
- * name, status, tags, created_at, suppression_reason, then one column per
- * custom field. The header names round-trip through the contact importer.
+ * name, status, tags, created_at, suppression_reason, the latest opt-in
+ * (opted_in_at, consent_channel, consent_source, consent_wording), then one
+ * column per custom field. The header names round-trip through the contact
+ * importer (opted_in_at back into the consent history as a claimed time).
  */
 export async function exportContactsCsv({
   teamId,
@@ -42,7 +48,7 @@ export async function exportContactsCsv({
   teamId: string;
   filter?: ContactFilterWithAggregator[];
 }): Promise<{ csv: string; count: number }> {
-  const rows: { contact: Contact; reason?: SuppressionReason }[] = [];
+  const rows: { contact: Contact; reason?: SuppressionReason; optIn?: OptIn }[] = [];
   let lastId: string | undefined;
   while (true) {
     const page = await db
@@ -61,8 +67,16 @@ export async function exportContactsCsv({
       teamId,
       page.map((contact) => contact.email),
     );
+    const optIns = await latestOptIns(
+      teamId,
+      page.map((contact) => contact.id),
+    );
     for (const contact of page) {
-      rows.push({ contact, reason: reasons.get(normalizeEmail(contact.email)) });
+      rows.push({
+        contact,
+        reason: reasons.get(normalizeEmail(contact.email)),
+        optIn: optIns.get(contact.id),
+      });
     }
     lastId = page.at(-1)?.id;
     if (page.length < PAGE_SIZE) break;
@@ -80,10 +94,14 @@ export async function exportContactsCsv({
     "tags",
     "created_at",
     "suppression_reason",
+    "opted_in_at",
+    "consent_channel",
+    "consent_source",
+    "consent_wording",
     ...customFieldKeys,
   ];
   const lines = [header.map(csvCell).join(",")];
-  for (const { contact, reason } of rows) {
+  for (const { contact, reason, optIn } of rows) {
     const customFields = contact.customFields as CustomFields;
     lines.push(
       [
@@ -93,6 +111,10 @@ export async function exportContactsCsv({
         contact.tags.join(", "),
         contact.createdAt?.toISOString(),
         reason,
+        (optIn?.consentedAt ?? optIn?.recordedAt)?.toISOString(),
+        optIn?.channel,
+        optIn?.source,
+        optIn?.wording,
         ...customFieldKeys.map((key) => customFieldCell(customFields[key])),
       ]
         .map(csvCell)

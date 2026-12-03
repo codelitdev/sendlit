@@ -8,6 +8,7 @@ import { z } from "zod";
 import { recordContactImport } from "../abuse/imports";
 import { getOrganizationEntitlements } from "../billing/entitlements";
 import { db } from "../db/client";
+import { genPublicId } from "../db/id";
 import { contacts, teams } from "../db/schema";
 import {
   addOrStrengthenSuppression,
@@ -15,11 +16,23 @@ import {
 } from "../delivery-feedback/suppression-queries";
 import { captureEvent } from "../observability";
 import { generateUniqueId } from "../utils/id";
+import { recordConsentEvents } from "./consent";
+import type { ConsentContext } from "./consent-context";
 import {
   type Contact,
   mergeCustomFields,
   replaceContactCustomFieldValues,
 } from "./queries";
+
+/** An import refused as a whole; `message` is the REST error code. */
+export class ImportError extends Error {
+  constructor(
+    code: "consent_confirmation_required",
+    readonly detail: string,
+  ) {
+    super(code);
+  }
+}
 
 export interface ImportContactRow {
   email: string;
@@ -27,6 +40,7 @@ export interface ImportContactRow {
   tags?: string[];
   status?: string;
   createdAt?: string;
+  optedInAt?: string;
   customFields?: CustomFields;
   row?: number;
 }
@@ -39,6 +53,7 @@ export type ImportSkipReason =
   | "plan_limit_reached";
 
 export interface ImportContactsResult {
+  importId: string;
   created: number;
   updated: number;
   unchanged: number;
@@ -53,6 +68,7 @@ interface PreparedRow {
   tags: string[];
   status: ContactImportStatus;
   createdAt?: Date;
+  optedInAt?: Date;
   customFields?: CustomFields;
 }
 
@@ -88,6 +104,9 @@ export async function importContacts({
   pending = "skip",
   source,
   userId,
+  consentConfirmed,
+  consent,
+  actor,
 }: {
   teamId: string;
   contacts: ImportContactRow[];
@@ -97,8 +116,17 @@ export async function importContacts({
   source?: string;
   /** The signed-in user who imported, if any. */
   userId?: string | null;
+  /** The importer confirmed these people agreed to marketing email.
+   * Required when any row would be imported subscribed. */
+  consentConfirmed?: boolean;
+  /** Where and with what wording they opted in, if known. */
+  consent?: { source?: string; wording?: string };
+  /** Who is importing (member, API key), for the consent records. */
+  actor: ConsentContext;
 }): Promise<ImportContactsResult> {
+  const importId = genPublicId("imp");
   const result: ImportContactsResult = {
+    importId,
     created: 0,
     updated: 0,
     unchanged: 0,
@@ -138,13 +166,33 @@ export async function importContacts({
       name: row.name?.trim() || undefined,
       tags: cleanTags([...(row.tags ?? []), ...tagsForAll, interpreted.tag]),
       status: interpreted.status,
-      createdAt: signupDate(row.createdAt),
+      createdAt: signupDate(row.createdAt) ?? signupDate(row.optedInAt),
+      optedInAt: signupDate(row.optedInAt),
       customFields:
         row.customFields && Object.keys(row.customFields).length > 0
           ? row.customFields
           : undefined,
     });
   }
+  if (
+    !consentConfirmed &&
+    [...prepared.values()].some((row) => row.status === "subscribed")
+  ) {
+    throw new ImportError(
+      "consent_confirmation_required",
+      "Confirm that these people agreed to receive marketing email from you (consentConfirmed: true) to import them as subscribed.",
+    );
+  }
+  const consentFor = (row: PreparedRow, subscribed: boolean): ConsentContext => ({
+    ...actor,
+    channel: "import",
+    importId,
+    source: consent?.source ?? null,
+    wording: subscribed ? (consent?.wording ?? null) : null,
+    consentedAt: subscribed ? (row.optedInAt ?? null) : null,
+    importConfirmed: subscribed ? true : null,
+  });
+
   if (prepared.size === 0) {
     await recordContactImport({
       teamId,
@@ -154,6 +202,8 @@ export async function importContacts({
       skipped: result.skipped.length,
       suppressed: 0,
       source,
+      importId,
+      consentConfirmed: !!consentConfirmed,
     });
     return result;
   }
@@ -205,10 +255,22 @@ export async function importContacts({
         result.unchanged++;
         continue;
       }
-      await db
-        .update(contacts)
-        .set({ ...patch, updatedAt: new Date() })
-        .where(eq(contacts.id, current.id));
+      await db.transaction(async (tx) => {
+        await tx
+          .update(contacts)
+          .set({ ...patch, updatedAt: new Date() })
+          .where(eq(contacts.id, current.id));
+        if (patch.subscribed === false) {
+          await recordConsentEvents(tx, [
+            {
+              teamId,
+              contactId: current.id,
+              action: "opt_out",
+              context: consentFor(row, false),
+            },
+          ]);
+        }
+      });
       if (patch.customFields) {
         customFieldUpdates.push({
           contactId: current.id,
@@ -238,15 +300,28 @@ export async function importContacts({
   }
 
   if (toInsert.length > 0) {
-    const created = await db
-      .insert(contacts)
-      .values(toInsert)
-      .onConflictDoNothing({ target: [contacts.teamId, contacts.email] })
-      .returning({
-        id: contacts.id,
-        email: contacts.email,
-        customFields: contacts.customFields,
-      });
+    const created = await db.transaction(async (tx) => {
+      const inserted = await tx
+        .insert(contacts)
+        .values(toInsert)
+        .onConflictDoNothing({ target: [contacts.teamId, contacts.email] })
+        .returning({
+          id: contacts.id,
+          email: contacts.email,
+          subscribed: contacts.subscribed,
+          customFields: contacts.customFields,
+        });
+      await recordConsentEvents(
+        tx,
+        inserted.map((contact) => ({
+          teamId,
+          contactId: contact.id,
+          action: contact.subscribed ? ("opt_in" as const) : ("opt_out" as const),
+          context: consentFor(prepared.get(contact.email)!, contact.subscribed),
+        })),
+      );
+      return inserted;
+    });
     createdEmails.push(...created.map((contact) => contact.email));
     result.created += created.length;
     // Created concurrently by someone else between our read and insert.
@@ -280,6 +355,8 @@ export async function importContacts({
     skipped: result.skipped.length,
     suppressed: result.suppressed,
     source,
+    importId,
+    consentConfirmed: !!consentConfirmed,
   });
   captureEvent({
     event: "contacts_imported",

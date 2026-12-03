@@ -9,6 +9,7 @@ export {
 export * from "./schemas/account";
 export * from "./schemas/billing";
 export * from "./schemas/common";
+export * from "./schemas/consent";
 export * from "./schemas/contacts";
 export * from "./schemas/custom-fields";
 export * from "./schemas/delivery";

@@ -76,6 +76,24 @@ for await (const contact of sendlit.contacts.listAll()) {
   and fires no event. A repeat signup doesn't re-enroll the contact.
 - Tags passed to `create` don't fire `tag:added`.
 
+## Consent records
+
+Pass what the person agreed to as `consent` on `contacts.create`,
+`contacts.update` and `forms.submit`, and read the history with
+`contacts.consent(contactId)`:
+
+```ts
+await sendlit.contacts.update(contact.contactId, {
+    subscribed: true,
+    consent: { source: "checkout", wording: "Email me about new courses", actor: "contact" },
+});
+const history = await sendlit.contacts.consent(contact.contactId);
+```
+
+`contacts.import` needs `consentConfirmed: true` to import anyone as
+subscribed. See [Consent records](/docs/email-marketing/contacts#consent-records)
+for every field.
+
 ## Custom events
 
 `events.track` records an event for a contact and starts every active

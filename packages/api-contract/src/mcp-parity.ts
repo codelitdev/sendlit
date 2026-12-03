@@ -98,6 +98,7 @@ export const mcpParityManifest: readonly McpParityManifestEntry[] = [
   required("contacts.removeTag", "remove_contact_tag", "write"),
   required("contacts.deliveries", "get_contact_deliveries", "read"),
   required("contacts.events", "get_contact_events", "read"),
+  required("contacts.consent", "get_contact_consent", "read"),
   required("contacts.remove", "delete_contact", "destructive"),
   required("contacts.previewBulkDelete", "preview_delete_contacts", "read"),
   required("contacts.bulkDelete", "delete_contacts", "destructive"),

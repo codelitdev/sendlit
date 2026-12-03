@@ -3,6 +3,7 @@ import {
   type AccountDeletionPreview,
   type BillingCatalogKey,
   type BillingPlan,
+  type ConsentEvent,
   type ContactDeletion,
   type ContactEvent,
   type CustomFields,
@@ -328,6 +329,13 @@ export function getContactDeliveries(contactId: string) {
   );
 }
 
+export async function getContactConsent(contactId: string) {
+  const { items } = await unwrap<{ items: ConsentEvent[] }>(
+    client.contacts.consent({ params: { contactId } }),
+  );
+  return items;
+}
+
 // ---- Custom events ---------------------------------------------------------
 
 export function getContactEvents(
@@ -613,6 +621,7 @@ export function importContacts(body: {
   tags?: string[];
   pending?: "skip" | "unsubscribed";
   source?: string;
+  consentConfirmed?: boolean;
 }) {
   return unwrap<ImportContactsResult>(client.contacts.import({ body }));
 }

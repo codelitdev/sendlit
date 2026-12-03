@@ -66,6 +66,8 @@ async function request(
   contentType?: string,
 ): Promise<TestResponse> {
   const app = express();
+  // The real app parses form bodies globally (`app.ts`).
+  app.use(express.urlencoded({ extended: false }));
   app.use(trackingRoutes);
 
   const req = new IncomingMessage(new Socket());
@@ -257,9 +259,38 @@ describe("tracking and unsubscribe routes", () => {
 
     expect(response.status).toBe(200);
     expect(response.body.toString()).not.toContain("<form");
-    expect(mocks.updateContact).toHaveBeenCalledWith("team-internal", "cnt_public", {
-      subscribed: false,
+    expect(mocks.updateContact).toHaveBeenCalledWith(
+      "team-internal",
+      "cnt_public",
+      { subscribed: false },
+      // A mailbox provider sends one-click requests: no IP or browser of
+      // the person to record.
+      {
+        channel: "list_unsubscribe",
+        actorType: "contact",
+        ipAddress: null,
+        userAgent: null,
+      },
+    );
+  });
+
+  it("records an unsubscribe from the confirmation page as the person's own", async () => {
+    mocks.getContactByUnsubscribeToken.mockResolvedValue({
+      teamId: "team-internal",
+      contactId: "cnt_public",
+      email: "reader@example.com",
+      subscribed: true,
     });
+
+    const response = await request("POST", "/unsubscribe/unsub-token", "source=page");
+
+    expect(response.status).toBe(200);
+    expect(mocks.updateContact).toHaveBeenCalledWith(
+      "team-internal",
+      "cnt_public",
+      { subscribed: false },
+      expect.objectContaining({ channel: "unsubscribe_link", actorType: "contact" }),
+    );
   });
 
   it("explains test-email unsubscribe links and changes nothing", async () => {

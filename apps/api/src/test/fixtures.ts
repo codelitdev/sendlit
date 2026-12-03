@@ -126,3 +126,10 @@ export async function seedOngoingSequence(
     .returning();
   return row;
 }
+
+/** A consent context for tests that change a contact's subscription
+ * without caring how it is recorded. */
+export const testConsent: import("../contacts/consent-context").ConsentContext = {
+  channel: "api",
+  actorType: "system",
+};

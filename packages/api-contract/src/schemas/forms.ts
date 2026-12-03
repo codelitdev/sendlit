@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { consentInputSchema } from "./consent";
 
 /** A public signup form. `url` is its hosted page; embedded HTML forms post
  * to the same URL. */
@@ -116,6 +117,12 @@ export const submitSignupFormBodySchema = z.object({
   confirmation: signupConfirmationOptionsSchema
     .optional()
     .describe("Double opt-in only: your own confirmation link and email"),
+  consent: consentInputSchema
+    .pick({ source: true, wording: true, userAgent: true })
+    .optional()
+    .describe(
+      "Recorded in the person's consent history: your name for the signup place, the exact text they agreed to, and their browser user agent. `clientIp` is recorded as their IP address.",
+    ),
 });
 
 export const signupFormSubmissionSchema = z.object({
@@ -132,6 +139,21 @@ export type SignupFormSubmission = z.infer<typeof signupFormSubmissionSchema>;
 /** A confirmation link opened on the team's own page. */
 export const confirmSignupBodySchema = z.object({
   token: z.string().trim().min(1).max(200),
+  clientIp: z
+    .string()
+    .trim()
+    .ip()
+    .optional()
+    .describe("IP address of the person confirming; kept in their consent history"),
+  userAgent: z
+    .string()
+    .trim()
+    .min(1)
+    .max(512)
+    .optional()
+    .describe(
+      "Browser user agent of the person confirming; kept in their consent history",
+    ),
 });
 
 export const signupConfirmationSchema = z.object({

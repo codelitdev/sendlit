@@ -50,6 +50,7 @@ const operationScopes = {
   "contacts.removeTag": MCP_SCOPES.contactsWrite,
   "contacts.deliveries": MCP_SCOPES.contactsRead,
   "contacts.events": MCP_SCOPES.contactsRead,
+  "contacts.consent": MCP_SCOPES.contactsRead,
   "contacts.remove": MCP_SCOPES.contactsWrite,
   "contacts.previewBulkDelete": MCP_SCOPES.contactsRead,
   "contacts.bulkDelete": MCP_SCOPES.contactsWrite,

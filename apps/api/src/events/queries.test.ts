@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
+import { testConsent } from "../test/fixtures";
 
 mock.module("../db/client", async () => {
   const { makeTestDb } = await import("../test/db");
@@ -85,6 +86,7 @@ async function finish(sequenceId: string) {
 
 const track = (teamId: string, body: Record<string, unknown>) =>
   trackEvent({
+    consent: testConsent,
     teamId,
     source: "api",
     body: { eventName: "course purchased", ...body } as any,

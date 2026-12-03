@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
+import { testConsent } from "../test/fixtures";
 
 mock.module("../db/client", async () => {
   const { makeTestDb } = await import("../test/db");
@@ -142,7 +143,11 @@ describe("suppression queries (integration)", () => {
     expect(after.subscribed).toBe(false);
 
     await tdb.delete(contacts).where(eq(contacts.id, contact.id));
-    const recreated = await createContact({ teamId: team.id, email: contact.email });
+    const recreated = await createContact({
+      consent: testConsent,
+      teamId: team.id,
+      email: contact.email,
+    });
     expect(recreated.subscribed).toBe(false);
 
     await addOrStrengthenSuppression({
@@ -152,6 +157,7 @@ describe("suppression queries (integration)", () => {
       actorType: "system",
     });
     const fresh = await createContact({
+      consent: testConsent,
       teamId: team.id,
       email: "bounced@example.com",
     });

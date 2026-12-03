@@ -16,12 +16,20 @@ Custom fields store generic contact attributes as scalar values or scalar arrays
 Kit (ConvertKit) or any other tool. The file is read in your browser; you then
 check how each column is imported. Common export headers are recognised
 automatically: email, name (or first and last name), tags, status, signup
-date (`created_at`, `OPTIN_TIME`, ...), and beehiiv's `tier`, which becomes a
+date (`created_at`, `signup_date`, ...), opt-in date (`OPTIN_TIME`,
+`subscribed_at`, `CONFIRM_TIME`, ...), and beehiiv's `tier`, which becomes a
 `tier:<value>` tag. Other columns become custom fields, or choose
 "Don't import". You can add tags to every imported contact, for example
 `beehiiv`. Step-by-step guides for [beehiiv](/docs/migrate/beehiiv),
 [Substack](/docs/migrate/substack) and [Mailchimp](/docs/migrate/mailchimp) cover each
 tool's export.
+
+Importing anyone as subscribed asks you to confirm **These people agreed to
+receive marketing email from us.** You can't import subscribed contacts
+without it. The confirmation, your name and the import are kept in each
+imported contact's [consent record](#consent-records), together with the
+file's opt-in date as a claimed time. This is the same check Mailchimp,
+Brevo and MailerLite make: only import people who opted in to hear from you.
 
 If the file has no status column, the importer asks for the status of
 everyone in it, and suggests one from Mailchimp's file names
@@ -49,16 +57,101 @@ skipped rows, with the reason for each skipped row. Importing the same file
 again is safe.
 
 Over the API, `POST /contacts/import` takes up to 1000 rows per request with
-each row's source `status` as it appears in the export; the MCP tool is
-`import_contacts`.
+each row's source `status` as it appears in the export, and an optional
+`optedInAt`; the MCP tool is `import_contacts`. When any row would be
+imported subscribed, pass `consentConfirmed: true`, or the import fails with
+400 `consent_confirmation_required`. `consent.source` and `consent.wording`
+say where and how the imported people opted in, if you know. The response's
+`importId` appears on each imported contact's consent record.
 
 ## Export contacts
 
 **Contacts → Export** downloads every contact matching the current filter as
 CSV: email, name, status (subscribed, unsubscribed, bounced or complained),
-tags, created_at, suppression_reason and one column per custom field. Over
+tags, created_at, suppression_reason, the latest opt-in from the consent
+history (opted_in_at, consent_channel, consent_source, consent_wording) and
+one column per custom field. Over
 the API use `GET /contacts/export` (optionally with `segmentId` or `filter`);
 the MCP tool is `export_contacts`. The file can be imported again as is.
+
+## Consent records
+
+To send marketing email you need to be able to show that each person agreed
+to it (GDPR Art. 7(1)). SendLit keeps a consent history for every contact:
+each opt-in, opt-out and suppression, in order. Nothing in it is ever edited;
+a new choice adds a new entry, and the contact's subscription shows the
+latest one. Open a contact to see it under **Consent history**.
+
+Each entry records:
+
+| Field | What it holds |
+| --- | --- |
+| Action | Opted in, opted out, or suppressed (mail stopped by a bounce or suppression without the person opting out) |
+| Channel | How it reached SendLit: signup form, import, API, MCP, dashboard, unsubscribe link, one-click unsubscribe, suppression |
+| Source | Where consent was collected, in your own words (for example `checkout` or `storefront_signup`), or the suppression reason |
+| Wording | The exact text the person agreed to, such as your checkbox label |
+| Time | When SendLit recorded it, plus a claimed time when an import or your app says it happened earlier |
+| Made by | The contact themself, a team member, an app's API key, or SendLit |
+| Form details | The form, whether double opt-in was confirmed, and the person's IP address and browser |
+| Import details | The import, and your confirmation that these people agreed to marketing email |
+
+SendLit records it everywhere a subscription changes:
+
+- **Signup forms**: the person's IP address and browser, the form's wording
+  and, for double opt-in, the confirmation click.
+- **Imports**: the import, your confirmation, who imported, and the file's
+  opt-in date.
+- **The API and MCP**: what your app passes as `consent` on
+  `POST /contacts`, `PATCH /contacts/{contactId}` and
+  `POST /forms/{formId}/submissions`.
+- **The dashboard**: the team member who changed the subscription.
+- **Unsubscribe links** and mailbox providers' one-click unsubscribe.
+- **Spam complaints** (an opt-out) and **hard bounces and other
+  suppressions** (suppressed).
+
+Contacts that existed before SendLit kept consent records start with one
+entry marked **Recorded before consent tracking**. It holds their
+subscription at that moment and nothing else: SendLit doesn't guess how they
+opted in. If you have that proof elsewhere (for example in the tool you
+imported from), keep it.
+
+Deleting a contact deletes its consent history with it. The suppression list
+keeps an opted-out address, so it is never mailed again.
+
+### Pass consent from your app
+
+Send what the person saw and did with the change. With the
+[SDK](/docs/developers/sdk):
+
+```ts
+await sendlit.contacts.create({
+  email: user.email,
+  consent: {
+    source: "checkout",
+    wording: "Email me about new courses",
+    actor: "contact",
+    ipAddress: request.ip,
+    userAgent: request.headers["user-agent"],
+  },
+});
+```
+
+| Field | Notes |
+| --- | --- |
+| `source` | Your name for where consent was collected. Lowercase letters, digits and `_ . : -`, up to 64 characters. |
+| `wording` | The exact text the person agreed to, up to 2,000 characters. |
+| `actor` | `contact` when the person did it themself, `app` (default) when your app or its admin did. The API key or team member is recorded either way. |
+| `externalActorId` | Your own id for whoever made the change, for example your admin's user id. |
+| `consentedAt` | When the person agreed, if earlier than the call. Kept as a claimed time. |
+| `ipAddress`, `userAgent` | The person's, if your app saw them. |
+
+`POST /contacts` records consent only when it creates the contact; for an
+existing contact use `PATCH /contacts/{contactId}` with `subscribed`. A
+`PATCH` records an entry when `subscribed` changes, or when you send
+`consent` with an unchanged `subscribed` to record a fresh opt-in (for
+example at a second checkout). Read the history with
+`GET /contacts/{contactId}/consent`, `sendlit.contacts.consent(contactId)`,
+or the MCP tool `get_contact_consent`.
 
 ## Manage tags
 
@@ -99,8 +192,8 @@ while a background deletion runs are kept.
 
 What happens to a deleted contact:
 
-- Its tags, custom fields, sequence progress, events and per-contact delivery
-  history are deleted with it. Deleting doesn't trigger any sequence.
+- Its tags, custom fields, consent history, sequence progress, events and
+  per-contact delivery history are deleted with it. Deleting doesn't trigger any sequence.
 - Suppressions are kept. If the contact had unsubscribed, its address is added
   to the suppression list (reason **manual**, "Unsubscribed contact was
   deleted"), because unsubscribe status lives on the contact. Re-importing or

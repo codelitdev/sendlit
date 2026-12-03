@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { use, useEffect, useState } from "react";
 import { Banner } from "@/components/dashboard/banner";
 import { useSetBreadcrumb } from "@/components/dashboard/breadcrumb-context";
+import { ConsentHistoryCard } from "@/components/dashboard/consent-history-card";
 import { ContactEventsCard } from "@/components/dashboard/contact-events-card";
 import { DeleteConfirmationDialog } from "@/components/dashboard/delete-confirmation-dialog";
 import { DeliveryOutcomeBadge } from "@/components/dashboard/delivery-outcome-badge";
@@ -202,6 +203,8 @@ export default function ContactDetailPage({
             newField={newCustomField}
             onNewFieldChange={setNewCustomField}
           />
+
+          <ConsentHistoryCard contactId={contactId} refreshKey={contact?.subscribed} />
 
           <ContactEventsCard contactId={contactId} />
 

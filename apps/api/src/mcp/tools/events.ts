@@ -11,6 +11,7 @@ import {
   updateEventDefinitionBodySchema,
 } from "@sendlit/api-contract";
 import { z } from "zod";
+import { consentContextFor } from "../../contacts/consent-context";
 import { getContactByContactId } from "../../contacts/queries";
 import {
   createEventDefinition,
@@ -69,6 +70,14 @@ export const eventTools = (): SendLitMcpTool[] => [
           teamId: context.teamId,
           source: "mcp",
           body: parsed.data,
+          consent: consentContextFor(
+            {
+              authKind: context.authKind,
+              userId: context.user?.id,
+              apiKeyId: context.apiKeyId,
+            },
+            "mcp",
+          ),
         });
       } catch (err) {
         if (isPlanGateError(err)) return planGateError(err);

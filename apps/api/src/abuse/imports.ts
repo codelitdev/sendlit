@@ -34,6 +34,10 @@ export async function recordContactImport(input: {
   skipped: number;
   suppressed: number;
   source?: string;
+  /** Ties the audit entry to the imported contacts' consent events. */
+  importId?: string;
+  /** The importer confirmed these people agreed to marketing email. */
+  consentConfirmed?: boolean;
 }): Promise<void> {
   const [team] = await db
     .select({ organizationId: teams.organizationId })
@@ -52,6 +56,10 @@ export async function recordContactImport(input: {
       skipped: input.skipped,
       suppressed: input.suppressed,
       ...(input.source && { source: input.source.slice(0, 200) }),
+      ...(input.importId && { importId: input.importId }),
+      ...(input.consentConfirmed !== undefined && {
+        consentConfirmed: input.consentConfirmed,
+      }),
     },
   });
   if (!abuseControlsEnabled() || input.createdEmails.length === 0) return;

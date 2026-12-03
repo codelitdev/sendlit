@@ -8,6 +8,7 @@ const mocks = {
   getContactDeletion: vi.fn(),
   selectionCondition: vi.fn(),
   countSelection: vi.fn(),
+  listConsentEvents: vi.fn(),
 };
 
 mock.module("../auth/middleware", () => ({
@@ -29,6 +30,7 @@ mock.module("./bulk-delete", () => ({
   countSelection: mocks.countSelection,
 }));
 mock.module("./import", () => ({ importContacts: vi.fn() }));
+mock.module("./consent", () => ({ listConsentEvents: mocks.listConsentEvents }));
 mock.module("./segments-queries", () => ({ getSegment: vi.fn() }));
 mock.module("../events/queries", () => ({ listContactEvents: vi.fn() }));
 mock.module("./queries", () => ({
@@ -139,5 +141,59 @@ describe("bulk contact deletion routes", () => {
     expect(response.status).toBe(404);
     expect(mocks.getContactDeletion).toHaveBeenCalledWith("team-1", "cdel_x");
     expect(mocks.getContactByContactId).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET /contacts/:contactId/consent", () => {
+  it("returns the team's own contact's history and 404s anyone else's", async () => {
+    const event = { consentEventId: "cev_1", action: "opt_in" };
+    mocks.listConsentEvents.mockResolvedValue([event]);
+    mocks.getContactByContactId.mockResolvedValue({ id: "c-1", teamId: "team-1" });
+
+    const response = await requestApp(appWithJson(), "/contacts/cnt_a/consent");
+    expect(response.status).toBe(200);
+    expect(JSON.parse(String(response.body))).toEqual({ items: [event] });
+    expect(mocks.listConsentEvents).toHaveBeenCalledWith("team-1", "c-1");
+
+    mocks.listConsentEvents.mockClear();
+    mocks.getContactByContactId.mockResolvedValue({ id: "c-2", teamId: "team-2" });
+    const other = await requestApp(appWithJson(), "/contacts/cnt_b/consent");
+    expect(other.status).toBe(404);
+    expect(mocks.listConsentEvents).not.toHaveBeenCalled();
+  });
+
+  it("records the caller as the actor when creating or updating", async () => {
+    const created = { contactId: "cnt_new", email: "a@example.com" };
+    const queries = await import("./queries");
+    (queries.createContact as any).mockResolvedValue(created);
+
+    await requestApp(appWithJson(), "/contacts", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        email: "a@example.com",
+        consent: { source: "checkout", wording: "News please", actor: "contact" },
+      }),
+    });
+    expect(queries.createContact).toHaveBeenCalledWith(
+      expect.objectContaining({
+        teamId: "team-1",
+        email: "a@example.com",
+        consent: expect.objectContaining({
+          channel: "api",
+          actorType: "contact",
+          source: "checkout",
+          wording: "News please",
+          reaffirmed: true,
+        }),
+      }),
+    );
+
+    const bad = await requestApp(appWithJson(), "/contacts", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "a@example.com", consent: { source: "Not OK!" } }),
+    });
+    expect(bad.status).toBe(400);
   });
 });

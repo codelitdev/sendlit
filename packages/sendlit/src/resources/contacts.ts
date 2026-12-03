@@ -11,6 +11,11 @@ export type ListContactsQuery = Query<typeof routes.list>;
 export type ContactDelivery = Ok<typeof routes.deliveries>[number];
 export type ContactEvent = Ok<typeof routes.events>["items"][number];
 export type ListContactEventsQuery = Query<typeof routes.events>;
+export type ConsentEvent = Ok<typeof routes.consent>["items"][number];
+/** Consent details to pass with `create` or `update`. */
+export type ConsentInput = NonNullable<CreateContactInput["consent"]>;
+export type ImportContactsInput = Body<typeof routes.import>;
+export type ImportContactsResult = Ok<typeof routes.import>;
 
 export class Contacts {
   constructor(private readonly http: HttpClient) {}
@@ -83,6 +88,24 @@ export class Contacts {
     return this.http.request(routes.deliveries, {
       params: { contactId: assertId(contactId, "contactId") },
     });
+  }
+
+  /** The contact's consent history, newest first: every opt-in, opt-out
+   * and suppression with its channel, source, wording, actor, and for forms
+   * and imports the IP address, user agent, double opt-in and import
+   * confirmation. Keep it as proof of consent. */
+  async consent(contactId: string): Promise<ConsentEvent[]> {
+    const { items } = await this.http.request(routes.consent, {
+      params: { contactId: assertId(contactId, "contactId") },
+    });
+    return items;
+  }
+
+  /** Imports up to 1000 contacts, matched by email. Importing anyone as
+   * subscribed requires `consentConfirmed: true`: you confirm they agreed
+   * to receive marketing email from you. */
+  async import(input: ImportContactsInput): Promise<ImportContactsResult> {
+    return this.http.request(routes.import, { body: input });
   }
 
   /** Custom events received for this contact, newest first, with the

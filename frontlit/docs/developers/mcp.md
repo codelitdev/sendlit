@@ -94,7 +94,8 @@ allowed.
 - `list_contacts`, `get_contact`, `create_contact`, `update_contact`, `delete_contact`
 - `preview_delete_contacts`, `delete_contacts` (bulk, by ids or by search/segment/filter; requires the previewed `expectedCount` for a match) and `get_contact_deletion` (progress of a large background deletion). See [Delete contacts](/docs/email-marketing/contacts#delete-contacts).
 - `add_contact_tag`, `remove_contact_tag`, `get_contact_deliveries`
-- `import_contacts` (up to 1000 rows per call, statuses only get stricter) and `export_contacts` (CSV)
+- `get_contact_consent` (the contact's [consent history](/docs/email-marketing/contacts#consent-records)); `create_contact` and `update_contact` take `consent` details
+- `import_contacts` (up to 1000 rows per call, statuses only get stricter; importing anyone as subscribed needs `consentConfirmed: true`, which an agent must get from the user) and `export_contacts` (CSV)
 - `list_segments`, `get_segment`, `create_segment`, `update_segment`, `delete_segment`
 - `list_tags` (with contact counts), `get_tag_references`, `rename_tag`, `delete_tag` (team-wide; contacts scopes)
 - `list_signup_forms`, `get_signup_form`, `create_signup_form`, `update_signup_form`, `delete_signup_form`, `submit_signup_form` (public [signup forms](/docs/email-marketing/signup-forms); contacts scopes)

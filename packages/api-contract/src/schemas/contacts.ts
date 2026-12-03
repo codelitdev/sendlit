@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { consentInputSchema } from "./consent";
 import { customFieldsSchema } from "./custom-fields";
 import { deliveryOutcome } from "./delivery-events";
 import { contactFilterSchema } from "./sequences";
@@ -28,6 +29,11 @@ export const createContactBodySchema = z.object({
   name: z.string().optional(),
   tags: z.array(z.string()).optional(),
   customFields: customFieldsSchema.optional(),
+  consent: consentInputSchema
+    .optional()
+    .describe(
+      "How the person opted in. Recorded in the contact's consent history when this call creates the contact.",
+    ),
 });
 
 export const updateContactBodySchema = z.object({
@@ -35,6 +41,11 @@ export const updateContactBodySchema = z.object({
   subscribed: z.boolean().optional(),
   tags: z.array(z.string()).optional(),
   customFields: customFieldsSchema.optional(),
+  consent: consentInputSchema
+    .optional()
+    .describe(
+      "How the person opted in or out. Recorded in the consent history when `subscribed` changes, or with `subscribed` set to re-record an unchanged choice (for example a fresh opt-in at checkout).",
+    ),
 });
 
 export const listContactsQuerySchema = z.object({
@@ -103,6 +114,12 @@ export const importContactRowSchema = z.object({
     .string()
     .optional()
     .describe("Original signup date; kept as the contact's createdAt"),
+  optedInAt: z
+    .string()
+    .optional()
+    .describe(
+      "When the person opted in on the source platform (e.g. Mailchimp's OPTIN_TIME, a subscribed_at column). Kept in the consent history as a claimed time, marked as imported.",
+    ),
   customFields: customFieldsSchema.optional(),
   /** Echoed back in `skipped` so callers can point at the CSV line. */
   row: z.number().int().optional(),
@@ -128,9 +145,24 @@ export const importContactsBodySchema = z.object({
     .describe(
       "Where the rows came from, e.g. the CSV file name; kept in the audit log",
     ),
+  consentConfirmed: z
+    .boolean()
+    .optional()
+    .describe(
+      "Required (true) when any row would be imported subscribed: you confirm that these people agreed to receive marketing email from you. Stored on each imported contact's consent record. Without it the import fails with 400 `consent_confirmation_required`.",
+    ),
+  consent: consentInputSchema
+    .pick({ source: true, wording: true })
+    .optional()
+    .describe(
+      "Where and with what wording the imported people opted in, if known; stored on each imported opt-in",
+    ),
 });
 
 export const importContactsResultSchema = z.object({
+  importId: z
+    .string()
+    .describe("Identifies this import in the imported contacts' consent history"),
   created: z.number().int(),
   updated: z.number().int(),
   unchanged: z.number().int(),

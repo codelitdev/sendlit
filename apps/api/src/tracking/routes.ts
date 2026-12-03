@@ -209,15 +209,26 @@ router.post("/unsubscribe/:unsubscribeToken", async (req: Request, res: Response
     }
 
     if (contact.subscribed) {
-      await updateContact(contact.teamId, contact.contactId, {
-        subscribed: false,
-      });
+      const onPage = req.body?.source === "page";
+      await updateContact(
+        contact.teamId,
+        contact.contactId,
+        { subscribed: false },
+        {
+          channel: onPage ? "unsubscribe_link" : "list_unsubscribe",
+          actorType: "contact",
+          // A one-click request comes from the mailbox provider's servers,
+          // so only the page's own submission carries the person's IP/UA.
+          ipAddress: onPage ? (req.ip ?? null) : null,
+          userAgent: onPage ? (req.get("user-agent") ?? null) : null,
+        },
+      );
       captureEvent({
         event: "contact_unsubscribed",
         source: "tracking.unsubscribe",
         teamId: contact.teamId,
         properties: {
-          method: req.body?.source === "page" ? "page" : "one_click",
+          method: onPage ? "page" : "one_click",
         },
       });
     }

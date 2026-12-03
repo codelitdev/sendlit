@@ -26,6 +26,8 @@ import { normalizeEmail } from "../utils/email";
 // opaque secret rather than a public resource ID.
 import { generateUniqueId } from "../utils/id";
 import { deleteContactRows } from "./bulk-delete";
+import { recordConsentEvents } from "./consent";
+import { type ConsentContext, suppressionConsentContext } from "./consent-context";
 import {
   buildContactExclusionCondition,
   buildContactFilterCondition,
@@ -43,13 +45,16 @@ export type CreateContactInput = {
   name?: string;
   tags?: string[];
   customFields?: CustomFields;
+  /** Who is adding the contact and what they agreed to; recorded as the
+   * contact's first consent event. */
+  consent: ConsentContext;
 };
 
 /** Find-or-create inside the caller's transaction. Pair it with
  * `afterContactCreated` once the transaction commits. */
 export async function createContactInTx(
   tx: Tx,
-  { teamId, email, name, tags = [], customFields = {} }: CreateContactInput,
+  { teamId, email, name, tags = [], customFields = {}, consent }: CreateContactInput,
 ): Promise<{ contact: Contact; created: boolean }> {
   // Someone who reported spam stays unsubscribed even when re-added.
   const complained =
@@ -87,7 +92,19 @@ export async function createContactInTx(
     })
     .onConflictDoNothing({ target: [contacts.teamId, contacts.email] })
     .returning();
-  if (created) return { contact: created, created: true };
+  if (created) {
+    // Someone re-added after a spam complaint starts unsubscribed: that is
+    // the suppression's doing, not the caller's.
+    await recordConsentEvents(tx, [
+      {
+        teamId,
+        contactId: created.id,
+        action: created.subscribed ? "opt_in" : "opt_out",
+        context: created.subscribed ? consent : suppressionConsentContext("complaint"),
+      },
+    ]);
+    return { contact: created, created: true };
+  }
   const [raced] = await tx
     .select()
     .from(contacts)
@@ -251,14 +268,23 @@ export type ContactPatch = Partial<
 
 /** Updates a contact (public id) inside the caller's transaction, after
  * locking its row. With `mergeCustomFields`, `patch.customFields` is merged
- * into the locked row's fields instead of replacing them. Pair it with
- * `afterContactUpdated` once the transaction commits. */
+ * into the locked row's fields instead of replacing them. A change to
+ * `subscribed` (or an unchanged one the caller re-affirms with consent
+ * details) adds a consent event from `consent` in the same transaction.
+ * Pair it with `afterContactUpdated` once the transaction commits. */
 export async function updateContactInTx(
   tx: Tx,
   teamId: string,
   contactId: string,
   patch: ContactPatch,
-  { mergeCustomFields: merge = false }: { mergeCustomFields?: boolean } = {},
+  {
+    mergeCustomFields: merge = false,
+    consent,
+  }: {
+    mergeCustomFields?: boolean;
+    /** Required whenever `patch.subscribed` is set. */
+    consent: ConsentContext | null;
+  },
 ): Promise<{ row: Contact; previous: Contact } | null> {
   const [current] = await tx
     .select()
@@ -285,6 +311,23 @@ export async function updateContactInTx(
     if (!team) throw new Error("team_not_found");
     await reserveSubscribedContactSlot(tx, team.organizationId, teamId);
   }
+  const subscriptionChanged =
+    effective.subscribed !== undefined && effective.subscribed !== current.subscribed;
+  if (
+    effective.subscribed !== undefined &&
+    (subscriptionChanged || consent?.reaffirmed)
+  ) {
+    if (!consent) throw new Error("consent_context_required");
+    await recordConsentEvents(tx, [
+      {
+        teamId,
+        contactId: current.id,
+        action: effective.subscribed ? "opt_in" : "opt_out",
+        context: consent,
+      },
+    ]);
+  }
+  if (!subscriptionChanged) delete effective.subscribed;
   if (Object.keys(effective).length === 0) return { row: current, previous: current };
   const [updated] = await tx
     .update(contacts)
@@ -342,9 +385,10 @@ export async function updateContact(
   teamId: string,
   contactId: string,
   patch: ContactPatch,
+  consent: ConsentContext | null,
 ): Promise<Contact | null> {
   const result = await db.transaction((tx) =>
-    updateContactInTx(tx, teamId, contactId, patch),
+    updateContactInTx(tx, teamId, contactId, patch, { consent }),
   );
   if (!result) return null;
   await afterContactUpdated(result, {

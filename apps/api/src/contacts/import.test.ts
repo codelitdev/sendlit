@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import { eq } from "drizzle-orm";
+import { testConsent } from "../test/fixtures";
 
 mock.module("../db/client", async () => {
   const { makeTestDb } = await import("../test/db.js");
@@ -45,6 +46,8 @@ describe("importContacts", () => {
     const { team } = await seedTeamAndContact(tdb);
 
     const result = await importContacts({
+      actor: testConsent,
+      consentConfirmed: true,
       teamId: team.id,
       contacts: [
         { row: 2, email: "Active@Example.com", status: "Active" },
@@ -91,6 +94,8 @@ describe("importContacts", () => {
   it("imports pending contacts unsubscribed when asked", async () => {
     const { team } = await seedTeamAndContact(tdb);
     const result = await importContacts({
+      actor: testConsent,
+      consentConfirmed: true,
       teamId: team.id,
       contacts: [{ email: "pending@example.com", status: "Pending" }],
       pending: "unsubscribed",
@@ -105,6 +110,8 @@ describe("importContacts", () => {
   it("never re-subscribes and keeps suppressed addresses unsubscribed", async () => {
     const { team } = await seedTeamAndContact(tdb);
     await importContacts({
+      actor: testConsent,
+      consentConfirmed: true,
       teamId: team.id,
       contacts: [
         { email: "left@example.com", status: "unsubscribed" },
@@ -119,6 +126,8 @@ describe("importContacts", () => {
     });
 
     const result = await importContacts({
+      actor: testConsent,
+      consentConfirmed: true,
       teamId: team.id,
       contacts: [
         { email: "left@example.com", status: "Active" },
@@ -141,6 +150,8 @@ describe("importContacts", () => {
   it("merges tags and custom fields, indexes them and keeps the earliest signup", async () => {
     const { team } = await seedTeamAndContact(tdb);
     await importContacts({
+      actor: testConsent,
+      consentConfirmed: true,
       teamId: team.id,
       contacts: [
         {
@@ -152,6 +163,8 @@ describe("importContacts", () => {
       ],
     });
     const result = await importContacts({
+      actor: testConsent,
+      consentConfirmed: true,
       teamId: team.id,
       contacts: [
         {
@@ -180,6 +193,8 @@ describe("importContacts", () => {
     expect(indexed.map((row) => row.key).sort()).toEqual(["city", "plan"]);
 
     const again = await importContacts({
+      actor: testConsent,
+      consentConfirmed: true,
       teamId: team.id,
       contacts: [{ email: "reader@example.com", tags: ["a"] }],
     });
@@ -191,6 +206,8 @@ describe("importContacts", () => {
     subscribedContactsLimit = 2;
 
     const result = await importContacts({
+      actor: testConsent,
+      consentConfirmed: true,
       teamId: team.id,
       contacts: [
         { email: "one@example.com" },
@@ -212,6 +229,8 @@ describe("exportContactsCsv", () => {
     const { team } = await seedTeamAndContact(tdb);
     await tdb.delete(contacts).where(eq(contacts.teamId, team.id));
     await importContacts({
+      actor: testConsent,
+      consentConfirmed: true,
       teamId: team.id,
       contacts: [
         {
@@ -230,10 +249,15 @@ describe("exportContactsCsv", () => {
     const lines = csv.trimEnd().split("\r\n");
 
     expect(count).toBe(3);
-    expect(lines[0]).toBe("email,name,status,tags,created_at,suppression_reason,city");
-    expect(lines).toContain(
-      'a@example.com,"Ann, Jr.",subscribed,"x, y",2024-01-02T03:04:05.000Z,,Pune',
+    expect(lines[0]).toBe(
+      "email,name,status,tags,created_at,suppression_reason,opted_in_at,consent_channel,consent_source,consent_wording,city",
     );
+    const a = lines.find((line) => line.startsWith("a@"));
+    expect(a).toStartWith(
+      'a@example.com,"Ann, Jr.",subscribed,"x, y",2024-01-02T03:04:05.000Z,,',
+    );
+    // The import's opt-in, recorded now (no claimed time in the file).
+    expect(a).toEndWith(",import,,,Pune");
     expect(lines.find((line) => line.startsWith("b@"))).toContain(
       "b@example.com,,complained,",
     );

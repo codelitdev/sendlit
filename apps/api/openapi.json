@@ -483,6 +483,52 @@
                         }
                       ]
                     }
+                  },
+                  "consent": {
+                    "type": "object",
+                    "properties": {
+                      "source": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9][a-z0-9_.:-]{0,63}$",
+                        "description": "Your own name for where consent was collected, e.g. `storefront_signup`, `checkout`, `admin_import`. Lowercase letters, digits and _ . : -."
+                      },
+                      "wording": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000,
+                        "description": "The exact text the person agreed to, e.g. the checkbox label"
+                      },
+                      "consentedAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "When the person gave consent, if earlier than this call (ISO 8601). Kept as a claimed time next to the time SendLit recorded it."
+                      },
+                      "actor": {
+                        "type": "string",
+                        "enum": [
+                          "contact",
+                          "app"
+                        ],
+                        "description": "Who made the change: `contact` when the person did it themself (ticked the box, clicked unsubscribe in your app), `app` when your app or its admin did (default)."
+                      },
+                      "externalActorId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "description": "Your own id for whoever made the change, e.g. your admin's user id"
+                      },
+                      "ipAddress": {
+                        "type": "string",
+                        "description": "IP address of the person giving consent, if your app saw it"
+                      },
+                      "userAgent": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 512,
+                        "description": "Browser user agent of the person giving consent"
+                      }
+                    },
+                    "description": "How the person opted in. Recorded in the contact's consent history when this call creates the contact."
                   }
                 },
                 "required": [
@@ -865,7 +911,7 @@
     },
     "/contacts/import": {
       "post": {
-        "description": "Creates or updates up to 1000 contacts per request, matched by email. A status can only get stricter (subscribed < unsubscribed < bounced < complained): an import never re-subscribes an unsubscribed or suppressed contact, and bounced or complained rows are imported unsubscribed and added to the suppression list. Paused contacts stay subscribed with the `paused` tag. Tags and custom fields are merged into existing contacts, and an earlier createdAt replaces a later one. Imports don't trigger sequences. Subscribed contacts over the plan's limit are skipped with `plan_limit_reached`.\n\n**Authentication:** Requires a team API key or a user OAuth access token. Dashboard session cookies are also accepted.",
+        "description": "Creates or updates up to 1000 contacts per request, matched by email. A status can only get stricter (subscribed < unsubscribed < bounced < complained): an import never re-subscribes an unsubscribed or suppressed contact, and bounced or complained rows are imported unsubscribed and added to the suppression list. Paused contacts stay subscribed with the `paused` tag. Tags and custom fields are merged into existing contacts, and an earlier createdAt replaces a later one. Imports don't trigger sequences. Subscribed contacts over the plan's limit are skipped with `plan_limit_reached`. When any row would be imported subscribed, `consentConfirmed: true` is required (400 `consent_confirmation_required` otherwise): you confirm these people agreed to receive marketing email from you. Each imported contact gets a consent event with the returned `importId`, the confirmation, who imported, and the row's `optedInAt` as a claimed time.\n\n**Authentication:** Requires a team API key or a user OAuth access token. Dashboard session cookies are also accepted.",
         "summary": "Import contacts",
         "tags": [
           "Contacts"
@@ -902,6 +948,10 @@
                         "createdAt": {
                           "type": "string",
                           "description": "Original signup date; kept as the contact's createdAt"
+                        },
+                        "optedInAt": {
+                          "type": "string",
+                          "description": "When the person opted in on the source platform (e.g. Mailchimp's OPTIN_TIME, a subscribed_at column). Kept in the consent history as a claimed time, marked as imported."
                         },
                         "customFields": {
                           "default": {},
@@ -972,6 +1022,27 @@
                     "type": "string",
                     "maxLength": 200,
                     "description": "Where the rows came from, e.g. the CSV file name; kept in the audit log"
+                  },
+                  "consentConfirmed": {
+                    "type": "boolean",
+                    "description": "Required (true) when any row would be imported subscribed: you confirm that these people agreed to receive marketing email from you. Stored on each imported contact's consent record. Without it the import fails with 400 `consent_confirmation_required`."
+                  },
+                  "consent": {
+                    "type": "object",
+                    "properties": {
+                      "source": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9][a-z0-9_.:-]{0,63}$",
+                        "description": "Your own name for where consent was collected, e.g. `storefront_signup`, `checkout`, `admin_import`. Lowercase letters, digits and _ . : -."
+                      },
+                      "wording": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000,
+                        "description": "The exact text the person agreed to, e.g. the checkbox label"
+                      }
+                    },
+                    "description": "Where and with what wording the imported people opted in, if known; stored on each imported opt-in"
                   }
                 },
                 "required": [
@@ -989,6 +1060,10 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "importId": {
+                      "type": "string",
+                      "description": "Identifies this import in the imported contacts' consent history"
+                    },
                     "created": {
                       "type": "integer"
                     },
@@ -1031,6 +1106,7 @@
                     }
                   },
                   "required": [
+                    "importId",
                     "created",
                     "updated",
                     "unchanged",
@@ -1084,7 +1160,7 @@
     },
     "/contacts/export": {
       "get": {
-        "description": "Returns every contact, or those matching segmentId and/or filter, as CSV: email, name, status (subscribed, unsubscribed, bounced or complained), tags, created_at, suppression_reason, then one column per custom field.\n\n**Authentication:** Requires a team API key or a user OAuth access token. Dashboard session cookies are also accepted.",
+        "description": "Returns every contact, or those matching segmentId and/or filter, as CSV: email, name, status (subscribed, unsubscribed, bounced or complained), tags, created_at, suppression_reason, the latest opt-in's opted_in_at, consent_channel, consent_source and consent_wording, then one column per custom field.\n\n**Authentication:** Requires a team API key or a user OAuth access token. Dashboard session cookies are also accepted.",
         "summary": "Export contacts as CSV",
         "tags": [
           "Contacts"
@@ -2219,6 +2295,52 @@
                         }
                       ]
                     }
+                  },
+                  "consent": {
+                    "type": "object",
+                    "properties": {
+                      "source": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9][a-z0-9_.:-]{0,63}$",
+                        "description": "Your own name for where consent was collected, e.g. `storefront_signup`, `checkout`, `admin_import`. Lowercase letters, digits and _ . : -."
+                      },
+                      "wording": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000,
+                        "description": "The exact text the person agreed to, e.g. the checkbox label"
+                      },
+                      "consentedAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "When the person gave consent, if earlier than this call (ISO 8601). Kept as a claimed time next to the time SendLit recorded it."
+                      },
+                      "actor": {
+                        "type": "string",
+                        "enum": [
+                          "contact",
+                          "app"
+                        ],
+                        "description": "Who made the change: `contact` when the person did it themself (ticked the box, clicked unsubscribe in your app), `app` when your app or its admin did (default)."
+                      },
+                      "externalActorId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "description": "Your own id for whoever made the change, e.g. your admin's user id"
+                      },
+                      "ipAddress": {
+                        "type": "string",
+                        "description": "IP address of the person giving consent, if your app saw it"
+                      },
+                      "userAgent": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 512,
+                        "description": "Browser user agent of the person giving consent"
+                      }
+                    },
+                    "description": "How the person opted in or out. Recorded in the consent history when `subscribed` changes, or with `subscribed` set to re-record an unchanged choice (for example a fresh opt-in at checkout)."
                   }
                 }
               }
@@ -2394,7 +2516,7 @@
         ]
       },
       "delete": {
-        "description": "**Authentication:** Requires a team API key or a user OAuth access token. Dashboard session cookies are also accepted.",
+        "description": "Deletes the contact with its consent history, custom field values, events and delivery records.\n\n**Authentication:** Requires a team API key or a user OAuth access token. Dashboard session cookies are also accepted.",
         "summary": "Delete a contact",
         "tags": [
           "Contacts"
@@ -2945,6 +3067,210 @@
                   "required": [
                     "items",
                     "total"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`credential_ambiguous`: the request sent more than one credential (for example an API key and a bearer token). Send exactly one."
+          },
+          "404": {
+            "description": "404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "teamApiKey": []
+          },
+          {
+            "teamApiKeyStandardHeader": []
+          },
+          {
+            "userAccessToken": []
+          },
+          {
+            "dashboardSession": []
+          },
+          {
+            "dashboardSecureSession": []
+          },
+          {
+            "dashboardHostSession": []
+          }
+        ]
+      }
+    },
+    "/contacts/{contactId}/consent": {
+      "get": {
+        "description": "Every opt-in, opt-out and suppression recorded for the contact, newest first: how it reached SendLit (`channel`), where it was collected (`source`), the wording the person agreed to, who made it, and for forms and imports the IP address, user agent, double opt-in and import confirmation. Contacts that existed before consent records start with one `pre_tracking` event holding their state at that time. The history is deleted with the contact.\n\n**Authentication:** Requires a team API key or a user OAuth access token. Dashboard session cookies are also accepted.",
+        "summary": "List a contact's consent history",
+        "tags": [
+          "Contacts"
+        ],
+        "parameters": [
+          {
+            "name": "contactId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "consentEventId": {
+                            "type": "string"
+                          },
+                          "action": {
+                            "type": "string",
+                            "enum": [
+                              "opt_in",
+                              "opt_out",
+                              "suppressed"
+                            ],
+                            "description": "`opt_in`, `opt_out`, or `suppressed` (mail stopped by a bounce or suppression without the person opting out)"
+                          },
+                          "channel": {
+                            "type": "string",
+                            "enum": [
+                              "form",
+                              "import",
+                              "api",
+                              "mcp",
+                              "dashboard",
+                              "unsubscribe_link",
+                              "list_unsubscribe",
+                              "suppression",
+                              "pre_tracking"
+                            ],
+                            "description": "How the change reached SendLit"
+                          },
+                          "source": {
+                            "type": "string",
+                            "description": "Where consent was collected, as the client app named it, or the suppression reason for `suppression` events",
+                            "nullable": true
+                          },
+                          "wording": {
+                            "type": "string",
+                            "description": "The exact text the person agreed to",
+                            "nullable": true
+                          },
+                          "recordedAt": {
+                            "type": "string",
+                            "description": "When SendLit recorded the change"
+                          },
+                          "consentedAt": {
+                            "type": "string",
+                            "description": "When the change happened according to the caller or the imported file, if earlier than recordedAt. A claim, not verified by SendLit.",
+                            "nullable": true
+                          },
+                          "actorType": {
+                            "type": "string",
+                            "enum": [
+                              "contact",
+                              "member",
+                              "api_key",
+                              "system"
+                            ],
+                            "description": "`contact` (the person themself), `member` (a team member), `api_key` (an app using an API key) or `system`"
+                          },
+                          "actorUserId": {
+                            "type": "string",
+                            "description": "The team member, for `member`",
+                            "nullable": true
+                          },
+                          "apiKeyId": {
+                            "type": "string",
+                            "description": "The API key the change came through",
+                            "nullable": true
+                          },
+                          "externalActorId": {
+                            "type": "string",
+                            "description": "The client app's own id for whoever made the change",
+                            "nullable": true
+                          },
+                          "ipAddress": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "userAgent": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "formId": {
+                            "type": "string",
+                            "description": "The signup form, for `form` events",
+                            "nullable": true
+                          },
+                          "doubleOptIn": {
+                            "type": "boolean",
+                            "description": "For `form` opt-ins: whether the person confirmed by email",
+                            "nullable": true
+                          },
+                          "importId": {
+                            "type": "string",
+                            "description": "The import, for `import` events",
+                            "nullable": true
+                          },
+                          "importConfirmed": {
+                            "type": "boolean",
+                            "description": "For `import` opt-ins: the importer confirmed these people agreed to receive marketing email",
+                            "nullable": true
+                          }
+                        },
+                        "required": [
+                          "consentEventId",
+                          "action",
+                          "channel",
+                          "source",
+                          "wording",
+                          "recordedAt",
+                          "consentedAt",
+                          "actorType",
+                          "actorUserId",
+                          "apiKeyId",
+                          "externalActorId",
+                          "ipAddress",
+                          "userAgent",
+                          "formId",
+                          "doubleOptIn",
+                          "importId",
+                          "importConfirmed"
+                        ]
+                      },
+                      "description": "Newest first"
+                    }
+                  },
+                  "required": [
+                    "items"
                   ]
                 }
               }
@@ -36708,6 +37034,29 @@
                       }
                     },
                     "description": "Double opt-in only: your own confirmation link and email"
+                  },
+                  "consent": {
+                    "type": "object",
+                    "properties": {
+                      "source": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9][a-z0-9_.:-]{0,63}$",
+                        "description": "Your own name for where consent was collected, e.g. `storefront_signup`, `checkout`, `admin_import`. Lowercase letters, digits and _ . : -."
+                      },
+                      "wording": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000,
+                        "description": "The exact text the person agreed to, e.g. the checkbox label"
+                      },
+                      "userAgent": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 512,
+                        "description": "Browser user agent of the person giving consent"
+                      }
+                    },
+                    "description": "Recorded in the person's consent history: your name for the signup place, the exact text they agreed to, and their browser user agent. `clientIp` is recorded as their IP address."
                   }
                 },
                 "required": [
@@ -36871,6 +37220,16 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200
+                  },
+                  "clientIp": {
+                    "type": "string",
+                    "description": "IP address of the person confirming; kept in their consent history"
+                  },
+                  "userAgent": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                    "description": "Browser user agent of the person confirming; kept in their consent history"
                   }
                 },
                 "required": [

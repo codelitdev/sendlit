@@ -23,6 +23,7 @@ import {
   sendingDomainSchema,
 } from "./schemas/billing";
 import { errorSchema, itemsList, paginated } from "./schemas/common";
+import { consentHistorySchema } from "./schemas/consent";
 import {
   contactDeletionSchema,
   type contactDeliverySchema,
@@ -252,7 +253,7 @@ const contactsContract = c.router(
       },
       summary: "Import contacts",
       description:
-        "Creates or updates up to 1000 contacts per request, matched by email. A status can only get stricter (subscribed < unsubscribed < bounced < complained): an import never re-subscribes an unsubscribed or suppressed contact, and bounced or complained rows are imported unsubscribed and added to the suppression list. Paused contacts stay subscribed with the `paused` tag. Tags and custom fields are merged into existing contacts, and an earlier createdAt replaces a later one. Imports don't trigger sequences. Subscribed contacts over the plan's limit are skipped with `plan_limit_reached`.",
+        "Creates or updates up to 1000 contacts per request, matched by email. A status can only get stricter (subscribed < unsubscribed < bounced < complained): an import never re-subscribes an unsubscribed or suppressed contact, and bounced or complained rows are imported unsubscribed and added to the suppression list. Paused contacts stay subscribed with the `paused` tag. Tags and custom fields are merged into existing contacts, and an earlier createdAt replaces a later one. Imports don't trigger sequences. Subscribed contacts over the plan's limit are skipped with `plan_limit_reached`. When any row would be imported subscribed, `consentConfirmed: true` is required (400 `consent_confirmation_required` otherwise): you confirm these people agreed to receive marketing email from you. Each imported contact gets a consent event with the returned `importId`, the confirmation, who imported, and the row's `optedInAt` as a claimed time.",
     },
     export: {
       method: "GET",
@@ -265,7 +266,7 @@ const contactsContract = c.router(
       },
       summary: "Export contacts as CSV",
       description:
-        "Returns every contact, or those matching segmentId and/or filter, as CSV: email, name, status (subscribed, unsubscribed, bounced or complained), tags, created_at, suppression_reason, then one column per custom field.",
+        "Returns every contact, or those matching segmentId and/or filter, as CSV: email, name, status (subscribed, unsubscribed, bounced or complained), tags, created_at, suppression_reason, the latest opt-in's opted_in_at, consent_channel, consent_source and consent_wording, then one column per custom field.",
     },
     previewBulkDelete: {
       method: "POST",
@@ -354,11 +355,21 @@ const contactsContract = c.router(
       description:
         "Newest first by occurredAt. `enrolledSequences` lists the sequences each event started.",
     },
+    consent: {
+      method: "GET",
+      path: "/contacts/:contactId/consent",
+      responses: { 200: consentHistorySchema, 404: errorSchema },
+      summary: "List a contact's consent history",
+      description:
+        "Every opt-in, opt-out and suppression recorded for the contact, newest first: how it reached SendLit (`channel`), where it was collected (`source`), the wording the person agreed to, who made it, and for forms and imports the IP address, user agent, double opt-in and import confirmation. Contacts that existed before consent records start with one `pre_tracking` event holding their state at that time. The history is deleted with the contact.",
+    },
     remove: {
       method: "DELETE",
       path: "/contacts/:contactId",
       responses: { 204: c.noBody() },
       summary: "Delete a contact",
+      description:
+        "Deletes the contact with its consent history, custom field values, events and delivery records.",
     },
   },
   { metadata: { tag: "Contacts" } },
