@@ -54,6 +54,51 @@ export const updateSignupFormBodySchema = createSignupFormBodySchema.partial();
 
 export type SignupFormInput = z.infer<typeof createSignupFormBodySchema>;
 
+/** Placeholders the caller's confirmation link and email may contain. */
+export const SIGNUP_CONFIRMATION_TOKEN_PLACEHOLDER = "{{token}}";
+export const SIGNUP_CONFIRMATION_URL_PLACEHOLDER = "{{confirmUrl}}";
+
+const containsConfirmUrl = (value: string) =>
+  value.includes(SIGNUP_CONFIRMATION_URL_PLACEHOLDER);
+
+/** How a double opt-in confirmation reaches the person when the team's own
+ * server renders it, for example in the language of its own site. */
+export const signupConfirmationOptionsSchema = z.object({
+  url: z
+    .string()
+    .url()
+    .max(2_000)
+    .refine((value) => /^https?:\/\//i.test(value), "Must be an http(s) URL")
+    .refine(
+      (value) => value.includes(SIGNUP_CONFIRMATION_TOKEN_PLACEHOLDER),
+      "Must contain {{token}}",
+    )
+    .optional()
+    .describe(
+      "Where the emailed link points instead of SendLit's confirmation page. `{{token}}` is replaced with the confirmation token; the page there confirms it with POST /forms/{formId}/confirmations.",
+    ),
+  email: z
+    .object({
+      subject: z.string().trim().min(1).max(200),
+      html: z
+        .string()
+        .min(1)
+        .max(100_000)
+        .refine(containsConfirmUrl, "Must contain {{confirmUrl}}"),
+      text: z
+        .string()
+        .min(1)
+        .max(50_000)
+        .refine(containsConfirmUrl, "Must contain {{confirmUrl}}"),
+    })
+    .optional()
+    .describe(
+      "The confirmation email to send instead of SendLit's own. `{{confirmUrl}}` is replaced with the confirmation link in both bodies.",
+    ),
+});
+
+export type SignupConfirmationOptions = z.infer<typeof signupConfirmationOptionsSchema>;
+
 /** A signup submitted by the team's own server (for example a platform
  * collecting emails on its own pages) instead of the hosted form. */
 export const submitSignupFormBodySchema = z.object({
@@ -68,6 +113,9 @@ export const submitSignupFormBodySchema = z.object({
     .describe(
       "IP address of the person signing up. Per-IP rate limits apply to it; without it they apply to the calling server.",
     ),
+  confirmation: signupConfirmationOptionsSchema
+    .optional()
+    .describe("Double opt-in only: your own confirmation link and email"),
 });
 
 export const signupFormSubmissionSchema = z.object({
@@ -80,3 +128,17 @@ export const signupFormSubmissionSchema = z.object({
 
 export type SubmitSignupFormInput = z.infer<typeof submitSignupFormBodySchema>;
 export type SignupFormSubmission = z.infer<typeof signupFormSubmissionSchema>;
+
+/** A confirmation link opened on the team's own page. */
+export const confirmSignupBodySchema = z.object({
+  token: z.string().trim().min(1).max(200),
+});
+
+export const signupConfirmationSchema = z.object({
+  status: z
+    .literal("confirmed")
+    .describe("The person is subscribed. Confirming again is harmless."),
+});
+
+export type ConfirmSignupInput = z.infer<typeof confirmSignupBodySchema>;
+export type SignupConfirmation = z.infer<typeof signupConfirmationSchema>;

@@ -4,6 +4,7 @@ import { Router } from "express";
 import { requireAuth } from "../auth/middleware";
 import { requireTeam } from "../auth/require-team";
 import {
+  confirmSignup,
   createForm,
   deleteForm,
   FORM_UNAVAILABLE,
@@ -79,6 +80,7 @@ const impl = s.router(contract.forms, {
       email: body.email,
       name: body.name,
       ip: body.clientIp ?? req.ip,
+      confirmation: body.confirmation,
     });
     switch (outcome) {
       case "not_found":
@@ -95,6 +97,20 @@ const impl = s.router(contract.forms, {
       default:
         return { status: 200, body: { status: outcome } };
     }
+  },
+  confirm: async ({ params, body, req }) => {
+    const teamId = (req as any).teamId;
+    if (!(await getForm(teamId, params.formId))) {
+      return { status: 404, body: { error: "Form not found" } };
+    }
+    const { status } = await confirmSignup(body.token, {
+      teamId,
+      formId: params.formId,
+    });
+    if (status !== "confirmed") {
+      return { status: 400, body: { error: "invalid_token" } };
+    }
+    return { status: 200, body: { status } };
   },
 });
 

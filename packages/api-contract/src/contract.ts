@@ -81,7 +81,9 @@ import {
   upsertFeedbackConnectionBodySchema,
 } from "./schemas/feedback";
 import {
+  confirmSignupBodySchema,
   createSignupFormBodySchema,
+  signupConfirmationSchema,
   signupFormSchema,
   signupFormSenderErrorSchema,
   signupFormSubmissionSchema,
@@ -2292,7 +2294,20 @@ const formsContract = c.router(
       },
       summary: "Submit a signup to a form",
       description:
-        "Signs someone up through the form from your own server, for a signup page you host yourself. It works like a submission to the form's public URL: double opt-in forms email the confirmation link and subscribe only once it's clicked, single opt-in never resubscribes someone who unsubscribed, and suppressed or disposable addresses are dropped quietly. A double opt-in form doesn't email someone who is already subscribed. Pass `clientIp` so the per-IP rate limit applies to the person, not your server. Fails with 400 `invalid_email`, 429 `too_many_requests`, or 503 `form_unavailable` when the team can't send the confirmation email.",
+        "Signs someone up through the form from your own server, for a signup page you host yourself. It works like a submission to the form's public URL: double opt-in forms email the confirmation link and subscribe only once it's clicked, single opt-in never resubscribes someone who unsubscribed, and suppressed or disposable addresses are dropped quietly. A double opt-in form doesn't email someone who is already subscribed. Pass `clientIp` so the per-IP rate limit applies to the person, not your server. For double opt-in, `confirmation` replaces the email and points its link at your own page (for example to match your site's language); that page confirms the token with POST /forms/{formId}/confirmations. Fails with 400 `invalid_email`, 429 `too_many_requests`, or 503 `form_unavailable` when the team can't send the confirmation email.",
+    },
+    confirm: {
+      method: "POST",
+      path: "/forms/:formId/confirmations",
+      body: confirmSignupBodySchema,
+      responses: {
+        200: signupConfirmationSchema,
+        400: errorSchema,
+        404: errorSchema,
+      },
+      summary: "Confirm a double opt-in signup",
+      description:
+        "Confirms a signup from the token in its confirmation link, for a confirmation page you host yourself (see `confirmation.url` on submit). Subscribes the person with the form's tags; confirming again is harmless. Only call it when the person presses a button on your page: link scanners open emailed links too. Fails with 400 `invalid_token` when the token is unknown, expired, or belongs to another form.",
     },
   },
   { metadata: { tag: "Contacts" } },

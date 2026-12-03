@@ -57,6 +57,11 @@ const cases: Case[] = [
     },
   ],
   [
+    "forms.confirm",
+    (s) => s.forms.confirm("frm_1", "tok_abc"),
+    { method: "POST", path: "/forms/frm_1/confirmations", body: { token: "tok_abc" } },
+  ],
+  [
     "contacts.list",
     (s) => s.contacts.list({ q: "ada", offset: 2, rowsPerPage: 10 }),
     {
