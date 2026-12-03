@@ -189,6 +189,15 @@ describe("GET /contacts/:contactId/consent", () => {
       }),
     );
 
+    await requestApp(appWithJson(), "/contacts", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "b@example.com", subscribed: false }),
+    });
+    expect(queries.createContact).toHaveBeenLastCalledWith(
+      expect.objectContaining({ email: "b@example.com", subscribed: false }),
+    );
+
     const bad = await requestApp(appWithJson(), "/contacts", {
       method: "POST",
       headers: { "content-type": "application/json" },
