@@ -1,5 +1,12 @@
 # sendlit
 
+## 0.8.0
+
+### Minor Changes
+
+- 1283da3: Record how and when each contact consented. Pass `consent` (source, wording, actor, time, IP address, user agent) to `contacts.create`, `contacts.update` and `forms.submit`, read a contact's history with `contacts.consent(contactId)`, and import contacts with `contacts.import`, which needs `consentConfirmed: true` to import anyone as subscribed.
+- 461ec54: Send your own double opt-in confirmation email and link with `confirmation` on `forms.submit`, and confirm the token from your own page with `forms.confirm`.
+
 ## 0.7.0
 
 ### Minor Changes
