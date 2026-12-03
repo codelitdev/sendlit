@@ -29,6 +29,34 @@ const cases: Case[] = [
     },
   ],
   [
+    "forms.create",
+    (s) => s.forms.create({ name: "Newsletter", doubleOptIn: true }),
+    {
+      method: "POST",
+      path: "/forms",
+      body: { name: "Newsletter", doubleOptIn: true },
+    },
+  ],
+  [
+    "forms.update",
+    (s) => s.forms.update("frm_1", { doubleOptIn: false }),
+    { method: "PATCH", path: "/forms/frm_1", body: { doubleOptIn: false } },
+  ],
+  [
+    "forms.submit",
+    (s) =>
+      s.forms.submit("frm_1", {
+        email: "ada@example.com",
+        name: "Ada",
+        clientIp: "203.0.113.7",
+      }),
+    {
+      method: "POST",
+      path: "/forms/frm_1/submissions",
+      body: { email: "ada@example.com", name: "Ada", clientIp: "203.0.113.7" },
+    },
+  ],
+  [
     "contacts.list",
     (s) => s.contacts.list({ q: "ada", offset: 2, rowsPerPage: 10 }),
     {

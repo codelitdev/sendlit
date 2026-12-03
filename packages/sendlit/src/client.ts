@@ -4,6 +4,7 @@ import { Contacts } from "./resources/contacts";
 import { DeliveryEvents } from "./resources/delivery-events";
 import { Emails } from "./resources/emails";
 import { Events } from "./resources/events";
+import { Forms } from "./resources/forms";
 import { OverviewResource } from "./resources/overview";
 import { Provisioning } from "./resources/provisioning";
 import { Segments } from "./resources/segments";
@@ -62,6 +63,8 @@ export class SendLit {
   readonly emails: Emails;
   /** Custom events and the team's event definitions. */
   readonly events: Events;
+  /** Public signup forms, with or without double opt-in. */
+  readonly forms: Forms;
   readonly provisioning: Provisioning;
   readonly suppressions: Suppressions;
   readonly deliveryEvents: DeliveryEvents;
@@ -127,6 +130,7 @@ export class SendLit {
     this.sequences = new Sequences(http);
     this.emails = new Emails(http);
     this.events = new Events(http);
+    this.forms = new Forms(http);
     this.provisioning = new Provisioning(http);
     this.suppressions = new Suppressions(http);
     this.deliveryEvents = new DeliveryEvents(http);

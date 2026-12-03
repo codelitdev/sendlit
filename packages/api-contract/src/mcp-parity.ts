@@ -158,6 +158,7 @@ export const mcpParityManifest: readonly McpParityManifestEntry[] = [
   required("forms.get", "get_signup_form", "read"),
   required("forms.update", "update_signup_form", "write"),
   required("forms.remove", "delete_signup_form", "destructive"),
+  required("forms.submit", "submit_signup_form", "write"),
   required("contacts.export", "export_contacts", "read"),
   required("sequences.sendEmailTest", "send_sequence_email_test", "write"),
   required("sequences.removeEmail", "delete_sequence_email", "destructive"),

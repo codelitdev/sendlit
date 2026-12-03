@@ -81,6 +81,10 @@ async function assertCanSendConfirmations(teamId: string) {
   if (issue) throw new FormSenderError(issue);
 }
 
+/** What a form that can't send confirmations tells the person signing up. */
+export const FORM_UNAVAILABLE =
+  "This form can't accept signups right now. Please try again later.";
+
 const CONFIRMATION_TTL_MS = 3 * 24 * 60 * 60 * 1000;
 /** Submissions per client IP per hour, per form. */
 const IP_LIMIT_PER_HOUR = 10;
@@ -260,6 +264,9 @@ export async function submitSignup(input: {
     return expected;
   }
 
+  // Someone already on the list has nothing to confirm.
+  const existing = await findContactByEmail(input.form.teamId, email);
+  if (existing?.subscribed) return expected;
   if (
     !(await consumeRateLimit(
       `form-address:${input.form.teamId}:${email}`,
@@ -345,4 +352,37 @@ export async function confirmSignup(
     }
   }
   return { status: "confirmed", form: row.form };
+}
+
+/** A team's own server submitting a signup to one of its forms. Like the
+ * public form: a team that can't send confirmations answers `unavailable`
+ * whatever the address. */
+export async function submitToTeamForm(input: {
+  teamId: string;
+  formId: string;
+  email: string;
+  name?: string | null;
+  ip?: string | null;
+}): Promise<SignupOutcome | "not_found"> {
+  const found = await getPublicForm(input.formId);
+  if (!found || found.form.teamId !== input.teamId) return "not_found";
+  const senderIssue = found.form.doubleOptIn
+    ? await confirmationSenderIssue(found.form.teamId)
+    : null;
+  if (senderIssue) {
+    captureError({
+      error: new Error(`confirmation_sender_unavailable: ${senderIssue}`),
+      source: "forms.api_submit",
+      teamId: found.form.teamId,
+      context: { form_id: found.form.formId },
+    });
+    return "unavailable";
+  }
+  return submitSignup({
+    form: found.form,
+    teamName: found.teamName,
+    email: input.email,
+    name: input.name,
+    ip: input.ip,
+  });
 }

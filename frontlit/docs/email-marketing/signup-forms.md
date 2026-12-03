@@ -89,6 +89,29 @@ A single opt-in form subscribes new addresses straight away, but never
 resubscribes someone who unsubscribed. They can come back through a double
 opt-in form, because clicking the confirmation link proves it's them.
 
+## Collect signups on your own pages
+
+If your own server collects the email address, for example in a signup form
+your app renders itself, submit it to a form with your team's API key:
+
+```js
+await fetch("https://<your SendLit API>/forms/frm_.../submissions", {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+    "x-sendlit-apikey": process.env.SENDLIT_API_KEY,
+  },
+  body: JSON.stringify({ email, name, clientIp }),
+});
+// 200 { "status": "confirmation_sent" | "subscribed" }
+```
+
+It works like the public form: the same double opt-in email, filters and
+answers. Pass the visitor's IP address as `clientIp`, so the per-network
+limit counts them and not your server. A double opt-in form doesn't email
+someone who is already subscribed. With the SDK, call
+`sendlit.forms.submit(formId, { email, name, clientIp })`.
+
 ## API and MCP
 
 Manage forms with the `/forms` endpoints in the [API reference](/docs/api-reference)

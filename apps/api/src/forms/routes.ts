@@ -6,9 +6,11 @@ import { requireTeam } from "../auth/require-team";
 import {
   createForm,
   deleteForm,
+  FORM_UNAVAILABLE,
   FormSenderError,
   getForm,
   listForms,
+  submitToTeamForm,
   toPublicForms,
   updateForm,
 } from "./queries";
@@ -69,6 +71,30 @@ const impl = s.router(contract.forms, {
       return { status: 404, body: { error: "Form not found" } };
     }
     return { status: 204, body: undefined };
+  },
+  submit: async ({ params, body, req }) => {
+    const outcome = await submitToTeamForm({
+      teamId: (req as any).teamId,
+      formId: params.formId,
+      email: body.email,
+      name: body.name,
+      ip: body.clientIp ?? req.ip,
+    });
+    switch (outcome) {
+      case "not_found":
+        return { status: 404, body: { error: "Form not found" } };
+      case "invalid":
+        return { status: 400, body: { error: "invalid_email" } };
+      case "rate_limited":
+        return { status: 429, body: { error: "too_many_requests" } };
+      case "unavailable":
+        return {
+          status: 503,
+          body: { error: "form_unavailable" as const, message: FORM_UNAVAILABLE },
+        };
+      default:
+        return { status: 200, body: { status: outcome } };
+    }
   },
 });
 

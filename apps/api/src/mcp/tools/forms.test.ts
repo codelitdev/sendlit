@@ -11,6 +11,7 @@ const mocks = {
   getForm: vi.fn(),
   listForms: vi.fn(),
   updateForm: vi.fn(),
+  submitToTeamForm: vi.fn(),
   toPublicForms: vi.fn(async (_teamId: string, forms: any[]) =>
     forms.map((form) => ({ ...form, url: `https://forms.example/${form.formId}` })),
   ),
@@ -18,6 +19,7 @@ const mocks = {
 mock.module("../../forms/queries", () => ({
   ...mocks,
   FormSenderError: FakeFormSenderError,
+  FORM_UNAVAILABLE: "unavailable message",
 }));
 
 const { formTools } = await import("./forms");
@@ -43,6 +45,7 @@ beforeEach(() => {
     mocks.getForm,
     mocks.listForms,
     mocks.updateForm,
+    mocks.submitToTeamForm,
   ]) {
     fn.mockReset();
   }
@@ -56,6 +59,7 @@ describe("MCP signup form tools", () => {
       "get_signup_form",
       "update_signup_form",
       "delete_signup_form",
+      "submit_signup_form",
     ]);
     for (const tool of tools.values()) expect(tool.title).toBeTruthy();
     expect(tools.get("delete_signup_form")!.risk).toBe("destructive");
@@ -132,6 +136,35 @@ describe("MCP signup form tools", () => {
     await expect(
       call("delete_signup_form", { formId: "frm_1", confirm: true }),
     ).resolves.toMatchObject({ error: { code: "not_found" } });
+  });
+
+  it("submits signups to the team's form and maps each outcome", async () => {
+    mocks.submitToTeamForm.mockResolvedValue("confirmation_sent");
+    await expect(
+      call("submit_signup_form", {
+        formId: "frm_1",
+        email: "ada@example.com",
+        clientIp: "203.0.113.7",
+      }),
+    ).resolves.toEqual({ status: "confirmation_sent" });
+    expect(mocks.submitToTeamForm).toHaveBeenCalledWith({
+      teamId: "team-1",
+      formId: "frm_1",
+      email: "ada@example.com",
+      ip: "203.0.113.7",
+    });
+
+    for (const [outcome, error] of [
+      ["not_found", { code: "not_found" }],
+      ["invalid", { safeDetails: { reason: "invalid_email" } }],
+      ["rate_limited", { safeDetails: { reason: "too_many_requests" } }],
+      ["unavailable", { safeDetails: { reason: "form_unavailable" } }],
+    ] as const) {
+      mocks.submitToTeamForm.mockResolvedValue(outcome);
+      await expect(
+        call("submit_signup_form", { formId: "frm_1", email: "ada@example.com" }),
+      ).resolves.toMatchObject({ error });
+    }
   });
 
   it("needs contacts:write to create a form over OAuth", async () => {

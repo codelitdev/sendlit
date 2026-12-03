@@ -45,6 +45,7 @@ const {
   createForm,
   FormSenderError,
   submitSignup,
+  submitToTeamForm,
   toPublicForm,
   toPublicForms,
   updateForm,
@@ -119,6 +120,71 @@ describe("signup forms", () => {
     mocks.fireEvent.mockClear();
     expect((await confirmSignup(token)).status).toBe("confirmed");
     expect(mocks.fireEvent).not.toHaveBeenCalled();
+  });
+
+  it("doesn't email a confirmation to someone already subscribed", async () => {
+    const { team, contact } = await seedTeamAndContact(tdb, { team: { name: "Acme" } });
+    const form = await createForm(team.id, { name: "Newsletter" });
+
+    expect(await submitSignup({ form, teamName: "Acme", email: contact.email })).toBe(
+      "confirmation_sent",
+    );
+    expect(mocks.createTransactionalEmail).not.toHaveBeenCalled();
+
+    await db
+      .update(contacts)
+      .set({ subscribed: false })
+      .where(eq(contacts.id, contact.id));
+    await submitSignup({ form, teamName: "Acme", email: contact.email });
+    expect(mocks.createTransactionalEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes submissions from the team's own server, for its own forms only", async () => {
+    const { team } = await seedTeamAndContact(tdb, { team: { name: "Acme" } });
+    const { team: other } = await seedTeamAndContact(tdb, {
+      team: { name: "Other" },
+      contact: { email: "other@example.com" },
+    });
+    const form = await createForm(team.id, { name: "Newsletter" });
+
+    expect(
+      await submitToTeamForm({
+        teamId: other.id,
+        formId: form.formId,
+        email: "new@example.com",
+      }),
+    ).toBe("not_found");
+    expect(
+      await submitToTeamForm({
+        teamId: team.id,
+        formId: form.formId,
+        email: "new@example.com",
+        ip: "203.0.113.7",
+      }),
+    ).toBe("confirmation_sent");
+    expect(
+      (mocks.consumeRateLimit.mock.calls as unknown as [string][]).map(
+        (call) => call[0],
+      ),
+    ).toContain(`form-ip:${form.formId}:203.0.113.7`);
+    expect(mocks.createTransactionalEmail.mock.calls[0][0]).toMatchObject({
+      to: "new@example.com",
+      subject: "Confirm your subscription to Acme",
+    });
+
+    mocks.resolveDeliverySource.mockImplementation(async () => {
+      throw new Error("delivery_source_unavailable");
+    });
+    expect(
+      await submitToTeamForm({
+        teamId: team.id,
+        formId: form.formId,
+        email: "next@example.com",
+      }),
+    ).toBe("unavailable");
+    expect(mocks.captureError.mock.calls.at(-1)?.[0]).toMatchObject({
+      source: "forms.api_submit",
+    });
   });
 
   it("rejects unknown and expired confirmation links", async () => {
