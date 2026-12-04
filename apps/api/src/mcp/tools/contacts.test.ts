@@ -145,11 +145,13 @@ describe("MCP contact tools", () => {
     });
     const created = await call("create_contact", {
       email: "reader@example.com",
+      subscribed: false,
       customFields: { plan: "pro" },
     });
     expect(mocks.createContact).toHaveBeenCalledWith({
       teamId: "team-1",
       email: "reader@example.com",
+      subscribed: false,
       customFields: { plan: "pro" },
       consent: expect.objectContaining({ channel: "mcp", actorType: "system" }),
     });

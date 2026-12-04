@@ -45,8 +45,11 @@ export type CreateContactInput = {
   name?: string;
   tags?: string[];
   customFields?: CustomFields;
+  /** False adds someone who hasn't opted in: unsubscribed, with no consent
+   * event. Defaults to true. */
+  subscribed?: boolean;
   /** Who is adding the contact and what they agreed to; recorded as the
-   * contact's first consent event. */
+   * contact's first consent event when it starts subscribed. */
   consent: ConsentContext;
 };
 
@@ -54,7 +57,15 @@ export type CreateContactInput = {
  * `afterContactCreated` once the transaction commits. */
 export async function createContactInTx(
   tx: Tx,
-  { teamId, email, name, tags = [], customFields = {}, consent }: CreateContactInput,
+  {
+    teamId,
+    email,
+    name,
+    tags = [],
+    customFields = {},
+    subscribed: optIn = true,
+    consent,
+  }: CreateContactInput,
 ): Promise<{ contact: Contact; created: boolean }> {
   // Someone who reported spam stays unsubscribed even when re-added.
   const complained =
@@ -76,7 +87,7 @@ export async function createContactInTx(
     .limit(1)
     .for("update");
   if (existing) return { contact: existing, created: false };
-  if (!complained) {
+  if (optIn && !complained) {
     await reserveSubscribedContactSlot(tx, team.organizationId, teamId);
   }
   const [created] = await tx
@@ -87,22 +98,27 @@ export async function createContactInTx(
       name,
       tags,
       customFields,
-      subscribed: !complained,
+      subscribed: optIn && !complained,
       unsubscribeToken: generateUniqueId(),
     })
     .onConflictDoNothing({ target: [contacts.teamId, contacts.email] })
     .returning();
   if (created) {
     // Someone re-added after a spam complaint starts unsubscribed: that is
-    // the suppression's doing, not the caller's.
-    await recordConsentEvents(tx, [
-      {
-        teamId,
-        contactId: created.id,
-        action: created.subscribed ? "opt_in" : "opt_out",
-        context: created.subscribed ? consent : suppressionConsentContext("complaint"),
-      },
-    ]);
+    // the suppression's doing, not the caller's. A contact added without an
+    // opt-in has no consent to record.
+    if (optIn) {
+      await recordConsentEvents(tx, [
+        {
+          teamId,
+          contactId: created.id,
+          action: created.subscribed ? "opt_in" : "opt_out",
+          context: created.subscribed
+            ? consent
+            : suppressionConsentContext("complaint"),
+        },
+      ]);
+    }
     return { contact: created, created: true };
   }
   const [raced] = await tx

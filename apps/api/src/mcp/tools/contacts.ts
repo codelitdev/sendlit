@@ -292,6 +292,12 @@ export const contactTools = (): SendLitMcpTool[] => [
     inputSchema: z.object({
       email: z.string().email().describe("Contact's email address"),
       name: z.string().optional().describe("Contact's display name"),
+      subscribed: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the contact receives marketing email (default true). Pass false for someone who hasn't opted in; nothing is added to their consent history.",
+        ),
       tags: z.array(z.string()).optional().describe("Initial tags"),
       customFields: customFieldsSchema
         .optional()

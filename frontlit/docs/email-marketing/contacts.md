@@ -146,7 +146,12 @@ await sendlit.contacts.create({
 | `ipAddress`, `userAgent` | The person's, if your app saw them. |
 
 `POST /contacts` records consent only when it creates the contact; for an
-existing contact use `PATCH /contacts/{contactId}` with `subscribed`. A
+existing contact use `PATCH /contacts/{contactId}` with `subscribed`.
+
+To keep a record of someone who hasn't opted in, such as a customer or an
+app user whose profile you store as custom fields, create them with
+`subscribed: false`. They get no marketing email and nothing goes in their
+consent history until they opt in. A
 `PATCH` records an entry when `subscribed` changes, or when you send
 `consent` with an unchanged `subscribed` to record a fresh opt-in (for
 example at a second checkout). Read the history with

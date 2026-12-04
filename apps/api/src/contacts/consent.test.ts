@@ -111,6 +111,34 @@ describe("consent history", () => {
     expect(await listConsentEvents(team.id, contact.id)).toHaveLength(1);
   });
 
+  it("adds someone who hasn't opted in unsubscribed, with no consent event", async () => {
+    const { team } = await seedTeamAndContact(tdb);
+    const contact = await createContact({
+      teamId: team.id,
+      email: "customer@example.com",
+      subscribed: false,
+      consent: consentContextFor(apiKey, "rest"),
+    });
+
+    expect(contact.subscribed).toBe(false);
+    expect(await listConsentEvents(team.id, contact.id)).toEqual([]);
+
+    // Their later opt-in is the first record.
+    await updateContact(
+      team.id,
+      contact.contactId,
+      { subscribed: true },
+      consentContextFor(apiKey, "rest", {
+        source: "learner_profile",
+        actor: "contact",
+      }),
+    );
+    const history = await listConsentEvents(team.id, contact.id);
+    expect(history.map((event) => [event.action, event.source])).toEqual([
+      ["opt_in", "learner_profile"],
+    ]);
+  });
+
   it("records each change of subscription, in order, and nothing else", async () => {
     const { team, account, contact } = await seedTeamAndContact(tdb);
     const member = requestConsentContext({

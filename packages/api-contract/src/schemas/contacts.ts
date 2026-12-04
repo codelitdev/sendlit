@@ -27,6 +27,12 @@ export const contactSchema = z.object({
 export const createContactBodySchema = z.object({
   email: z.string().email(),
   name: z.string().optional(),
+  subscribed: z
+    .boolean()
+    .optional()
+    .describe(
+      "Whether the new contact receives marketing email (default true). Pass false to keep a record of someone who hasn't opted in, such as a customer or app user; nothing is added to their consent history until they opt in. Ignored when the contact already exists.",
+    ),
   tags: z.array(z.string()).optional(),
   customFields: customFieldsSchema.optional(),
   consent: consentInputSchema
