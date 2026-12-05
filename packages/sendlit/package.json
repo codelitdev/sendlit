@@ -1,6 +1,6 @@
 {
   "name": "sendlit",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Official server-side TypeScript SDK for the SendLit email marketing API",
   "author": "SendLit",
   "license": "MIT",
