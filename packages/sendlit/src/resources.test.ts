@@ -62,6 +62,19 @@ const cases: Case[] = [
     { method: "POST", path: "/forms/frm_1/confirmations", body: { token: "tok_abc" } },
   ],
   [
+    "forms.confirm with the person's IP and browser",
+    (s) =>
+      s.forms.confirm("frm_1", "tok_abc", {
+        clientIp: "203.0.113.7",
+        userAgent: "FanBrowser/1.0",
+      }),
+    {
+      method: "POST",
+      path: "/forms/frm_1/confirmations",
+      body: { token: "tok_abc", clientIp: "203.0.113.7", userAgent: "FanBrowser/1.0" },
+    },
+  ],
+  [
     "contacts.list",
     (s) => s.contacts.list({ q: "ada", offset: 2, rowsPerPage: 10 }),
     {

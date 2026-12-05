@@ -11,6 +11,8 @@ export type UpdateSignupFormInput = Body<typeof routes.update>;
 export type SubmitSignupFormInput = Body<typeof routes.submit>;
 export type SignupFormSubmission = Ok<typeof routes.submit>;
 export type SignupConfirmation = Ok<typeof routes.confirm>;
+/** Who pressed the confirm button, kept in the contact's consent history. */
+export type ConfirmSignupOptions = Omit<Body<typeof routes.confirm>, "token">;
 
 /** Signup forms: people subscribe on the hosted page, through an HTML form
  * posting to it, or through `submit` from your own server. */
@@ -65,11 +67,18 @@ export class Forms {
    * Confirms a double opt-in signup from the token in its link, for a
    * confirmation page you host (`confirmation.url` on `submit`). Call it only
    * when the person presses a button there: link scanners open links too.
+   * Pass the person's `clientIp` and `userAgent` to record them as the
+   * confirmation's in their consent history; without them it keeps the
+   * signup's.
    */
-  async confirm(formId: string, token: string): Promise<SignupConfirmation> {
+  async confirm(
+    formId: string,
+    token: string,
+    options: ConfirmSignupOptions = {},
+  ): Promise<SignupConfirmation> {
     return this.http.request(routes.confirm, {
       params: { formId: assertId(formId, "formId") },
-      body: { token },
+      body: { ...options, token },
     });
   }
 }

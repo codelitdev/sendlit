@@ -162,6 +162,11 @@ Don't confirm when the page loads: email security scanners open links too.
 The token works for three days, and only with the form it was sent from. With
 the SDK, call `sendlit.forms.confirm(formId, token)`.
 
+Send the person's IP address and browser too (`clientIp` and `userAgent` in
+the body, or `sendlit.forms.confirm(formId, token, { clientIp, userAgent })`)
+so their consent history shows who confirmed. Without them it shows the
+details from the signup.
+
 ## API and MCP
 
 Manage forms with the `/forms` endpoints in the [API reference](/docs/api-reference)
