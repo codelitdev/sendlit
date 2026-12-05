@@ -20,11 +20,11 @@
         "@aws-sdk/client-sesv2": "3.1177.0",
         "@better-auth/cimd": "1.7.22",
         "@better-auth/oauth-provider": "1.7.22",
-        "@codelitdev/billing": "0.17.0",
-        "@codelitdev/mcp-server-kit": "0.17.0",
-        "@codelitdev/oauth-server-kit": "0.17.0",
-        "@codelitdev/observability": "0.17.0",
-        "@codelitdev/platform": "0.17.0",
+        "@codelitdev/billing": "0.18.0",
+        "@codelitdev/mcp-server-kit": "0.18.0",
+        "@codelitdev/oauth-server-kit": "0.18.0",
+        "@codelitdev/observability": "0.18.0",
+        "@codelitdev/platform": "0.18.0",
         "@modelcontextprotocol/node": "^2.0.0",
         "@modelcontextprotocol/server": "^2.0.0",
         "@sendlit/api-contract": "workspace:*",
@@ -54,7 +54,7 @@
       },
       "devDependencies": {
         "@better-auth/core": "1.7.22",
-        "@codelitdev/platform-conformance": "0.17.0",
+        "@codelitdev/platform-conformance": "0.18.0",
         "@electric-sql/pglite": "0.5.8",
         "@modelcontextprotocol/client": "^2.0.0",
         "@sendlit/test-utils": "workspace:*",
@@ -74,8 +74,8 @@
       "name": "@sendlit/web",
       "version": "0.1.0",
       "dependencies": {
-        "@codelitdev/design-system": "0.17.0",
-        "@codelitdev/observability": "0.17.0",
+        "@codelitdev/design-system": "0.18.0",
+        "@codelitdev/observability": "0.18.0",
         "@radix-ui/react-alert-dialog": "^1.1.18",
         "@radix-ui/react-dialog": "^1.1.18",
         "@radix-ui/react-label": "^2.1.11",
@@ -209,7 +209,7 @@
     },
     "packages/sendlit": {
       "name": "sendlit",
-      "version": "0.6.0",
+      "version": "0.8.0",
       "dependencies": {
         "@ts-rest/core": "3.52.1",
         "zod": "3.25.76",
@@ -453,19 +453,19 @@
 
     "@changesets/write": ["@changesets/write@0.4.0", "", { "dependencies": { "@changesets/types": "^6.1.0", "fs-extra": "^7.0.1", "human-id": "^4.1.1", "prettier": "^2.7.1" } }, "sha512-CdTLvIOPiCNuH71pyDu3rA+Q0n65cmAbXnwWH84rKGiFumFzkmHNT8KHTMEchcxN+Kl8I54xGUhJ7l3E7X396Q=="],
 
-    "@codelitdev/billing": ["@codelitdev/billing@0.17.0", "", { "dependencies": { "drizzle-orm": "^0.45.2", "nanoid": "^5.1.6", "zod": "^3.25.76" }, "peerDependencies": { "dodopayments": "^2.48.0" }, "optionalPeers": ["dodopayments"], "bin": { "codelit-billing": "bin/codelit-billing.js" } }, "sha512-5tkJNjPtAU2z6Mpb0LorRN8SA+yWn16Z05zPc+VpCsncq+kQNNecYCQMAjCRN73gIvVRlYbgB41SOj3WWaqJWA=="],
+    "@codelitdev/billing": ["@codelitdev/billing@0.18.0", "", { "dependencies": { "drizzle-orm": "^0.45.2", "nanoid": "^5.1.6", "zod": "^3.25.76" }, "peerDependencies": { "dodopayments": "^2.48.0" }, "optionalPeers": ["dodopayments"], "bin": { "codelit-billing": "bin/codelit-billing.js" } }, "sha512-uXH4O2uJ4T18fmOmOzivO9aOvSSdN2rSiWzGivrsIXGNLWVdTArDBiWFLnNzKu8EhFHhwnEzm6hcoO5vfoGRmw=="],
 
-    "@codelitdev/design-system": ["@codelitdev/design-system@0.17.0", "", { "peerDependencies": { "react": ">=18", "react-dom": ">=18" } }, "sha512-haITlznpiFonbn1vooOR2ohGSrLPL5aFH2gxpGD9wZGrj08U6TDtgqSVlrY5hv0O36cERnesN+bqaeg+1ZXhEw=="],
+    "@codelitdev/design-system": ["@codelitdev/design-system@0.18.0", "", { "peerDependencies": { "react": ">=18", "react-dom": ">=18" } }, "sha512-fhX+Py5WBNKWfwfycVG8DBemVCj27Sqv68eRhauMixvyPRN5xs3tjnjjgROoEPB2TuCzulRIvS9aYf5+2kLHMA=="],
 
-    "@codelitdev/mcp-server-kit": ["@codelitdev/mcp-server-kit@0.17.0", "", { "dependencies": { "@modelcontextprotocol/server": "^2.4.0", "zod": "^3.25.76", "zod-to-json-schema": "^3.25.2" }, "peerDependencies": { "@codelitdev/platform": ">=0.17.0" } }, "sha512-EOxjDJanOJDtyBLewnQXKqxV4adSOQrWd48Ko54ZigstvXDCoNSqMnoQVb/znnJzr1Dglm0q+irwAFhcwxIzsw=="],
+    "@codelitdev/mcp-server-kit": ["@codelitdev/mcp-server-kit@0.18.0", "", { "dependencies": { "@modelcontextprotocol/server": "^2.4.0", "zod": "^3.25.76", "zod-to-json-schema": "^3.25.2" }, "peerDependencies": { "@codelitdev/platform": ">=0.18.0" } }, "sha512-C6C10Z7IEMuGXuOb5QYIfV8GP93f1h+pa85+v2Yedtz9OQ4GdhiWT5CUWsZ/bJq7CiRHq6XiDdgMZc4mbP6nZg=="],
 
-    "@codelitdev/oauth-server-kit": ["@codelitdev/oauth-server-kit@0.17.0", "", { "peerDependencies": { "@better-auth/oauth-provider": "^1.7.16", "better-auth": "^1.7.16", "express": "^4.21.2" } }, "sha512-3g9qLQ2CbCLucCfo92UdqsNM5vtX1CghkpCa5KhOQG0II3V3L+3UEwEVCbxXGqsO4POwclpag6fsDdZceZi9mw=="],
+    "@codelitdev/oauth-server-kit": ["@codelitdev/oauth-server-kit@0.18.0", "", { "peerDependencies": { "@better-auth/oauth-provider": "^1.7.16", "better-auth": "^1.7.16", "express": "^4.21.2" } }, "sha512-X/SSWXjFRD6ajnZHecIfCPjTL39WLYYW+W922LvxP7hnO0ry3xHLQqawh15NJHN+YL+8cmFOGDVdQkyD2HnVEg=="],
 
-    "@codelitdev/observability": ["@codelitdev/observability@0.17.0", "", { "dependencies": { "pino": "^9.6.0" }, "peerDependencies": { "express": "^4.21.2", "posthog-js": "^1.200.0", "posthog-node": "^4.0.0" }, "optionalPeers": ["express", "posthog-js", "posthog-node"] }, "sha512-PaRdIyN9hQTos5eYZqaM5X3zU8w1WGx7yPa4wmeEQXOaF8PFIlmlfPMR9xVfQWQER8aWWXxgldPpA2N7yOZg9Q=="],
+    "@codelitdev/observability": ["@codelitdev/observability@0.18.0", "", { "dependencies": { "pino": "^9.6.0" }, "peerDependencies": { "express": "^4.21.2", "posthog-js": "^1.200.0", "posthog-node": "^4.0.0" }, "optionalPeers": ["express", "posthog-js", "posthog-node"] }, "sha512-1eup7J6EqKmWVTWwv0uEQ1kUqds6QwfGYJy88fTS+OkVt9c5o22NrtJCKCTWQhYnvs+NPdAT9/Ql8L6N7hvWKw=="],
 
-    "@codelitdev/platform": ["@codelitdev/platform@0.17.0", "", { "dependencies": { "tldts": "7.4.19" }, "peerDependencies": { "@codelitdev/billing": ">=0.17.0", "drizzle-orm": "^0.45.2" }, "optionalPeers": ["@codelitdev/billing", "drizzle-orm"] }, "sha512-jNNbd6ZgKoDkK1m6EGgzkg7gvbVIzeTG6kXtqsCEbW26viTeLYwBKo7G7y2/a1ltHdrsm+P2hwxRSndFkz4O/w=="],
+    "@codelitdev/platform": ["@codelitdev/platform@0.18.0", "", { "dependencies": { "tldts": "7.4.19" }, "peerDependencies": { "@codelitdev/billing": ">=0.18.0", "drizzle-orm": "^0.45.2" }, "optionalPeers": ["@codelitdev/billing", "drizzle-orm"] }, "sha512-aVcLzzA4veXhZkjHm/hcflFMuxCQ6tI2i+dPvqX9oKaK2o1pV0K9ufcy8oJ22UZIC2MAQBy6KEV3egXFUNIQXQ=="],
 
-    "@codelitdev/platform-conformance": ["@codelitdev/platform-conformance@0.17.0", "", { "peerDependencies": { "@codelitdev/platform": ">=0.17.0" } }, "sha512-41LOzKKzcm3fYFO5osO/nBDR5ee+fUdnI0s7RzjCwUe4zD6QKsmto2HR9fKI4AwkL9avLsmvrk9+2CcoP8105g=="],
+    "@codelitdev/platform-conformance": ["@codelitdev/platform-conformance@0.18.0", "", { "peerDependencies": { "@codelitdev/platform": ">=0.18.0" } }, "sha512-m6ljXSzbx9mqtHOVsTD1xxTuqjD20b1sPIjff0xP/KuwImTAIQQOKcmC4dX3dVtL7n0gy8R2cXV1iGnJoKYlrQ=="],
 
     "@csstools/color-helpers": ["@csstools/color-helpers@5.1.0", "", {}, "sha512-S11EXWJyy0Mz5SYvRmY8nJYTFFd1LCNV+7cXyAgQtOOuzb4EsgfqDufL+9esx72/eLhsRdGZwaldu/h+E4t4BA=="],
 
