@@ -1,5 +1,11 @@
 # sendlit
 
+## 0.10.0
+
+### Minor Changes
+
+- a6a8527: `forms.confirm` takes optional `{ clientIp, userAgent }` for the person who pressed the confirm button, and records them in the contact's consent history. Leaving them out keeps the old behaviour: the record shows the details from the signup.
+
 ## 0.9.0
 
 ### Minor Changes
