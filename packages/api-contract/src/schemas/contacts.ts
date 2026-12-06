@@ -169,6 +169,17 @@ export const importContactsResultSchema = z.object({
   importId: z
     .string()
     .describe("Identifies this import in the imported contacts' consent history"),
+  contacts: z
+    .array(
+      z.object({
+        row: z.number().int().optional(),
+        email: z.string().describe("Normalized (trimmed, lowercase) address"),
+        contactId: z.string(),
+      }),
+    )
+    .describe(
+      "Every row that wasn't skipped, with the contact it created, updated or left unchanged",
+    ),
   created: z.number().int(),
   updated: z.number().int(),
   unchanged: z.number().int(),

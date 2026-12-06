@@ -91,6 +91,42 @@ describe("importContacts", () => {
     );
   });
 
+  it("returns the contact each imported row created or matched", async () => {
+    const { team } = await seedTeamAndContact(tdb);
+    await importContacts({
+      actor: testConsent,
+      consentConfirmed: true,
+      teamId: team.id,
+      contacts: [{ email: "old@example.com" }],
+    });
+
+    const result = await importContacts({
+      actor: testConsent,
+      consentConfirmed: true,
+      teamId: team.id,
+      contacts: [
+        { row: 2, email: "New@Example.com" },
+        { row: 3, email: "old@example.com" },
+        { row: 4, email: "old@example.com", name: "Changed" },
+        { row: 5, email: "not-an-email" },
+      ],
+    });
+
+    expect(result).toMatchObject({ created: 1, unchanged: 1 });
+    expect(result.contacts).toEqual([
+      {
+        row: 2,
+        email: "new@example.com",
+        contactId: (await contactByEmail("new@example.com")).contactId,
+      },
+      {
+        row: 3,
+        email: "old@example.com",
+        contactId: (await contactByEmail("old@example.com")).contactId,
+      },
+    ]);
+  });
+
   it("imports pending contacts unsubscribed when asked", async () => {
     const { team } = await seedTeamAndContact(tdb);
     const result = await importContacts({
