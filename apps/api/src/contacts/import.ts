@@ -54,6 +54,8 @@ export type ImportSkipReason =
 
 export interface ImportContactsResult {
   importId: string;
+  /** Every row that wasn't skipped, with the contact it created or matched. */
+  contacts: { row?: number; email: string; contactId: string }[];
   created: number;
   updated: number;
   unchanged: number;
@@ -127,6 +129,7 @@ export async function importContacts({
   const importId = genPublicId("imp");
   const result: ImportContactsResult = {
     importId,
+    contacts: [],
     created: 0,
     updated: 0,
     unchanged: 0,
@@ -243,6 +246,7 @@ export async function importContacts({
     remainingSlots = Math.max(0, subscribedContactsLimit - Number(value));
   }
 
+  const contactIds = new Map<string, string>();
   const customFieldUpdates: { contactId: string; customFields: CustomFields }[] = [];
   const createdEmails: string[] = [];
   const toInsert: (typeof contacts.$inferInsert)[] = [];
@@ -250,6 +254,7 @@ export async function importContacts({
     const subscribed = row.status === "subscribed" && !suppressedReasons.has(row.email);
     const current = existing.get(row.email);
     if (current) {
+      contactIds.set(row.email, current.contactId);
       const patch = updatePatch(current, row, subscribed);
       if (!patch) {
         result.unchanged++;
@@ -307,6 +312,7 @@ export async function importContacts({
         .onConflictDoNothing({ target: [contacts.teamId, contacts.email] })
         .returning({
           id: contacts.id,
+          contactId: contacts.contactId,
           email: contacts.email,
           subscribed: contacts.subscribed,
           customFields: contacts.customFields,
@@ -323,9 +329,20 @@ export async function importContacts({
       return inserted;
     });
     createdEmails.push(...created.map((contact) => contact.email));
+    for (const contact of created) contactIds.set(contact.email, contact.contactId);
     result.created += created.length;
     // Created concurrently by someone else between our read and insert.
-    result.unchanged += toInsert.length - created.length;
+    const raced = toInsert
+      .map((row) => row.email)
+      .filter((email) => !contactIds.has(email));
+    result.unchanged += raced.length;
+    if (raced.length > 0) {
+      const racedRows = await db
+        .select({ contactId: contacts.contactId, email: contacts.email })
+        .from(contacts)
+        .where(and(eq(contacts.teamId, teamId), inArray(contacts.email, raced)));
+      for (const contact of racedRows) contactIds.set(contact.email, contact.contactId);
+    }
     for (const contact of created) {
       const customFields = contact.customFields as CustomFields;
       if (Object.keys(customFields).length > 0) {
@@ -334,6 +351,15 @@ export async function importContacts({
     }
   }
   await replaceContactCustomFieldValues(teamId, customFieldUpdates);
+  for (const row of prepared.values()) {
+    const contactId = contactIds.get(row.email);
+    if (!contactId) continue;
+    result.contacts.push({
+      ...(row.row !== undefined && { row: row.row }),
+      email: row.email,
+      contactId,
+    });
+  }
 
   for (const row of prepared.values()) {
     if (row.status !== "bounced" && row.status !== "complained") continue;
