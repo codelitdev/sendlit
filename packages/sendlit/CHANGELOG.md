@@ -1,5 +1,11 @@
 # sendlit
 
+## 0.11.0
+
+### Minor Changes
+
+- dd08c28: `contacts.import` returns `contacts: [{ row, email, contactId }]` for every row that wasn't skipped, so callers can link imported rows to their SendLit contacts without looking each one up.
+
 ## 0.10.0
 
 ### Minor Changes
