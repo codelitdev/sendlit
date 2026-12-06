@@ -162,6 +162,7 @@ export function ImportContactsDialog({ onImported }: { onImported: () => void })
       .filter(Boolean);
     const total: ImportContactsResult = {
       importId: "",
+      contacts: [],
       created: 0,
       updated: 0,
       unchanged: 0,
@@ -184,6 +185,7 @@ export function ImportContactsDialog({ onImported }: { onImported: () => void })
         total.unchanged += chunk.unchanged;
         total.suppressed += chunk.suppressed;
         total.skipped.push(...chunk.skipped);
+        total.contacts.push(...chunk.contacts);
         setProgress(Math.round(((start + CHUNK_SIZE) / rows.length) * 100));
       }
     } catch (err) {
