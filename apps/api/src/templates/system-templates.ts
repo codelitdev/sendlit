@@ -93,8 +93,7 @@ const MARKETING_SYSTEM_TEMPLATES: Array<
         },
       },
       meta: {
-        previewText:
-          "A polished announcement template for launches, updates, and key news.",
+        previewText: "",
       },
       content: [
         {
@@ -254,8 +253,7 @@ const MARKETING_SYSTEM_TEMPLATES: Array<
         },
       },
       meta: {
-        previewText:
-          "A friendly welcome email for onboarding new users and subscribers.",
+        previewText: "",
       },
       content: [
         {
@@ -394,8 +392,7 @@ const MARKETING_SYSTEM_TEMPLATES: Array<
         },
       },
       meta: {
-        previewText:
-          "A polished upsell email to spotlight related products and premium offers.",
+        previewText: "",
       },
       content: [
         {
@@ -530,8 +527,7 @@ const MARKETING_SYSTEM_TEMPLATES: Array<
         },
       },
       meta: {
-        previewText:
-          "A clean, editorial newsletter for recurring updates and curated stories.",
+        previewText: "",
       },
       content: [
         {
@@ -688,7 +684,7 @@ const MARKETING_SYSTEM_TEMPLATES: Array<
         },
       },
       meta: {
-        previewText: "A blank marketing starter with a managed footer.",
+        previewText: "",
       },
       content: [
         {
