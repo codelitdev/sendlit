@@ -24,6 +24,15 @@ describe("system template catalog", () => {
     }
   });
 
+  it("starts marketing templates with empty preview text, so a template's description is never sent", () => {
+    const marketing = SYSTEM_TEMPLATES.filter(({ purpose }) => purpose === "marketing");
+    expect(marketing.length).toBeGreaterThan(0);
+    for (const template of marketing) {
+      const meta = (template.content as { meta?: { previewText?: string } }).meta;
+      expect(meta?.previewText ?? "").toBe("");
+    }
+  });
+
   it("offers the approved transactional starters", () => {
     expect(
       SYSTEM_TEMPLATES.filter(({ purpose }) => purpose === "transactional").map(
