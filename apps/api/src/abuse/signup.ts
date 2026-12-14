@@ -1,10 +1,14 @@
+import {
+  emailDomain,
+  isDisposableDomain,
+  isFreeEmailDomain,
+} from "@codelitdev/platform/email-domains";
 import { eq } from "drizzle-orm";
 import { db } from "../db/client";
 import { organizationPlanPolicies, teams, user } from "../db/schema";
 import { captureError } from "../observability";
 import { sharedRedis } from "../services/redis-client";
 import { abuseControlsEnabled, readAbuseConfig } from "./config";
-import { emailDomain, isDisposableDomain, isFreeEmailDomain } from "./email-domains";
 import { pauseTeamForReview, raiseAbuseFlag } from "./flags";
 import { recordAbuseEvent } from "./telemetry";
 

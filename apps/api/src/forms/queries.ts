@@ -1,12 +1,12 @@
 import { randomBytes } from "node:crypto";
 import { isIP } from "node:net";
+import { emailDomain, isDisposableDomain } from "@codelitdev/platform/email-domains";
 import {
   SIGNUP_CONFIRMATION_TOKEN_PLACEHOLDER,
   SIGNUP_CONFIRMATION_URL_PLACEHOLDER,
   type SignupConfirmationOptions,
 } from "@sendlit/api-contract";
 import { and, asc, eq, gt, isNull } from "drizzle-orm";
-import { emailDomain, isDisposableDomain } from "../abuse/email-domains";
 import type { ConsentContext } from "../contacts/consent-context";
 import { createContact, findContactByEmail, updateContact } from "../contacts/queries";
 import { db } from "../db/client";
