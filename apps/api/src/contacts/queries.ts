@@ -354,8 +354,9 @@ export async function updateContactInTx(
 }
 
 /** Side effects of a contact update, run after its transaction commits:
- * the custom-field index, telemetry, and `contact:property_changed` for
- * each custom field whose value changed (unless `fireTriggers` is false). */
+ * the custom-field index, telemetry, and (unless `fireTriggers` is false)
+ * `tag:added` / `tag:removed` for each tag the update added or removed, and
+ * `contact:property_changed` for each custom field whose value changed. */
 export async function afterContactUpdated(
   { row, previous }: { row: Contact; previous: Contact },
   {
@@ -386,6 +387,28 @@ export async function afterContactUpdated(
     properties: { contact_id: row.contactId },
   });
   if (!fireTriggers) return;
+  // Setting the whole tag list is the same as adding and removing tags one by
+  // one, so it starts the same tag-triggered sequences.
+  const tagsBefore = new Set(previous.tags ?? []);
+  const tagsAfter = new Set(row.tags ?? []);
+  for (const tag of tagsAfter) {
+    if (tagsBefore.has(tag)) continue;
+    await fireEvent({
+      teamId: row.teamId,
+      event: EventType.TAG_ADDED,
+      eventData: tag,
+      contactId: row.id,
+    });
+  }
+  for (const tag of tagsBefore) {
+    if (tagsAfter.has(tag)) continue;
+    await fireEvent({
+      teamId: row.teamId,
+      event: EventType.TAG_REMOVED,
+      eventData: tag,
+      contactId: row.id,
+    });
+  }
   for (const key of changedKeys) {
     await fireEvent({
       teamId: row.teamId,

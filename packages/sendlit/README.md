@@ -89,6 +89,8 @@ Request and response types are exported too, for example `Contact`,
 - Tags passed to `create` don't fire `tag:added`. Use `subscriber:added` as
   the onboarding trigger, or call `addTag` after creating the contact if you
   want a tag trigger.
+- `contacts.update` with `tags` fires `tag:added` for each tag it adds and
+  `tag:removed` for each tag it removes, like `addTag` and `removeTag`.
 
 ### Consent records
 
