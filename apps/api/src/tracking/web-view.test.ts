@@ -17,7 +17,7 @@ const { requestApp } = await import("../test/http");
 const { TEST_CONTACT_ID } = await import("../config/constants");
 const { getCampaignViewUrl, renderCampaignHtml } = await import("../mail/campaign");
 const { generatePixelToken } = await import("../utils/pixel-jwt");
-const { default: webViewRoutes } = await import("./web-view");
+const { default: webViewRoutes, withDocumentTitle } = await import("./web-view");
 
 const tdb = db as unknown as TestDb;
 
@@ -31,6 +31,20 @@ const pathOf = (url: string) => new URL(url).pathname;
 
 beforeEach(async () => {
   await truncateAll(tdb);
+});
+
+describe("withDocumentTitle", () => {
+  it("replaces an existing title, else adds one to the head, escaped", () => {
+    expect(
+      withDocumentTitle("<html><head><title>Old</title></head></html>", "A & B"),
+    ).toBe("<html><head><title>A &amp; B</title></head></html>");
+    expect(withDocumentTitle('<html><head lang="en"></head></html>', "<New>")).toBe(
+      '<html><head lang="en"><title>&lt;New&gt;</title></head></html>',
+    );
+    expect(withDocumentTitle("<p>Hi</p>", "$& subject")).toBe(
+      "<title>$&amp; subject</title><p>Hi</p>",
+    );
+  });
 });
 
 describe("GET /view/:token", () => {
@@ -59,6 +73,9 @@ describe("GET /view/:token", () => {
     expect(response.body).not.toContain("/track/");
     expect(String(response.headers["content-security-policy"])).toContain("sandbox");
     expect(response.headers["x-robots-tag"]).toBe("noindex");
+    expect(response.body.match(/<title>[^<]*<\/title>/g)).toEqual([
+      "<title>Subject for email_e1</title>",
+    ]);
   });
 
   it("renders a test send's link without anyone's data", async () => {

@@ -10,9 +10,23 @@ import { captureError } from "../observability";
 import { getContentVersion } from "../sequences/content-versions";
 import logger from "../services/log";
 import { getTeam } from "../team/queries";
+import { escapeHtml } from "../utils/html";
 import { emailUnavailablePage } from "./unsubscribe-page";
 
 const router = Router();
+
+/** Names the page after the email's subject, so the browser tab, history
+ * and bookmarks show it instead of the address. */
+export function withDocumentTitle(html: string, title: string): string {
+  const tag = `<title>${escapeHtml(title)}</title>`;
+  if (/<title[^>]*>[\s\S]*?<\/title>/i.test(html)) {
+    return html.replace(/<title[^>]*>[\s\S]*?<\/title>/i, () => tag);
+  }
+  if (/<head[^>]*>/i.test(html)) {
+    return html.replace(/<head[^>]*>/i, (head) => `${head}${tag}`);
+  }
+  return `${tag}${html}`;
+}
 
 /** Email HTML is team-authored, so the web version runs as a sandboxed,
  * script-free document: it can't read this origin's cookies or storage, and
@@ -98,7 +112,9 @@ router.get("/view/:token", async (req: Request, res: Response) => {
     });
     res.setHeader("Content-Security-Policy", WEB_VIEW_CSP);
     res.setHeader("Cache-Control", "private, max-age=300");
-    res.type("html").send(html);
+    res
+      .type("html")
+      .send(withDocumentTitle(html, version ? version.subject : email.subject));
   } catch (err: any) {
     logger.error({ error: err.message }, "Failed to render web version");
     captureError({
