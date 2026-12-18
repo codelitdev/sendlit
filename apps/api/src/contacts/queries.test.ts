@@ -320,6 +320,40 @@ describe("contact queries", () => {
     expect(mocks.fireEvent).toHaveBeenCalledTimes(3);
   });
 
+  it("fires tag events for the tags an update adds or removes", async () => {
+    const { team, contact } = await seedTeamAndContact(tdb, {
+      contact: { tags: ["vip", "beta"] },
+    });
+
+    await updateContact(
+      team.id,
+      contact.contactId,
+      { tags: ["vip", "trial"] },
+      testConsent,
+    );
+    const tagEvents = () =>
+      mocks.fireEvent.mock.calls
+        .map((args) => (args as unknown[])[0] as { event: string; eventData?: string })
+        .filter(
+          (e) => e.event === EventType.TAG_ADDED || e.event === EventType.TAG_REMOVED,
+        )
+        .map((e) => [e.event, e.eventData]);
+    expect(tagEvents()).toEqual([
+      [EventType.TAG_ADDED, "trial"],
+      [EventType.TAG_REMOVED, "beta"],
+    ]);
+
+    mocks.fireEvent.mockClear();
+    await updateContact(team.id, contact.contactId, { name: "Same tags" }, testConsent);
+    await updateContact(
+      team.id,
+      contact.contactId,
+      { tags: ["trial", "vip"] },
+      testConsent,
+    );
+    expect(tagEvents()).toEqual([]);
+  });
+
   it("returns a contact delivery history newest first", async () => {
     const { team, contact } = await seedTeamAndContact(tdb);
     const { sequenceRow, emailRows } = await seedSequence(tdb, {

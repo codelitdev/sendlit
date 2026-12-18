@@ -75,6 +75,8 @@ for await (const contact of sendlit.contacts.listAll()) {
 - If the email already exists, SendLit returns the existing contact unchanged
   and fires no event. A repeat signup doesn't re-enroll the contact.
 - Tags passed to `create` don't fire `tag:added`.
+- `contacts.update` with `tags` fires `tag:added` for each tag it adds and
+  `tag:removed` for each tag it removes, like `addTag` and `removeTag`.
 
 ## Consent records
 
