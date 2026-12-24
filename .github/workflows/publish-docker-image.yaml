@@ -48,7 +48,9 @@ jobs:
           context: .
           file: ./apps/api/Dockerfile
           platforms: linux/amd64,linux/arm64
-          push: true
+          # zstd layers are about an eighth smaller than gzip ones. Pulling them
+          # needs Docker 23+ or containerd 1.5+.
+          outputs: type=registry,oci-mediatypes=true,compression=zstd,compression-level=19,force-compression=true
           tags: ${{ steps.meta_api.outputs.tags }}
           labels: ${{ steps.meta_api.outputs.labels }}
           cache-from: type=gha,scope=api
@@ -73,7 +75,9 @@ jobs:
           context: .
           file: ./apps/web/Dockerfile
           platforms: linux/amd64,linux/arm64
-          push: true
+          # zstd layers are about an eighth smaller than gzip ones. Pulling them
+          # needs Docker 23+ or containerd 1.5+.
+          outputs: type=registry,oci-mediatypes=true,compression=zstd,compression-level=19,force-compression=true
           tags: ${{ steps.meta_web.outputs.tags }}
           labels: ${{ steps.meta_web.outputs.labels }}
           cache-from: type=gha,scope=web

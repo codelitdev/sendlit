@@ -95,7 +95,7 @@ For an internet-facing deployment:
 - See [Sending safeguards](https://sendlit.app/docs/self-hosting/sending-safeguards) for which limits apply to a self-hosted install (test-send limits, auto-pause, your ESP's own tracking) and how to change them.
 - To let teams use their own tracking domains, configure on-demand TLS in your reverse proxy as described in [Tracking domains](https://sendlit.app/docs/self-hosting/tracking-domains).
 
-Prebuilt images are published on release tags: [`codelit/sendlit`](https://hub.docker.com/r/codelit/sendlit) (API) and [`codelit/sendlit-web`](https://hub.docker.com/r/codelit/sendlit-web) (dashboard).
+Prebuilt images are published on release tags: [`codelit/sendlit`](https://hub.docker.com/r/codelit/sendlit) (API) and [`codelit/sendlit-web`](https://hub.docker.com/r/codelit/sendlit-web) (dashboard). Pulling them needs Docker 23 or later (or containerd 1.5 or later), because their layers are compressed with zstd.
 
 ## Development
 

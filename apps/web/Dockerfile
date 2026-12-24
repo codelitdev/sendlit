@@ -1,7 +1,8 @@
 # Install and build run on the build machine's own platform ($BUILDPLATFORM):
 # the output is JavaScript, the same for every target, and emulating arm64 on
-# an x86 builder (or the reverse) is several times slower. Only the runtime
-# stage below is the target platform, with sharp's native binaries for it.
+# an x86 builder (or the reverse) is several times slower. The
+# standalone output has no native modules; only the runtime stages below are
+# the target platform.
 FROM --platform=$BUILDPLATFORM oven/bun:1.4.1 AS builder
 WORKDIR /app
 
@@ -26,46 +27,35 @@ RUN bun --filter @sendlit/email-editor build \
     && bun --filter @sendlit/email-blocks build \
     && bun --filter @sendlit/web build
 
-# sharp (Next.js image optimization) is the one native module traced into the
-# standalone output. Fetch its binaries for the target platform, at the
-# version the lockfile resolved, without running anything for that platform.
-# The runner is Alpine, so fetch the musl builds (on a glibc build machine bun
-# would fetch only glibc ones).
-ARG TARGETARCH
-RUN version=$(sed -n 's/^ *"sharp": \["sharp@\([0-9.]*\)".*/\1/p' bun.lock | head -n 1) \
-    && test -n "$version" \
-    && mkdir -p /target-sharp && cd /target-sharp \
-    && printf '{"dependencies":{"sharp":"%s"}}' "$version" > package.json \
-    && bun install --production --os=linux --libc=musl \
-        --cpu=$([ "$TARGETARCH" = amd64 ] && echo x64 || echo "$TARGETARCH")
+# The runtime's operating system: only the Alpine packages Bun needs, plus a
+# shell and CA certificates. Keep this stage and the first COPYs of the runner
+# identical in apps/api/Dockerfile and apps/web/Dockerfile: the two images then
+# share those layers, so a host running both pulls and stores them once.
+FROM oven/bun:1.4.1-alpine AS rootfs
+RUN apk add --no-cache --initdb --root /rootfs \
+        --keys-dir /etc/apk/keys --repositories-file /etc/apk/repositories \
+        alpine-baselayout alpine-release busybox-binsh ca-certificates-bundle libstdc++ \
+    && echo 'bun:x:1000:1000::/home/bun:/bin/sh' >> /rootfs/etc/passwd \
+    && echo 'bun:x:1000:' >> /rootfs/etc/group \
+    && install -d -o 1000 -g 1000 /rootfs/home/bun
 
-FROM node:24-alpine AS runner
-WORKDIR /app
-
+FROM scratch AS runner
+COPY --from=rootfs /rootfs /
+COPY --from=rootfs /usr/local /usr/local
+ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/bun-node-fallback-bin
+ENV BUN_RUNTIME_TRANSPILER_CACHE_PATH=0
 ENV NODE_ENV=production
+WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV HOSTNAME=0.0.0.0
 ENV PORT=3000
 
-RUN addgroup --system --gid 1001 nodejs \
-    && adduser --system --uid 1001 --ingroup nodejs nextjs
+COPY --from=builder --chown=bun:bun /app/apps/web/.next/standalone ./
+COPY --from=builder --chown=bun:bun /app/apps/web/.next/static ./apps/web/.next/static
 
-COPY --from=builder --chown=nextjs:nodejs /app/apps/web/.next/standalone ./
-COPY --from=builder --chown=nextjs:nodejs /app/apps/web/.next/static ./apps/web/.next/static
-# Put the target platform's sharp binaries (@img/sharp-*, which include
-# libvips) beside each traced copy of sharp. Packages already there (the
-# build platform's, or JavaScript ones such as @img/colour) are left as is.
-COPY --from=builder /target-sharp/node_modules/@img /tmp/target-img
-RUN for dir in $(find node_modules -type d -path '*/node_modules/sharp'); do \
-        mkdir -p "$dir/../@img"; \
-        for pkg in /tmp/target-img/sharp-*; do \
-            [ -e "$dir/../@img/${pkg##*/}" ] || cp -R "$pkg" "$dir/../@img/"; \
-        done; \
-    done \
-    && rm -rf /tmp/target-img
-
-USER nextjs
+USER bun
 
 EXPOSE 3000
 
-CMD ["node", "apps/web/server.js"]
+ENTRYPOINT ["docker-entrypoint.sh"]
+CMD ["bun", "apps/web/server.js"]
