@@ -392,8 +392,8 @@ export async function deleteUnusedMedia(
     );
   if ((referenceCount?.value ?? 0) > 0) return "in_use";
 
-  await deleteMediaFile(row.mediaLitId);
   await db.delete(media).where(and(eq(media.teamId, teamId), eq(media.id, row.id)));
+  await deleteMediaLitFile(teamId, row.mediaLitId, "media.delete_unused");
   return "deleted";
 }
 

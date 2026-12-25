@@ -95,6 +95,25 @@ describe("media queries", () => {
     expect(await tdb.select().from(media)).toHaveLength(0);
   });
 
+  it("keeps a shared file that is still in use elsewhere", async () => {
+    const { team } = await seedTeamAndContact(tdb);
+    const { team: otherTeam } = await seedTeamAndContact(tdb);
+    const [row] = await Promise.all(
+      [team.id, otherTeam.id].map((teamId) =>
+        createUploadedMedia({
+          teamId,
+          mediaLitId: "media-lit-both",
+          url: "https://cdn.test/p/media-lit-both/main.webp",
+        }),
+      ),
+    );
+
+    await expect(deleteUnusedMedia(team.id, row.mediaId)).resolves.toBe("deleted");
+    expect(deleteMediaFile).not.toHaveBeenCalled();
+    const rows = await tdb.select().from(media);
+    expect(rows.map((item) => item.teamId)).toEqual([otherTeam.id]);
+  });
+
   it("lists public media references", async () => {
     const { team } = await seedTeamAndContact(tdb);
     const row = await createUploadedMedia({
