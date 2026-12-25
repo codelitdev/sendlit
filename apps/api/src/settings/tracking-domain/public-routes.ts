@@ -2,6 +2,7 @@ import { isIP } from "node:net";
 import { type NextFunction, type Request, type Response, Router } from "express";
 import logger from "../../services/log";
 import {
+  isClaimedTrackingHost,
   isTrackingHost,
   isTrackingPath,
   TRACKING_PROBE_BODY,
@@ -49,7 +50,7 @@ router.get(TRACKING_PROBE_PATH, (_req, res) => {
 // domain, 404 otherwise.
 router.get("/tls/ask", async (req, res) => {
   const domain = typeof req.query.domain === "string" ? req.query.domain : "";
-  const allowed = couldBeTrackingHost(domain) && (await isTrackingHost(domain));
+  const allowed = couldBeTrackingHost(domain) && (await isClaimedTrackingHost(domain));
   res.status(allowed ? 200 : 404).end();
 });
 

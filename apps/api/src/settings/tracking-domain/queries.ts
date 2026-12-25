@@ -50,6 +50,10 @@ function apiHostname(): string {
   return new URL(getSiteUrl()).hostname.toLowerCase();
 }
 
+function webHostname(): string | null {
+  return URL.parse(process.env.WEB_CLIENT ?? "")?.hostname.toLowerCase() ?? null;
+}
+
 /** Where tracking domains point their CNAME: `TRACKING_DOMAIN_CNAME_TARGET`,
  * or the API's own host. */
 export function trackingCnameTarget(): string {
@@ -75,6 +79,9 @@ export function normalizeTrackingDomain(input: string): string {
   if (!HOSTNAME.test(domain) || domain.split(".").length < 3) {
     throw new Error("tracking_domain_invalid");
   }
+  // The dashboard's own subdomains are fine: a self-hosted dashboard is often
+  // on the domain that its tracking links use too.
+  if (domain === webHostname()) throw new Error("tracking_domain_invalid");
   for (const own of new Set([apiHostname(), trackingCnameTarget()])) {
     if (domain === own || domain.endsWith(`.${own}`)) {
       throw new Error("tracking_domain_invalid");
@@ -244,6 +251,7 @@ async function recordCheck(
     )
     .returning();
   if (status !== row.trackingDomainStatus) {
+    forgetTrackingHosts();
     captureEvent({
       event: `tracking_domain_${status}`,
       source: "settings.tracking_domain",
@@ -343,7 +351,20 @@ function forgetTrackingHosts() {
   hostCache.clear();
 }
 
-/** Whether `host` is (or was) a team's tracking domain. */
+/** Whether a team set `host` as its tracking domain, verified or not. Its
+ * certificate has to exist before the domain can be verified. */
+export async function isClaimedTrackingHost(host: string): Promise<boolean> {
+  const name = host.toLowerCase().replace(/\.$/, "");
+  const [row] = await db
+    .select({ id: settings.id })
+    .from(settings)
+    .where(eq(settings.trackingDomain, name))
+    .limit(1);
+  return Boolean(row) || isTrackingHost(name);
+}
+
+/** Whether `host` is (or was) a team's verified tracking domain. An unverified
+ * one doesn't count yet: no links use it. */
 export async function isTrackingHost(host: string): Promise<boolean> {
   const name = host.toLowerCase().replace(/\.$/, "");
   if (name === apiHostname()) return false;
@@ -354,7 +375,10 @@ export async function isTrackingHost(host: string): Promise<boolean> {
     .from(settings)
     .where(
       or(
-        eq(settings.trackingDomain, name),
+        and(
+          eq(settings.trackingDomain, name),
+          isNotNull(settings.trackingDomainVerifiedAt),
+        ),
         sql`${name} = any(${settings.retiredTrackingDomains})`,
       ),
     )

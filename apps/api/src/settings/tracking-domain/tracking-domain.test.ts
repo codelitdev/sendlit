@@ -167,6 +167,7 @@ describe("tracking domain host", () => {
     await setTrackingDomain(team.id, "track.example.com");
     await markVerified(team.id);
     await setTrackingDomain(team.id, "links.example.com");
+    await markVerified(team.id);
     const on = (host: string, path: string) =>
       requestApp(app(), path, { headers: { host } });
 
@@ -178,6 +179,15 @@ describe("tracking domain host", () => {
     expect(
       (await on("links.example.com", "/.well-known/sendlit-tracking")).json<unknown>(),
     ).toEqual({ service: "sendlit-tracking" });
+  });
+
+  it("serves tracking links only once a domain is verified", async () => {
+    const { team } = await seedTeamAndContact(tdb);
+    await setTrackingDomain(team.id, "api.internal.example");
+    const response = await requestApp(app(), "/api/auth/session", {
+      headers: { host: "api.internal.example" },
+    });
+    expect(response.status).toBe(200);
   });
 
   it("allows certificates only for teams' domains", async () => {
