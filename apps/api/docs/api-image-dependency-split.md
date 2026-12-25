@@ -2,7 +2,9 @@
 
 ## Status
 
-Proposed
+Superseded by [ADR 0015](../../../docs/decisions/0015-bundled-docker-images.md):
+the image now ships a bundle of the code the API uses, so the packages it
+depends on no longer affect the image size.
 
 ## Objective
 

@@ -27,3 +27,12 @@ jobs:
             - run: bun install --frozen-lockfile
             - run: bun run build:packages
             - run: bun run test
+            # Docker images are only built on release tags, so catch a bundle
+            # that no longer builds or loads here.
+            - name: Bundle the API as its Docker image does
+              run: |
+                  bun apps/api/scripts/build.ts "$RUNNER_TEMP/api"
+                  bun "$RUNNER_TEMP/api/scripts/abuse.ts" 2>&1 | tee "$RUNNER_TEMP/out.txt" || true
+                  grep -q "Usage: bun scripts/abuse.ts" "$RUNNER_TEMP/out.txt"
+              env:
+                  DB_CONNECTION_STRING: postgresql://localhost/unused
