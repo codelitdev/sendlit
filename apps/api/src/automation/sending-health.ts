@@ -111,6 +111,8 @@ export function renderErrorReason(code: string): string {
     case "footer_not_allowed":
     case "invalid_footer":
       return "the email's footer block is missing or invalid";
+    case "template_too_large":
+      return "the email's content is too large to build";
     default:
       return `the email's content couldn't be built (${code})`;
   }

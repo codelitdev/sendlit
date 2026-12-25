@@ -174,6 +174,46 @@ describe("mail worker transactional processing", () => {
     });
   });
 
+  it("sends a few of one organization's emails at once and lets others through", async () => {
+    const slow = await seedTeamAndContact(tdb);
+    const other = await seedTeamAndContact(tdb);
+    const sent = { messageId: null, providerResponse: null };
+    const release: (() => void)[] = [];
+    sendMailMock.mockImplementation(({ teamId }) =>
+      teamId === slow.team.id
+        ? new Promise((resolve) => release.push(() => resolve(sent)))
+        : Promise.resolve(sent),
+    );
+    const start = async (teamId: string) => {
+      const row = await queuedEmail(teamId);
+      const moveToDelayed = vi.fn().mockResolvedValue(undefined);
+      const done = processor(Object.assign(job(row.id), { moveToDelayed }), "token-1");
+      done.catch(() => undefined);
+      return { row, done, moveToDelayed };
+    };
+
+    const running = [];
+    for (let i = 0; i < 5; i++) running.push(await start(slow.team.id));
+    await waitFor(async () => expect(release).toHaveLength(5));
+
+    const extra = await start(slow.team.id);
+    await expect(extra.done).rejects.toBeInstanceOf(DelayedError);
+    expect(extra.moveToDelayed).toHaveBeenCalledWith(expect.any(Number), "token-1");
+    await expect(getTransactionalEmailById(extra.row.id)).resolves.toMatchObject({
+      status: "queued",
+    });
+    await expect((await start(other.team.id)).done).resolves.toBeUndefined();
+
+    for (const next of release) next();
+    await Promise.all(running.map(({ done }) => done));
+    // Its slots are free again.
+    const later = await start(slow.team.id);
+    await waitFor(async () => expect(release).toHaveLength(6));
+    release[5]!();
+    await expect(later.done).resolves.toBeUndefined();
+    sendMailMock.mockReset();
+  });
+
   it("marks an SMTP 5xx as bounced and suppresses the recipient", async () => {
     const { team } = await seedTeamAndContact(tdb);
     const row = await queuedEmail(team.id);

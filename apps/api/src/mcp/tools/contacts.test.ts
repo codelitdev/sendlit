@@ -46,6 +46,7 @@ mock.module("../../contacts/segments-queries", () => ({
   deleteSegment: vi.fn(),
 }));
 mock.module("../../contacts/export", () => ({
+  ContactExportError: class extends Error {},
   exportContactsCsv: mocks.exportContactsCsv,
 }));
 mock.module("../../contacts/bulk-delete", () => ({

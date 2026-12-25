@@ -20,6 +20,18 @@ export async function getMediaUploadSignature(group: string): Promise<{
   };
 }
 
+/** The group a file was uploaded under (the team's id, see
+ * `getMediaUploadSignature`), or null when MediaLit has no such file. */
+export async function getMediaGroup(mediaId: string): Promise<string | null> {
+  const medialit = await getMediaLitClient();
+  try {
+    return (await medialit.get(mediaId)).group ?? null;
+  } catch (error) {
+    if (/not found/i.test((error as Error).message)) return null;
+    throw error;
+  }
+}
+
 export async function sealMedia(mediaId: string): Promise<Record<string, string>> {
   const medialit = await getMediaLitClient();
   return (await medialit.seal(mediaId)) as unknown as Record<string, string>;

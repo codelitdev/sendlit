@@ -8,6 +8,11 @@ mock.module("../db/client", async () => {
   return { db: await makeTestDb() };
 });
 mock.module("../media/service", () => ({
+  getMediaGroup: vi.fn(async () => {
+    const { db } = await import("../db/client");
+    const { firstTeamId } = await import("../test/db");
+    return firstTeamId(db as never);
+  }),
   sealMedia: vi.fn((mediaId: string) =>
     Promise.resolve({
       mediaId,
@@ -21,7 +26,7 @@ mock.module("../media/deletion-queue", () => ({ queueMediaLitDeletion: vi.fn() }
 const { db } = await import("../db/client");
 const { emailTemplates, espConfigs, media, mediaReferences, transactionalEmails } =
   await import("../db/schema");
-const { deleteMedia, sealMedia } = await import("../media/service");
+const { deleteMedia, getMediaGroup, sealMedia } = await import("../media/service");
 const { seedTeamAndContact, truncateAll } = await import("../test/db");
 type TestDb = import("../test/db").TestDb;
 const {
@@ -428,6 +433,8 @@ describe("template queries", () => {
       title: "Ours",
       content: emailWithImage("cross-team-media"),
     });
+    // Both teams have a row for this file.
+    (getMediaGroup as ReturnType<typeof vi.fn>).mockResolvedValueOnce(otherTeam.id);
     await createTemplate({
       teamId: otherTeam.id,
       title: "Theirs",

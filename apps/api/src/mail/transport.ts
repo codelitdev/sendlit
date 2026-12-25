@@ -4,6 +4,15 @@ import {
   getDecryptedEspCredentialsById,
 } from "../settings/esp/queries";
 
+/** Shorter than Nodemailer's own limits, which are 2 minutes to connect and 10
+ * idle, so that a send doesn't wait long for a server. */
+const TIMEOUTS = {
+  connectionTimeout: 15_000,
+  greetingTimeout: 15_000,
+  /** Without any data from the server, including its reply to the message. */
+  socketTimeout: 60_000,
+};
+
 const transportCache = new Map<string, Transporter>();
 
 function cacheKey(teamId: string, espConfigId: string, secretVersion?: number): string {
@@ -35,6 +44,7 @@ function createEspTransport(
     host: creds.host,
     port: creds.port,
     secure: creds.secure,
+    ...TIMEOUTS,
     auth: creds.username
       ? { user: creds.username, pass: creds.password || "" }
       : undefined,

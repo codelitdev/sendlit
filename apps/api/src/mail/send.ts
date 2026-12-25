@@ -1,4 +1,5 @@
 import { renderEmailToPlainText } from "@sendlit/email-editor";
+import type { SentMessageInfo } from "nodemailer";
 import { captureError, captureEvent } from "../observability";
 import logger from "../services/log";
 import { assertMailingAddressConfigured } from "../settings/general/queries";
@@ -116,7 +117,7 @@ export async function sendMail({
     const releaseCapacity = espConfigId
       ? await acquireEspSendCapacity(espConfigId, purpose)
       : undefined;
-    let info: Awaited<ReturnType<typeof transporter.sendMail>>;
+    let info: SentMessageInfo;
     try {
       info = await transporter.sendMail({
         from,

@@ -7,6 +7,11 @@ mock.module("../db/client", async () => {
   return { db: await makeTestDb() };
 });
 mock.module("../media/service", () => ({
+  getMediaGroup: vi.fn(async () => {
+    const { db } = await import("../db/client");
+    const { firstTeamId } = await import("../test/db");
+    return firstTeamId(db as never);
+  }),
   sealMedia: vi.fn((mediaId: string) =>
     Promise.resolve({
       mediaId,

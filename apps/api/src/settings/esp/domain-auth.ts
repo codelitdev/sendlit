@@ -159,7 +159,9 @@ export function sesRegionOf(host: string): string {
 
 export function sendingDomainOf(fromEmail: string | null): string | null {
   const domain = fromEmail?.split("@")[1]?.trim().toLowerCase().replace(/\.$/, "");
-  return domain || null;
+  // Longer names can't exist in DNS.
+  if (!domain || domain.length > 253) return null;
+  return domain;
 }
 
 async function txt(resolve: ResolveTxt, name: string): Promise<string[]> {
@@ -176,11 +178,19 @@ const spfOf = (records: string[]) =>
 const includes = (spf: string, include: string) =>
   spf.toLowerCase().split(/\s+/).includes(`include:${include}`);
 
+/** The most labels a parent domain is looked up with, as in DMARC's own tree
+ * walk (DMARCbis). */
+const MAX_DMARC_PARENT_LABELS = 7;
+
 /** The DMARC record for the domain, or for a parent domain, which also
  * covers its subdomains. */
 export async function findDmarc(resolve: ResolveTxt, domain: string) {
   const labels = domain.split(".");
-  const hosts = labels.slice(0, -1).map((_, i) => labels.slice(i).join("."));
+  const parents = labels.slice(1).slice(-MAX_DMARC_PARENT_LABELS);
+  const hosts = [
+    ...(labels.length > 1 ? [domain] : []),
+    ...parents.slice(0, -1).map((_, i) => parents.slice(i).join(".")),
+  ];
   // Look all of them up at once; the closest one with a record wins.
   const found = await Promise.all(
     hosts.map(async (host) => ({

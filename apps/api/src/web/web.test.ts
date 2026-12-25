@@ -7,6 +7,11 @@ mock.module("../db/client", async () => {
 });
 
 mock.module("../media/service", () => ({
+  getMediaGroup: vi.fn(async () => {
+    const { db } = await import("../db/client");
+    const { firstTeamId } = await import("../test/db");
+    return firstTeamId(db as never);
+  }),
   sealMedia: vi.fn((mediaId: string) =>
     Promise.resolve({ mediaId, file: `https://cdn.test/p/${mediaId}/main.webp` }),
   ),
@@ -92,6 +97,16 @@ describe("web publishing", () => {
         content: [{ blockType: "text", settings: { content: "a ".repeat(200) } }],
       }),
     ).toHaveLength(240);
+  });
+
+  it("makes excerpts of very long text quickly", () => {
+    const started = performance.now();
+    for (const text of ["<", "![", "{{", " ", "[a]("]) {
+      excerptOf({
+        content: [{ blockType: "text", settings: { content: text.repeat(500_000) } }],
+      });
+    }
+    expect(performance.now() - started).toBeLessThan(5_000);
   });
 
   it("slugifies titles", () => {

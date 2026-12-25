@@ -100,7 +100,11 @@ export default function ContactsPage() {
       link.click();
       URL.revokeObjectURL(url);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to export contacts");
+      setError(
+        err instanceof ApiError
+          ? ((err.body as { message?: string } | undefined)?.message ?? err.message)
+          : "Failed to export contacts",
+      );
     } finally {
       setExporting(false);
     }

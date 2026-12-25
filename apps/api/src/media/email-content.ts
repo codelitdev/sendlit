@@ -6,7 +6,7 @@ import {
   type MediaReferenceResource,
   replaceMediaReferencesForResource,
 } from "./queries";
-import { sealMedia } from "./service";
+import { getMediaGroup, sealMedia } from "./service";
 
 interface ExtractedMediaLitImage {
   mediaLitId: string;
@@ -96,6 +96,11 @@ function updateImageSrc(content: EmailContent | null, mediaLitId: string, src: s
   }
 }
 
+/**
+ * The team's media row for a MediaLit file, sealing the file the first time.
+ * Null when the team didn't upload it: its library holds only its own uploads,
+ * and any other image is just an external one.
+ */
 export async function ensureUploadedMedia({
   teamId,
   mediaLitId,
@@ -104,9 +109,10 @@ export async function ensureUploadedMedia({
   teamId: string;
   mediaLitId: string;
   alt?: string;
-}): Promise<Media> {
+}): Promise<Media | null> {
   const existing = await getMediaByMediaLitId(teamId, mediaLitId);
   if (existing) return existing;
+  if ((await getMediaGroup(mediaLitId)) !== teamId) return null;
 
   const sealed = (await sealMedia(mediaLitId)) as Record<string, unknown>;
   const url = sealedUrlFromMedia(sealed);
@@ -167,17 +173,17 @@ export async function syncEmailContentMediaReferences({
       mediaLitId: image.mediaLitId,
       alt: image.alt,
     });
+    if (!row) continue;
     mediaRows.push(row);
     updateImageSrc(reconciledContent, image.mediaLitId, row.url);
   }
   for (const image of extractMediaLitImagesFromEmailContent(alsoReferenced)) {
-    mediaRows.push(
-      await ensureUploadedMedia({
-        teamId,
-        mediaLitId: image.mediaLitId,
-        alt: image.alt,
-      }),
-    );
+    const row = await ensureUploadedMedia({
+      teamId,
+      mediaLitId: image.mediaLitId,
+      alt: image.alt,
+    });
+    if (row) mediaRows.push(row);
   }
 
   await replaceMediaReferencesForResource({

@@ -63,6 +63,21 @@ function hostOf(url: string): string | null {
   }
 }
 
+/** The first domain name in a link's text. Splits the text instead of matching
+ * one pattern, which keeps the time linear in its length. */
+function domainIn(text: string): string | undefined {
+  for (const run of text.toLowerCase().split(/[^a-z0-9.-]+|\.\.+/)) {
+    const labels = run.split(".").filter(Boolean);
+    const last = labels
+      .map((label, index) => index > 0 && /^[a-z]{2}/.test(label))
+      .lastIndexOf(true);
+    if (last > 0) {
+      const tld = /^[a-z]+/.exec(labels[last]!)![0];
+      return [...labels.slice(0, last), tld].join(".");
+    }
+  }
+}
+
 /**
  * Fast, free checks for the usual phishing and spam tells: credential lures,
  * brand impersonation with off-brand links, link text naming one domain while
@@ -77,9 +92,11 @@ export function heuristicScan(subject: string, content: unknown): ScanResult {
   const blocked: string[] = [];
   const review: string[] = [];
 
-  // [paypal.com](https://evil.example) or [https://a.com](https://b.com)
-  for (const match of text.matchAll(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/gi)) {
-    const shown = match[1].match(/([a-z0-9-]+\.)+[a-z]{2,}/i)?.[0]?.toLowerCase();
+  // [paypal.com](https://evil.example) or [https://a.com](https://b.com). The
+  // text stops at `[` and the closing `)` is optional, which keeps the scan
+  // linear in the length of the email.
+  for (const match of text.matchAll(/\[([^[\]]+)\]\((https?:\/\/[^)\s]+)/gi)) {
+    const shown = domainIn(match[1]);
     const target = hostOf(match[2]);
     if (shown && target && !target.endsWith(shown.replace(/^www\./, ""))) {
       blocked.push(`Link text shows ${shown} but goes to ${target}`);
@@ -97,7 +114,7 @@ export function heuristicScan(subject: string, content: unknown): ScanResult {
       review.push("Asks readers to verify an account or payment details");
     }
   }
-  if (urls.some((url) => DANGEROUS_FILES.test(new URL(url, "https://x").pathname))) {
+  if (urls.some((url) => DANGEROUS_FILES.test(URL.parse(url)?.pathname ?? url))) {
     blocked.push("Links to an executable download");
   }
   if (hosts.some((host) => /^\d{1,3}(\.\d{1,3}){3}$/.test(host))) {

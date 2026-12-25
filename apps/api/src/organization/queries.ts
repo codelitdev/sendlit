@@ -644,6 +644,25 @@ async function revokeOrganizationTeamAccess(
     );
 }
 
+/** Only owners can have organization API keys, so the ones someone created end
+ * with their ownership. */
+async function revokeCreatedOrganizationKeys(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  organizationId: string,
+  userId: string,
+): Promise<void> {
+  await tx
+    .update(organizationApiKeys)
+    .set({ revokedAt: new Date() })
+    .where(
+      and(
+        eq(organizationApiKeys.organizationId, organizationId),
+        eq(organizationApiKeys.createdByUserId, userId),
+        isNull(organizationApiKeys.revokedAt),
+      ),
+    );
+}
+
 export async function updateOrganizationMemberRole(
   organizationId: string,
   userId: string,
@@ -693,6 +712,9 @@ export async function updateOrganizationMemberRole(
       .update(organizationMembers)
       .set({ role, updatedAt: new Date() })
       .where(eq(organizationMembers.id, membership.id));
+    if (role !== "owner") {
+      await revokeCreatedOrganizationKeys(tx, organizationId, userId);
+    }
     // Team access came with admin rights; a plain member does not keep it.
     if (role === "member" && membership.role !== "member") {
       await revokeOrganizationTeamAccess(tx, organizationId, userId);
@@ -733,6 +755,7 @@ export async function removeOrganizationMember(
       .delete(organizationMembers)
       .where(eq(organizationMembers.id, membership.id));
     await revokeOrganizationTeamAccess(tx, organizationId, userId);
+    await revokeCreatedOrganizationKeys(tx, organizationId, userId);
     return true;
   });
 }

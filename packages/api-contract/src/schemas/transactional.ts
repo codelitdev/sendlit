@@ -69,6 +69,10 @@ export const senderNameSchema = z
     "The From name for this email, instead of the delivery source's. The address stays the delivery source's.",
   );
 
+/** The longest value of a custom header. Leaves room for JSON ones such as
+ * SendGrid's `X-SMTPAPI`. */
+export const MAX_HEADER_VALUE_LENGTH = 10_000;
+
 /** Headers the send pipeline owns — caller-supplied values would spoof the
  * resolved sender identity or corrupt the MIME envelope. */
 const reservedHeaders = ["from", "to", "subject", "content-type"] as const;
@@ -79,6 +83,11 @@ export const emailHeadersSchema = z.record(z.string()).superRefine((headers, ctx
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         message: "Header names and values must not contain CR/LF characters",
+      });
+    } else if (value.length > MAX_HEADER_VALUE_LENGTH) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `Header values must be at most ${MAX_HEADER_VALUE_LENGTH} characters`,
       });
     } else if ((reservedHeaders as readonly string[]).includes(name.toLowerCase())) {
       ctx.addIssue({

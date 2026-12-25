@@ -8,6 +8,11 @@ mock.module("../db/client", async () => {
   return { db: await makeTestDb() };
 });
 mock.module("./service", () => ({
+  getMediaGroup: vi.fn(async () => {
+    const { db } = await import("../db/client");
+    const { firstTeamId } = await import("../test/db");
+    return firstTeamId(db as never);
+  }),
   sealMedia: vi.fn((mediaLitId: string) =>
     Promise.resolve({
       mediaLitId,
@@ -23,9 +28,12 @@ const { db } = await import("../db/client");
 const { media, mediaReferences } = await import("../db/schema");
 const { seedTeamAndContact, truncateAll } = await import("../test/db");
 type TestDb = import("../test/db").TestDb;
-const { extractMediaLitImagesFromEmailContent, syncEmailContentMediaReferences } =
-  await import("./email-content");
-const { deleteMedia, sealMedia } = await import("./service");
+const {
+  extractMediaLitImagesFromEmailContent,
+  resolveImageMedia,
+  syncEmailContentMediaReferences,
+} = await import("./email-content");
+const { deleteMedia, getMediaGroup, sealMedia } = await import("./service");
 
 const tdb = db as unknown as TestDb;
 
@@ -106,6 +114,33 @@ describe("email content media reference sync", () => {
       resourceInternalId,
       resourcePublicId: "tpl_123",
     });
+  });
+
+  it("treats an image that isn't one of the team's uploads as an external one", async () => {
+    const { team } = await seedTeamAndContact(tdb);
+    const src = "https://cdn.test/p/external-file/main.webp";
+    for (const group of [crypto.randomUUID(), null]) {
+      const groupMock = getMediaGroup as ReturnType<typeof vi.fn>;
+      for (let call = 0; call < 3; call++) groupMock.mockResolvedValueOnce(group);
+      const reconciled = await syncEmailContentMediaReferences({
+        teamId: team.id,
+        content: emailWithImage({ src }),
+        alsoReferenced: emailWithImage({ src }),
+        resource: {
+          resourceType: "TEMPLATE",
+          resourceInternalId: crypto.randomUUID(),
+          resourcePublicId: "tpl_123",
+        },
+      });
+      expect(reconciled?.content[0].settings).toMatchObject({ src });
+      expect(await resolveImageMedia({ teamId: team.id, url: src })).toEqual({
+        url: src,
+        row: null,
+      });
+    }
+    expect(sealMedia).not.toHaveBeenCalled();
+    expect(await tdb.select().from(media)).toHaveLength(0);
+    expect(await tdb.select().from(mediaReferences)).toHaveLength(0);
   });
 
   it("replaces this resource's references without deleting MediaLit files", async () => {

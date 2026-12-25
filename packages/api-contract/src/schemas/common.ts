@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+/** The longest email address SMTP can carry (RFC 5321). */
+export const MAX_EMAIL_LENGTH = 254;
+
 export const errorSchema = z.object({ error: z.string() });
 
 export const successMessageSchema = z.object({ message: z.string() });

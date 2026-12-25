@@ -23,6 +23,7 @@ const {
   sequences,
   teams,
   user,
+  organizationApiKeys,
 } = await import("../db/schema");
 const {
   getTeamDeliverySettingView,
@@ -53,7 +54,7 @@ const {
   removeOrganizationMember,
   updateOrganizationMemberRole,
 } = await import("./queries");
-const { createApiKey } = await import("../apikey/queries");
+const { createApiKey, createOrganizationApiKey } = await import("../apikey/queries");
 const { ensureTeamMembership, getTeamMembership } = await import("../team/queries");
 
 const tdb = db as unknown as TestDb;
@@ -645,6 +646,34 @@ describe("one owned Free organization", () => {
         .from(teamApiKeys)
         .where(eq(teamApiKeys.teamApiKeyId, key.apiKey.teamApiKeyId));
       expect(row.revokedAt).not.toBeNull();
+    });
+
+    it("revokes the organization keys someone created once they stop being an owner", async () => {
+      const { owner, admin, organization } = await adminWithTeamAndKey();
+      const revoked = async () =>
+        Object.fromEntries(
+          (await tdb.select().from(organizationApiKeys)).map((key) => [
+            key.name,
+            key.revokedAt !== null,
+          ]),
+        );
+      await createOrganizationApiKey(organization.id, "owner's", [], owner.id);
+      await updateOrganizationMemberRole(organization.id, admin.id, "owner");
+      await createOrganizationApiKey(organization.id, "demoted", [], admin.id);
+
+      await updateOrganizationMemberRole(organization.id, admin.id, "owner");
+      expect(await revoked()).toEqual({ "owner's": false, demoted: false });
+      await updateOrganizationMemberRole(organization.id, admin.id, "admin");
+      expect(await revoked()).toEqual({ "owner's": false, demoted: true });
+
+      await updateOrganizationMemberRole(organization.id, admin.id, "owner");
+      await createOrganizationApiKey(organization.id, "removed", [], admin.id);
+      await removeOrganizationMember(organization.id, admin.id);
+      expect(await revoked()).toEqual({
+        "owner's": false,
+        demoted: true,
+        removed: true,
+      });
     });
 
     it("leaves other people's team access and keys alone", async () => {

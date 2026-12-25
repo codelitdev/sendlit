@@ -32,6 +32,14 @@ transport. Direct API requests cannot bypass this rule.
 Transactional templates have no managed footer and cannot use
 `address`, `unsubscribe_link`, or `subscriber.*`.
 
+## Liquid limits
+
+Templates can use Liquid tags and filters, except `include`, `render` and
+`layout`, which have no other files to load. A template that takes more than a
+second to render, or that builds very large text or lists, isn't sent: a
+transactional send is refused with `render_failed`, and a broadcast or sequence
+is paused and its owners are told.
+
 ## Required variables
 
 Transactional template responses include `requiredVariables`, a sorted list of

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { checkDomainAuthentication, sendingDomainOf } from "./domain-auth";
+import { checkDomainAuthentication, findDmarc, sendingDomainOf } from "./domain-auth";
 
 const KEY = "p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDD";
 
@@ -31,6 +31,21 @@ describe("checkDomainAuthentication", () => {
     expect(sendingDomainOf("x@Mail.Example.com.")).toBe("mail.example.com");
     expect(sendingDomainOf(null)).toBeNull();
     expect(await checkDomainAuthentication(esp("ses", null), dns({}))).toBeNull();
+  });
+
+  it("follows the DMARC tree walk for a name with many labels", async () => {
+    const labels = (count: number) => `x@${"a.".repeat(count)}example.com`;
+    expect(sendingDomainOf(labels(20_000))).toBeNull();
+
+    const looked: string[] = [];
+    const domain = sendingDomainOf(labels(100))!;
+    const found = await findDmarc(async (name) => {
+      looked.push(name);
+      return name === "_dmarc.example.com" ? [["v=DMARC1; p=none"]] : [];
+    }, domain);
+    expect(found).toEqual({ host: "example.com", record: "v=DMARC1; p=none" });
+    expect(looked).toHaveLength(7);
+    expect(looked[0]).toBe(`_dmarc.${domain}`);
   });
 
   it("fails every check for a domain with no records and lists what to add", async () => {

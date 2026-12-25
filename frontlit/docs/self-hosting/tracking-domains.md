@@ -19,15 +19,15 @@ A domain is verified when its CNAME points at that host and
 `https://<domain>/.well-known/sendlit-tracking` answers, so TLS must work
 before links switch to it.
 
-On a team's tracking domain the API serves only `/track/*`, `/unsubscribe/*`
+On a team's verified tracking domain the API serves only `/track/*`, `/unsubscribe/*`
 and `/view/*`; every other path returns 404.
 
 ## Certificates with Caddy
 
 Caddy can issue a certificate the first time a domain is requested. Ask the API
 whether the domain belongs to a team first: `GET /tls/ask?domain=<host>`
-returns 200 for a team's current or previous tracking domain and 404
-otherwise.
+returns 200 for a team's current or previous tracking domain, verified or not,
+and 404 otherwise.
 
 ```text
 {

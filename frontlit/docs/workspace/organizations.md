@@ -59,6 +59,14 @@ Organization membership and team membership are deliberately separate.
 - A **team member** can work in that individual team. This is what makes a
   team appear in the sidebar team switcher.
 
+Access ends with the role. Removing someone, or making them a plain member,
+takes them off the organization's teams and revokes the team API keys they
+created. When an owner is removed or stops being an owner, the organization API
+keys they created are revoked too. Before you do that, have another owner create
+replacement keys for the integrations that use them. On a self-hosted install
+this includes the keys registered from `BOOTSTRAP_*` settings, which belong to
+the initial owner.
+
 The organization administration page lists every team because it is used to
 manage mailbox grants. The sidebar lists only active teams for which the
 signed-in user has an explicit team membership. Listing a team in one place is

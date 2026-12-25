@@ -1,6 +1,7 @@
 import {
   domainAuthenticationQuerySchema,
   domainAuthenticationSchema,
+  MAX_EMAIL_LENGTH,
   upsertEspConfigBodySchema,
 } from "@sendlit/api-contract";
 import { z } from "zod";
@@ -89,7 +90,7 @@ const connectionFields = {
     .optional()
     .describe("Omit to keep unchanged; empty string clears it"),
   fromName: z.string().optional(),
-  fromEmail: z.string().email().optional(),
+  fromEmail: z.string().email().max(MAX_EMAIL_LENGTH).optional(),
   replyTo: z
     .union([z.string().email(), z.literal("")])
     .optional()
