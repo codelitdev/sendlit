@@ -7,11 +7,12 @@ mock.module("../db/client", async () => {
 });
 
 const { db } = await import("../db/client");
-const { contacts, ongoingSequences } = await import("../db/schema");
+const { contacts, ongoingSequences, sequences } = await import("../db/schema");
 const { seedTeamAndContact, truncateAll } = await import("../test/db");
 type TestDb = import("../test/db").TestDb;
 const { seedSequence } = await import("../test/fixtures");
 const {
+  completeBroadcastsWithoutRecipients,
   countOngoingSequencesForSequence,
   enrollContactsInOngoingSequence,
   getDueOngoingSequences,
@@ -204,5 +205,64 @@ describe("getMatchingPublicContactIds", () => {
     expect(await getMatchingPublicContactIds(team.id, {})).toEqual([
       subscribed.contactId,
     ]);
+  });
+});
+
+describe("completeBroadcastsWithoutRecipients", () => {
+  const emails = [{ emailId: "email_e1" }];
+  const statusOf = async (id: string) => {
+    const [row] = await tdb.select().from(sequences).where(eq(sequences.id, id));
+    return { status: row.status, broadcast: (row.report as any).broadcast };
+  };
+
+  it("completes a broadcast once its last waiting contacts are deleted", async () => {
+    const { team, contact } = await seedTeamAndContact(tdb);
+    const { sequenceRow } = await seedSequence(tdb, {
+      teamId: team.id,
+      type: "broadcast",
+      emails,
+    });
+    const other = await seedContact(team.id);
+    await enrollContactsInOngoingSequence({
+      teamId: team.id,
+      sequenceId: sequenceRow.id,
+      contactIds: [contact.id, other.id],
+    });
+
+    await tdb.delete(contacts).where(eq(contacts.id, contact.id));
+    expect(await completeBroadcastsWithoutRecipients()).toEqual([]);
+    expect((await statusOf(sequenceRow.id)).status).toBe("active");
+
+    await tdb.delete(contacts).where(eq(contacts.id, other.id));
+    expect(await completeBroadcastsWithoutRecipients()).toEqual([
+      { sequenceId: sequenceRow.sequenceId, teamId: team.id },
+    ]);
+    const after = await statusOf(sequenceRow.id);
+    expect(after.status).toBe("completed");
+    expect(after.broadcast.lockedAt).toEqual(expect.any(Number));
+    expect(after.broadcast.sentAt).toEqual(expect.any(Number));
+
+    // It's done, so the next pass leaves it alone.
+    expect(await completeBroadcastsWithoutRecipients()).toEqual([]);
+  });
+
+  it("leaves scheduled and paused broadcasts and automations alone", async () => {
+    const { team } = await seedTeamAndContact(tdb);
+    const seeded = await Promise.all([
+      seedSequence(tdb, { teamId: team.id, type: "broadcast", report: {}, emails }),
+      seedSequence(tdb, {
+        teamId: team.id,
+        type: "broadcast",
+        status: "paused",
+        emails,
+      }),
+      seedSequence(tdb, { teamId: team.id, type: "sequence", emails }),
+    ]);
+
+    expect(await completeBroadcastsWithoutRecipients()).toEqual([]);
+    const statuses = await Promise.all(
+      seeded.map(async ({ sequenceRow }) => (await statusOf(sequenceRow.id)).status),
+    );
+    expect(statuses).toEqual(["active", "paused", "active"]);
   });
 });

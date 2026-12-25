@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, mock, vi } from "bun:test";
 
 const mocks = {
+  completeBroadcasts: vi.fn(),
   deleteRule: vi.fn(),
   enrollContacts: vi.fn(),
   getDueRules: vi.fn(),
@@ -14,6 +15,7 @@ const mocks = {
 };
 
 mock.module("./queries", () => ({
+  completeBroadcastsWithoutRecipients: mocks.completeBroadcasts,
   deleteRule: mocks.deleteRule,
   enrollContactsInOngoingSequence: mocks.enrollContacts,
   getDueDateRules: mocks.getDueRules,
@@ -32,7 +34,8 @@ mock.module("../services/log", () => ({
   default: { error: vi.fn(), info: vi.fn() },
 }));
 
-const { processDueRulesOnce, processRule } = await import("./process-rules");
+const { completeFinishedBroadcastsOnce, processDueRulesOnce, processRule } =
+  await import("./process-rules");
 
 const rule = {
   ruleId: "rule_1",
@@ -169,5 +172,23 @@ describe("scheduled broadcast rule processing", () => {
     await expect(processRule(rule)).rejects.toThrow("lock failed");
 
     expect(mocks.deleteRule).not.toHaveBeenCalled();
+  });
+});
+
+describe("completeFinishedBroadcastsOnce", () => {
+  it("reports each broadcast it completes", async () => {
+    mocks.completeBroadcasts.mockResolvedValue([
+      { sequenceId: "seq_public", teamId: "team-1" },
+    ]);
+
+    await completeFinishedBroadcastsOnce();
+
+    expect(mocks.captureEvent).toHaveBeenCalledTimes(1);
+    expect(mocks.captureEvent).toHaveBeenCalledWith({
+      event: "broadcast_sent",
+      source: "automation.complete_broadcasts",
+      teamId: "team-1",
+      properties: { sequence_id: "seq_public" },
+    });
   });
 });

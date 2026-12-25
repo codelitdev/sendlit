@@ -1,4 +1,16 @@
-import { and, asc, count, desc, eq, isNull, lt, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  isNull,
+  lt,
+  ne,
+  notExists,
+  or,
+  sql,
+} from "drizzle-orm";
 import { assertMarketingAllowedForContactUsage } from "../billing/entitlements";
 import { EventType, sequenceBounceLimit } from "../config/constants";
 import {
@@ -365,6 +377,37 @@ export async function markBroadcastSent(sequenceId: string) {
       updatedAt: new Date(),
     })
     .where(eq(sequences.sequenceId, sequenceId));
+}
+
+/** Completes broadcasts that have no recipient left to send to. The worker does
+ * this when it delivers the last email, but recipients also disappear in other
+ * ways: their contact is deleted, or their email failed too many times. */
+export async function completeBroadcastsWithoutRecipients() {
+  return db
+    .update(sequences)
+    .set({
+      report: sql`jsonb_set(${sequences.report}, '{broadcast,sentAt}', ${JSON.stringify(
+        Date.now(),
+      )}::jsonb)`,
+      status: "completed",
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(sequences.type, "broadcast"),
+        eq(sequences.status, "active"),
+        // Locked only after its recipients are enrolled, so a broadcast that
+        // is still scheduled or being enrolled isn't touched.
+        sql`${sequences.report} #>> '{broadcast,lockedAt}' IS NOT NULL`,
+        notExists(
+          db
+            .select({ id: ongoingSequences.id })
+            .from(ongoingSequences)
+            .where(eq(ongoingSequences.sequenceId, sequences.id)),
+        ),
+      ),
+    )
+    .returning({ sequenceId: sequences.sequenceId, teamId: sequences.teamId });
 }
 
 export async function getDueOngoingSequences() {
