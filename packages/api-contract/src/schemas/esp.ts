@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_EMAIL_LENGTH } from "./common";
 
 export const espProviders = [
   "smtp",
@@ -144,7 +145,7 @@ export const upsertEspConfigBodySchema = z.object({
   /** Omit to keep the existing secret unchanged; send `""` to clear it. */
   password: z.string().optional(),
   fromName: z.string().optional(),
-  fromEmail: z.string().email().optional(),
+  fromEmail: z.string().email().max(MAX_EMAIL_LENGTH).optional(),
   replyTo: z
     .union([z.string().email(), z.literal("")])
     .optional()
@@ -168,7 +169,9 @@ export const updateEspConfigBodySchema = z
     username: z.string().optional(),
     password: z.string().optional(),
     fromName: z.string().optional(),
-    fromEmail: z.union([z.string().email(), z.literal("")]).optional(),
+    fromEmail: z
+      .union([z.string().email().max(MAX_EMAIL_LENGTH), z.literal("")])
+      .optional(),
     replyTo: z.union([z.string().email(), z.literal("")]).optional(),
     maxSendRate: maxSendRateSchema,
     dailySendLimit: dailySendLimitSchema,

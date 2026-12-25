@@ -1,4 +1,5 @@
 import { DelayedError, type Job, UnrecoverableError, Worker } from "bullmq";
+import { eq } from "drizzle-orm";
 import {
   commitSendReservation,
   releaseSendReservation,
@@ -6,6 +7,7 @@ import {
 } from "../billing/entitlements";
 import { evaluateTeamReputation } from "../billing/reputation";
 import { db } from "../db/client";
+import { teams, transactionalEmails } from "../db/schema";
 import { resolvePinnedDeliverySource } from "../delivery/queries";
 import { commitQuotaForOutbound, releaseQuotaForOutbound } from "../delivery/quota";
 import { evaluateSharedEspSoon } from "../delivery/shared-esp-guard";
@@ -277,13 +279,53 @@ async function processTransactionalJob(job: Job, token?: string) {
   }
 }
 
+/** Emails sent at once by one process. */
+const CONCURRENCY = 20;
+/** Of those, the most for one organization, which shares the slots fairly. */
+const MAX_PER_ORGANIZATION = 5;
+
+const sending = new Map<string, number>();
+
+async function jobOrganization(job: Job): Promise<string | undefined> {
+  const { transactionalEmailId, teamId } = job.data;
+  if (!transactionalEmailId && !teamId) return undefined;
+  const query = db.select({ id: teams.organizationId }).from(teams);
+  const [row] =
+    job.name === "transactional"
+      ? await query
+          .innerJoin(transactionalEmails, eq(transactionalEmails.teamId, teams.id))
+          .where(eq(transactionalEmails.id, transactionalEmailId))
+          .limit(1)
+      : await query.where(eq(teams.id, teamId)).limit(1);
+  return row?.id;
+}
+
 const worker = new Worker(
   "mail",
   async (job, token) => {
-    if (job.name === "transactional") return processTransactionalJob(job, token);
-    return processCampaignJob(job);
+    const organizationId = await jobOrganization(job);
+    const active = organizationId ? (sending.get(organizationId) ?? 0) : 0;
+    if (active >= MAX_PER_ORGANIZATION && token) {
+      // Free this slot for others and try again shortly, spread out so that a
+      // long queue doesn't come back all at once.
+      const delay = 1_000 + Math.floor(Math.random() * 2_000);
+      await job.moveToDelayed(Date.now() + delay, token);
+      throw new DelayedError();
+    }
+    if (organizationId) sending.set(organizationId, active + 1);
+    try {
+      return job.name === "transactional"
+        ? await processTransactionalJob(job, token)
+        : await processCampaignJob(job);
+    } finally {
+      if (organizationId) {
+        const left = sending.get(organizationId)! - 1;
+        if (left > 0) sending.set(organizationId, left);
+        else sending.delete(organizationId);
+      }
+    }
   },
-  workerOptions,
+  { ...workerOptions, concurrency: CONCURRENCY },
 );
 
 registerWorkerEvents(worker, "mail");

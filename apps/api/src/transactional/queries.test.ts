@@ -178,6 +178,20 @@ describe("createTransactionalEmail validation", () => {
     }
   });
 
+  it("rejects a header value over the length limit", async () => {
+    const { team } = await seedTeamAndContact(tdb);
+    const send = (length: number) =>
+      createTransactionalEmail({
+        teamId: team.id,
+        to: "a@example.com",
+        subject: "Hi",
+        html: "<p>hi</p>",
+        headers: { "Reply-To": "a".repeat(length) },
+      });
+    await expect(send(10_001)).rejects.toThrow("invalid_headers");
+    await expect(send(10_000)).resolves.toBeDefined();
+  });
+
   it("accepts benign custom headers", async () => {
     const { team } = await seedTeamAndContact(tdb);
     const row = await createTransactionalEmail({

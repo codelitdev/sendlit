@@ -1,4 +1,4 @@
-import { isValidSenderName } from "@sendlit/api-contract";
+import { isValidSenderName, MAX_HEADER_VALUE_LENGTH } from "@sendlit/api-contract";
 import type { Email as EmailContent } from "@sendlit/email-editor";
 import { and, count, desc, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
 import { reserveSend } from "../billing/entitlements";
@@ -438,6 +438,7 @@ function assertValidHeaders(headers?: Record<string, string>): void {
     if (
       /[\r\n]/.test(name) ||
       /[\r\n]/.test(value) ||
+      value.length > MAX_HEADER_VALUE_LENGTH ||
       RESERVED_HEADERS.has(name.toLowerCase())
     ) {
       throw new Error("invalid_headers");

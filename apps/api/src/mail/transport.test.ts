@@ -54,6 +54,9 @@ describe("ESP transport cache", () => {
       port: 587,
       secure: false,
       auth: { user: "mailer", pass: "secret" },
+      connectionTimeout: 15_000,
+      greetingTimeout: 15_000,
+      socketTimeout: 60_000,
     });
   });
 

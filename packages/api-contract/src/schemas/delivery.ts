@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_EMAIL_LENGTH } from "./common";
 
 const nullableLimit = z.number().int().nonnegative().nullable();
 
@@ -162,5 +163,5 @@ export const teamSendingDomainSchema = z.object({
 
 export const setTeamSendingDomainBodySchema = z.object({
   /** The team's From address; its domain is registered with the shared ESP. */
-  fromEmail: z.string().email(),
+  fromEmail: z.string().email().max(MAX_EMAIL_LENGTH),
 });
