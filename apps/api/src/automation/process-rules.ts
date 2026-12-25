@@ -3,6 +3,7 @@ import { processUnmatchedEvents } from "../events/queries";
 import { captureError, captureEvent } from "../observability";
 import logger from "../services/log";
 import {
+  completeBroadcastsWithoutRecipients,
   deleteRule,
   enrollContactsInOngoingSequence,
   getDueDateRules,
@@ -21,8 +22,8 @@ import {
  *
  * Empty-audience broadcasts: after lock, mark completed here via
  * `markBroadcastSent`. The sequence/mail workers only complete broadcasts when
- * the last `ongoing_sequences` row finishes, so a zero-recipient fire would
- * otherwise stay `active` forever.
+ * the last `ongoing_sequences` row finishes. Broadcasts that lose their last
+ * recipients any other way are completed by `completeFinishedBroadcastsOnce`.
  */
 export async function processRules() {
   while (true) {
@@ -37,6 +38,12 @@ export async function processRules() {
       });
     }
     try {
+      await completeFinishedBroadcastsOnce();
+    } catch (err: any) {
+      logger.error({ error: err.message }, "broadcast completion sweep failed");
+      captureError({ error: err, source: "automation.complete_broadcasts" });
+    }
+    try {
       // Custom events whose inline matching was cut off — see
       // docs/custom_events.md#recovery.
       await processUnmatchedEvents();
@@ -46,6 +53,19 @@ export async function processRules() {
     }
 
     await new Promise((resolve) => setTimeout(resolve, 60 * 1000));
+  }
+}
+
+/** Completes broadcasts whose remaining recipients are gone, which would
+ * otherwise stay `active` and couldn't be archived. */
+export async function completeFinishedBroadcastsOnce(): Promise<void> {
+  for (const { sequenceId, teamId } of await completeBroadcastsWithoutRecipients()) {
+    captureEvent({
+      event: "broadcast_sent",
+      source: "automation.complete_broadcasts",
+      teamId,
+      properties: { sequence_id: sequenceId },
+    });
   }
 }
 
