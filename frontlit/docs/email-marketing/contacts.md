@@ -74,6 +74,11 @@ one column per custom field. Over
 the API use `GET /contacts/export` (optionally with `segmentId` or `filter`);
 the MCP tool is `export_contacts`. The file can be imported again as is.
 
+An export holds up to 500 different custom fields. If your contacts have more,
+export a segment that uses fewer (the API answers `400` with
+`export_too_many_custom_fields`). `export_contacts` also refuses files over
+about 10 MB, because it returns the CSV in its reply.
+
 ## Consent records
 
 To send marketing email you need to be able to show that each person agreed

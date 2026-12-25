@@ -266,7 +266,7 @@ const contactsContract = c.router(
       },
       summary: "Export contacts as CSV",
       description:
-        "Returns every contact, or those matching segmentId and/or filter, as CSV: email, name, status (subscribed, unsubscribed, bounced or complained), tags, created_at, suppression_reason, the latest opt-in's opted_in_at, consent_channel, consent_source and consent_wording, then one column per custom field.",
+        "Returns every contact, or those matching segmentId and/or filter, as CSV: email, name, status (subscribed, unsubscribed, bounced or complained), tags, created_at, suppression_reason, the latest opt-in's opted_in_at, consent_channel, consent_source and consent_wording, then one column per custom field. 400 `export_too_many_custom_fields` when the contacts have more than 500 different custom fields.",
     },
     previewBulkDelete: {
       method: "POST",

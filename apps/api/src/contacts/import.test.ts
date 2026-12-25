@@ -27,7 +27,7 @@ const { addOrStrengthenSuppression, getActiveSuppression } = await import(
 const { seedTeamAndContact, truncateAll } = await import("../test/db");
 type TestDb = import("../test/db").TestDb;
 const { importContacts } = await import("./import");
-const { exportContactsCsv, csvCell } = await import("./export");
+const { exportContactsCsv, streamContactsCsv, csvCell } = await import("./export");
 
 const tdb = db as unknown as TestDb;
 
@@ -300,6 +300,49 @@ describe("exportContactsCsv", () => {
     expect(lines.find((line) => line.startsWith("b@"))).toContain(",complaint,");
     expect(lines.find((line) => line.startsWith("c@"))).toContain(
       "c@example.com,'=HYPERLINK(1),unsubscribed",
+    );
+  });
+
+  it("streams the same file across pages, with every contact once", async () => {
+    const { team } = await seedTeamAndContact(tdb);
+    await tdb.delete(contacts).where(eq(contacts.teamId, team.id));
+    await tdb.insert(contacts).values(
+      Array.from({ length: 501 }, (_, i) => ({
+        teamId: team.id,
+        email: `p${i}@example.com`,
+        unsubscribeToken: `token-${i}`,
+        customFields: (i === 500 ? { late: "yes" } : {}) as Record<string, string>,
+      })),
+    );
+
+    const parts = await (await streamContactsCsv({ teamId: team.id })).toArray();
+    const { csv, count } = await exportContactsCsv({ teamId: team.id });
+
+    expect(parts).toHaveLength(4);
+    expect(parts.join("")).toBe(csv);
+    expect(count).toBe(501);
+    const lines = csv.trimEnd().split("\r\n");
+    expect(lines[0]).toEndWith(",late");
+    expect(new Set(lines.slice(1).map((line) => line.split(",")[0])).size).toBe(501);
+  });
+
+  it("refuses more custom fields than it can give a column each", async () => {
+    const { team } = await seedTeamAndContact(tdb);
+    const fields = (count: number) =>
+      Object.fromEntries(Array.from({ length: count }, (_, i) => [`f${i}`, i]));
+    const set = (count: number) =>
+      tdb
+        .update(contacts)
+        .set({ customFields: fields(count) })
+        .where(eq(contacts.teamId, team.id));
+
+    await set(500);
+    await expect(exportContactsCsv({ teamId: team.id })).resolves.toMatchObject({
+      count: 1,
+    });
+    await set(501);
+    await expect(streamContactsCsv({ teamId: team.id })).rejects.toThrow(
+      "export_too_many_custom_fields",
     );
   });
 

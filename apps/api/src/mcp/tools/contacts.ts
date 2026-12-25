@@ -20,7 +20,7 @@ import {
   getContactDeletion,
   startContactDeletion,
 } from "../../contacts/deletion-queue";
-import { exportContactsCsv } from "../../contacts/export";
+import { ContactExportError, exportContactsCsv } from "../../contacts/export";
 import { importContacts } from "../../contacts/import";
 import {
   addTagToContact,
@@ -123,7 +123,7 @@ export const contactTools = (): SendLitMcpTool[] => [
     operationId: "contacts.export",
     risk: "read",
     description:
-      "Exports every contact, or those matching a saved segment and/or inline filter, as CSV text: email, name, status (subscribed/unsubscribed/bounced/complained), tags, created_at, suppression_reason, then one column per custom field.",
+      "Exports every contact, or those matching a saved segment and/or inline filter, as CSV text: email, name, status (subscribed/unsubscribed/bounced/complained), tags, created_at, suppression_reason, then one column per custom field (up to 500). Large exports are refused with a reason; narrow them with a segment or filter.",
     inputSchema: z.object({
       segmentId: z.string().optional().describe("Only export this saved segment"),
       filter: contactFilterSchema
@@ -142,11 +142,19 @@ export const contactTools = (): SendLitMcpTool[] => [
         filters.push(parsed.data as ContactFilterWithAggregator);
       }
       if (args.filter) filters.push(args.filter as ContactFilterWithAggregator);
-      const { csv, count } = await exportContactsCsv({
-        teamId: context.teamId,
-        filter: filters.length ? filters : undefined,
-      });
-      return { csv, contacts: count };
+      try {
+        const { csv, count } = await exportContactsCsv({
+          teamId: context.teamId,
+          filter: filters.length ? filters : undefined,
+        });
+        return { csv, contacts: count };
+      } catch (error) {
+        if (!(error instanceof ContactExportError)) throw error;
+        return toolError("validation_failed", {
+          reason: error.message,
+          message: error.detail,
+        });
+      }
     },
   }),
 

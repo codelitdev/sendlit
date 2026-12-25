@@ -1,3 +1,4 @@
+import type { Readable } from "node:stream";
 import {
   contactFilterSchema,
   contract,
@@ -9,13 +10,14 @@ import { requireAuth } from "../auth/middleware";
 import { requireTeam } from "../auth/require-team";
 import { isPlanGateError } from "../billing/errors";
 import { listContactEvents } from "../events/queries";
+import { captureError } from "../observability";
 import { omitInternal } from "../utils/public";
 import { serializeDates } from "../utils/serialize";
 import { countSelection, selectionCondition } from "./bulk-delete";
 import { listConsentEvents } from "./consent";
 import { requestConsentContext } from "./consent-context";
 import { getContactDeletion, startContactDeletion } from "./deletion-queue";
-import { exportContactsCsv } from "./export";
+import { ContactExportError, streamContactsCsv } from "./export";
 import { importContacts } from "./import";
 import {
   addTagToContact,
@@ -146,12 +148,26 @@ const impl = s.router(contract.contacts, {
     const teamId = (req as any).teamId;
     const resolved = await resolveContactFilters(teamId, query);
     if ("error" in resolved) return resolved.error;
-    const { csv } = await exportContactsCsv({ teamId, filter: resolved.filter });
+    let csv: Readable;
+    try {
+      csv = await streamContactsCsv({ teamId, filter: resolved.filter });
+    } catch (error) {
+      if (!(error instanceof ContactExportError)) throw error;
+      return { status: 400, body: { error: error.message, message: error.detail } };
+    }
+    // ts-rest pipes a stream but handles neither end failing.
+    csv.on("error", (error) => {
+      captureError({ error, source: "contacts.export", teamId });
+      // The status is already sent, so cut the file short visibly.
+      res.destroy();
+    });
+    res.on("close", () => csv.destroy());
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader(
       "Content-Disposition",
       `attachment; filename="contacts-${new Date().toISOString().slice(0, 10)}.csv"`,
     );
-    return { status: 200, body: csv };
+    return { status: 200, body: csv as unknown as string };
   },
   previewBulkDelete: async ({ body, req }) => {
     const resolved = await selectionCondition((req as any).teamId, body);

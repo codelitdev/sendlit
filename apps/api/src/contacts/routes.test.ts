@@ -1,8 +1,9 @@
 import { describe, expect, it, mock, vi } from "bun:test";
+import { Readable } from "node:stream";
 import express from "express";
 
 const mocks = {
-  exportContactsCsv: vi.fn(),
+  streamContactsCsv: vi.fn(),
   getContactByContactId: vi.fn(),
   startContactDeletion: vi.fn(),
   getContactDeletion: vi.fn(),
@@ -20,7 +21,13 @@ mock.module("../auth/require-team", () => ({
     next();
   },
 }));
-mock.module("./export", () => ({ exportContactsCsv: mocks.exportContactsCsv }));
+class ContactExportError extends Error {
+  detail = "Too many fields";
+}
+mock.module("./export", () => ({
+  ContactExportError,
+  streamContactsCsv: mocks.streamContactsCsv,
+}));
 mock.module("./deletion-queue", () => ({
   startContactDeletion: mocks.startContactDeletion,
   getContactDeletion: mocks.getContactDeletion,
@@ -50,10 +57,9 @@ const { default: contactRoutes } = await import("./routes");
 
 describe("GET /contacts/export", () => {
   it("serves CSV rather than looking up a contact called 'export'", async () => {
-    mocks.exportContactsCsv.mockResolvedValue({
-      csv: "email\r\na@x.com\r\n",
-      count: 1,
-    });
+    mocks.streamContactsCsv.mockResolvedValue(
+      Readable.from(["email\r\n", "a@x.com\r\n"]),
+    );
     const app = express();
     app.use(contactRoutes);
 
@@ -64,6 +70,22 @@ describe("GET /contacts/export", () => {
     expect(String(response.headers["content-disposition"])).toContain("attachment");
     expect(response.body).toBe("email\r\na@x.com\r\n");
     expect(mocks.getContactByContactId).not.toHaveBeenCalled();
+  });
+
+  it("answers 400 when the export is refused", async () => {
+    mocks.streamContactsCsv.mockRejectedValue(
+      new ContactExportError("export_too_many_custom_fields"),
+    );
+    const app = express();
+    app.use(contactRoutes);
+
+    const response = await requestApp(app, "/contacts/export");
+
+    expect(response.status).toBe(400);
+    expect(response.json<unknown>()).toEqual({
+      error: "export_too_many_custom_fields",
+      message: "Too many fields",
+    });
   });
 });
 
