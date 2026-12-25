@@ -5,6 +5,7 @@ import { db } from "../db/client";
 import { sequenceEmails, sequences, settings, signupForms, teams } from "../db/schema";
 import { createForm } from "../forms/queries";
 import { renderCampaignHtml } from "../mail/campaign";
+import { replaceLiquidTokens } from "../mail/liquid";
 import { resolveImageMedia } from "../media/email-content";
 import { replaceMediaReferencesForResource } from "../media/queries";
 import { getTeamSettingsRow, type TeamSettings } from "../settings/general/queries";
@@ -328,20 +329,24 @@ export async function renderIssueHtml(sequence: Sequence): Promise<string | null
   });
 }
 
+/** How much text an excerpt is made from: an excerpt only shows the start. */
+const EXCERPT_SOURCE_LENGTH = 4_000;
+
 /** A short plain-text preview from the email's text blocks: no footer,
  * merge tags or markdown. */
 export function excerptOf(content: unknown, length = 240): string {
   const blocks = (
     content as { content?: { blockType?: string; settings?: { content?: unknown } }[] }
   )?.content;
-  const text = (Array.isArray(blocks) ? blocks : [])
+  const source = (Array.isArray(blocks) ? blocks : [])
     .filter(
       (block) =>
         block.blockType === "text" && typeof block.settings?.content === "string",
     )
     .map((block) => block.settings!.content as string)
-    .join(" ")
-    .replace(/{{-?[\s\S]*?-?}}|{%-?[\s\S]*?-?%}/g, "")
+    .join(" ");
+  const text = replaceLiquidTokens(source, () => "")
+    .slice(0, EXCERPT_SOURCE_LENGTH)
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/<[^>]+>/g, "")

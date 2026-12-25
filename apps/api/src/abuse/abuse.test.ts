@@ -76,6 +76,35 @@ describe("heuristicScan", () => {
     expect(result.verdict).toBe("blocked");
   });
 
+  it("still finds a mismatched link in awkward markdown", () => {
+    for (const content of [
+      "[Go to www.paypal.com now](https://evil.example)",
+      "[[paypal.com](https://evil.example)",
+      '[paypal.com](https://evil.example "PayPal")',
+      `[${"x".repeat(5_000)} paypal.com](https://evil.example)`,
+    ]) {
+      expect(heuristicScan("Hi", textEmail(content)).reasons[0]).toContain(
+        "paypal.com but goes to evil.example",
+      );
+    }
+    expect(heuristicScan("Hi", textEmail("[v1.2](https://a.example)")).verdict).toBe(
+      "clean",
+    );
+  });
+
+  it("scans very long content quickly", () => {
+    const started = performance.now();
+    for (const content of [
+      "[".repeat(1_000_000),
+      "[a](https://".repeat(80_000),
+      `[${"a".repeat(1_000_000)}](https://a.example)`,
+      `[${"a.".repeat(500_000)}](https://a.example)`,
+    ]) {
+      heuristicScan("Hi", textEmail(content));
+    }
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
+
   it("blocks an impersonated credential lure and executables", () => {
     expect(
       heuristicScan(

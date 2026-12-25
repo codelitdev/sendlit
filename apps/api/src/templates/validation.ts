@@ -1,5 +1,6 @@
 import { emailContentInputSchema, type TemplatePurpose } from "@sendlit/api-contract";
 import type { Email, EmailBlock } from "@sendlit/email-editor";
+import { liquidTokens } from "../mail/liquid";
 import { discoverRequiredTemplateVariables } from "../mail/render";
 
 // fontFamily is still accepted so older templates save, but the footer now
@@ -51,17 +52,10 @@ function blocks(content: Email): EmailBlock[] {
   return Array.isArray(content.content) ? content.content : [];
 }
 
-function liquidTokens(source: string): string[] {
-  return Array.from(
-    source.matchAll(/{{-?\s*([\s\S]*?)\s*-?}}|{%-?\s*([\s\S]*?)\s*-?%}/g),
-    (match) => match[1] ?? match[2] ?? "",
-  );
-}
-
 export function findReservedMarketingVariables(content: Email): string[] {
   const found = new Set<string>();
-  for (const token of liquidTokens(JSON.stringify(content))) {
-    for (const match of token.matchAll(
+  for (const { body } of liquidTokens(JSON.stringify(content))) {
+    for (const match of body.matchAll(
       /\b(address|unsubscribe_link|view_in_browser_url|web_version_url|subscriber(?:\.[A-Za-z_][A-Za-z0-9_-]*)*)\b/g,
     )) {
       found.add(match[1]);

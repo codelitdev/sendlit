@@ -1,13 +1,16 @@
 import type { SendLitEmailRenderContext } from "@sendlit/email-blocks/footer";
 import { type Email as EmailType, renderEmailToHtml } from "@sendlit/email-editor";
 import { JSDOM } from "jsdom";
-import { Liquid } from "liquidjs";
 import { captureError } from "../observability";
 import logger from "../services/log";
 import { SENDLIT_FOOTER_BLOCK } from "../templates/footer";
 import { isTrackingUrl, isViewInBrowserUrl } from "../utils/mail";
-
-const liquidEngine = new Liquid();
+import {
+  LiquidLimitError,
+  liquidTokens,
+  renderLiquid,
+  replaceLiquidTokens,
+} from "./liquid";
 
 export const MISSING_TEMPLATE_VARIABLES = "missing_template_variables";
 
@@ -32,7 +35,10 @@ export class MissingTemplateVariablesError extends Error {
 }
 
 type TemplateScope = {
-  locals: Set<string>;
+  /** The loop variable of a `for`. */
+  local?: string;
+  /** Whether this branch renders. Only true inside active scopes, so the
+   * innermost scope answers for all of them. */
   active: boolean;
   kind: "root" | "if" | "for";
   /** Tracks whether an earlier branch in the current if/elsif/else chain
@@ -45,7 +51,6 @@ type VariablePath = {
   parts: string[];
 };
 
-const LIQUID_TOKEN = /{{-?\s*([\s\S]*?)\s*-?}}|{%-?\s*([\s\S]*?)\s*-?%}/g;
 const LIQUID_LITERAL = new Set(["blank", "empty", "false", "nil", "null", "true"]);
 
 function variablePath(expression: string): VariablePath | null {
@@ -106,14 +111,6 @@ function directConditionPath(condition: string): VariablePath | null {
   return normalized === path.display ? path : null;
 }
 
-function isInactiveScope(scopes: TemplateScope[]) {
-  return scopes.some((scope) => !scope.active);
-}
-
-function isLocalVariable(scopes: TemplateScope[], path: VariablePath) {
-  return scopes.some((scope) => scope.locals.has(path.parts[0]));
-}
-
 function hasLoopItems(value: unknown): boolean {
   if (Array.isArray(value) || typeof value === "string") {
     return value.length > 0;
@@ -134,21 +131,26 @@ export function findMissingTemplateVariables(
   variables: Record<string, unknown>,
 ): string[] {
   const missing = new Set<string>();
-  const scopes: TemplateScope[] = [{ locals: new Set(), active: true, kind: "root" }];
+  const scopes: TemplateScope[] = [{ active: true, kind: "root" }];
+  // How many open loops define each name.
+  const locals = new Map<string, number>();
+  const isLocal = (path: VariablePath) => (locals.get(path.parts[0]) ?? 0) > 0;
+  const countLoopLocals = (loopVariable: string, change: 1 | -1) => {
+    for (const name of [loopVariable, "forloop"]) {
+      locals.set(name, (locals.get(name) ?? 0) + change);
+    }
+  };
 
-  for (const match of source.matchAll(LIQUID_TOKEN)) {
-    const output = match[1];
-    const tag = match[2]?.trim();
-
-    if (output !== undefined) {
-      if (/\|\s*default(?:\s*:|\s*\|\s*|\s*$)/.test(output)) {
+  for (const { kind, body } of liquidTokens(source)) {
+    if (kind === "output") {
+      if (/\|\s*default(?:\s*:|\s*\|\s*|\s*$)/.test(body)) {
         continue;
       }
-      const path = variablePath(output);
+      const path = variablePath(body);
       if (
         path &&
-        !isLocalVariable(scopes, path) &&
-        !isInactiveScope(scopes) &&
+        !isLocal(path) &&
+        scopes.at(-1)!.active &&
         !isPresent(variables, path)
       ) {
         missing.add(path.display);
@@ -156,8 +158,10 @@ export function findMissingTemplateVariables(
       continue;
     }
 
+    const tag = body;
     if (!tag) continue;
-    const ifMatch = tag.match(/^(?:if|elsif)\s+(.+)$/);
+    // `\S` marks where the condition starts.
+    const ifMatch = tag.match(/^(?:if|elsif)\s+(\S.*)$/);
     if (ifMatch) {
       const path = directConditionPath(ifMatch[1]);
       // For complex expressions, stay conservative and validate values
@@ -167,14 +171,11 @@ export function findMissingTemplateVariables(
       if (tag.startsWith("elsif") && scopes.at(-1)?.kind === "if") {
         const scope = scopes.at(-1)!;
         scope.active =
-          !scope.branchMatched &&
-          !isInactiveScope(scopes.slice(0, -1)) &&
-          conditionMatches;
+          !scope.branchMatched && scopes.at(-2)!.active && conditionMatches;
         scope.branchMatched = scope.branchMatched || conditionMatches;
       } else {
-        const parentActive = !isInactiveScope(scopes);
+        const parentActive = scopes.at(-1)!.active;
         scopes.push({
-          locals: new Set(),
           active: parentActive && conditionMatches,
           kind: "if",
           branchMatched: conditionMatches,
@@ -184,7 +185,7 @@ export function findMissingTemplateVariables(
     }
     if (tag === "else" && scopes.at(-1)?.kind === "if") {
       const scope = scopes.at(-1)!;
-      const parentActive = !isInactiveScope(scopes.slice(0, -1));
+      const parentActive = scopes.at(-2)!.active;
       scope.active = parentActive && !scope.branchMatched;
       scope.branchMatched = true;
       continue;
@@ -193,13 +194,13 @@ export function findMissingTemplateVariables(
       scopes.pop();
       continue;
     }
-    const forMatch = tag.match(/^for\s+([A-Za-z_][A-Za-z0-9_-]*)\s+in\s+(.+)$/);
+    const forMatch = tag.match(/^for\s+([A-Za-z_][A-Za-z0-9_-]*)\s+in\s+(\S.*)$/);
     if (forMatch) {
       const collection = variablePath(forMatch[2]);
       if (
         collection &&
-        !isLocalVariable(scopes, collection) &&
-        !isInactiveScope(scopes) &&
+        !isLocal(collection) &&
+        scopes.at(-1)!.active &&
         !isPresent(variables, collection)
       ) {
         missing.add(collection.display);
@@ -207,17 +208,18 @@ export function findMissingTemplateVariables(
       const collectionIsPresent =
         collection !== null && isPresent(variables, collection);
       scopes.push({
-        locals: new Set([forMatch[1], "forloop"]),
+        local: forMatch[1],
         active:
-          !isInactiveScope(scopes) &&
+          scopes.at(-1)!.active &&
           collectionIsPresent &&
           hasLoopItems(valueAtPath(variables, collection!)),
         kind: "for",
       });
+      countLoopLocals(forMatch[1], 1);
       continue;
     }
     if (tag === "endfor" && scopes.at(-1)?.kind === "for") {
-      scopes.pop();
+      countLoopLocals(scopes.pop()!.local!, -1);
     }
   }
 
@@ -336,10 +338,14 @@ export async function renderEmailContent({
       throw new MissingTemplateVariablesError(missingVariables);
     }
   }
-  return liquidEngine.parseAndRender(source, variables);
+  try {
+    return await renderLiquid(source, variables);
+  } catch (error) {
+    if (error instanceof LiquidLimitError) throw new EmailRenderError(error.message);
+    throw error;
+  }
 }
 
-const LIQUID_TAG = /{{[\s\S]*?}}|{%[\s\S]*?%}/g;
 const TAG_ENTITIES: Record<string, string> = {
   "&quot;": '"',
   "&#34;": '"',
@@ -356,7 +362,7 @@ const TAG_ENTITIES: Record<string, string> = {
  * `&quot;` and breaks the parse. Inside `{{ }}`/`{% %}` entities are never
  * meant literally, so decode them there and nowhere else. */
 export function decodeLiquidTags(html: string): string {
-  return html.replace(LIQUID_TAG, (tag) =>
+  return replaceLiquidTokens(html, (tag) =>
     tag.replace(
       /&(?:quot|#34|#39|#x27|apos|lt|gt|amp);/g,
       (entity) => TAG_ENTITIES[entity]!,

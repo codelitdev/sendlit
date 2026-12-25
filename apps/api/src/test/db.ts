@@ -200,3 +200,13 @@ export async function seedTeamAndContact(
 
   return { account, organization, team, contact };
 }
+
+/** For mocks of MediaLit's `getMediaGroup`: files belong to the first team. */
+export async function firstTeamId(tdb: TestDb): Promise<string | null> {
+  const [team] = await tdb
+    .select({ id: schema.teams.id })
+    .from(schema.teams)
+    .orderBy(schema.teams.createdAt)
+    .limit(1);
+  return team?.id ?? null;
+}
