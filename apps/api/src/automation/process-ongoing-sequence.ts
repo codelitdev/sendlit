@@ -45,12 +45,13 @@ import { normalizeEmail } from "../utils/email";
 import { getEmailFrom, getListUnsubscribeHeaders, isTestAddress } from "../utils/mail";
 import {
   claimOngoingSequence,
-  countOngoingSequencesForSequence,
   deleteOngoingSequence,
   getNextPublishedEmail,
   getSequenceRowById,
+  hasOngoingSequences,
   markBroadcastSent,
   releaseOngoingSequenceClaim,
+  type SequenceRow,
 } from "./queries";
 import { sequenceSendEarlyByMs } from "./send-timing";
 import {
@@ -299,10 +300,7 @@ async function cleanUpResources(
   // Zero-recipient broadcasts never create ongoing rows; they complete in
   // `processRule` instead (see automation/process-rules.ts).
   if (completed && sequenceType === "broadcast" && publicSequenceId) {
-    const remaining = await countOngoingSequencesForSequence(
-      ongoingSequence.sequenceId,
-    );
-    if (remaining === 0) {
+    if (!(await hasOngoingSequences(ongoingSequence.sequenceId))) {
       await markBroadcastSent(publicSequenceId);
       captureEvent({
         event: "broadcast_sent",
@@ -323,7 +321,7 @@ async function attemptMailSending({
 }: {
   team: NonNullable<Awaited<ReturnType<typeof getTeam>>>;
   contact: NonNullable<Awaited<ReturnType<typeof getContactById>>>;
-  sequence: typeof sequences.$inferSelect;
+  sequence: SequenceRow;
   ongoingSequence: OngoingSequenceRow;
   email: SequenceEmailRow;
 }) {
@@ -635,7 +633,7 @@ async function recordFailedAttempt({
   outboundId,
   beforeSend = false,
 }: {
-  sequence: typeof sequences.$inferSelect;
+  sequence: SequenceRow;
   ongoingSequence: OngoingSequenceRow;
   contactId: string;
   err: any;
@@ -740,7 +738,7 @@ async function applyEmailAction({
 }: {
   team: NonNullable<Awaited<ReturnType<typeof getTeam>>>;
   contact: NonNullable<Awaited<ReturnType<typeof getContactById>>>;
-  sequence: typeof sequences.$inferSelect;
+  sequence: SequenceRow;
   email: SequenceEmailRow;
 }) {
   const tag = (email.actionData as { tag?: string } | null)?.tag;

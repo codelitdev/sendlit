@@ -1,9 +1,9 @@
 import {
   and,
   asc,
-  count,
   desc,
   eq,
+  getTableColumns,
   isNull,
   lt,
   ne,
@@ -67,14 +67,29 @@ export function getNextPublishedEmail<
   return null;
 }
 
-export async function getSequenceRowById(id: string) {
-  const [row] = await db.select().from(sequences).where(eq(sequences.id, id)).limit(1);
+/** A sequence without `entrants`: the ids of everyone a broadcast went to, which
+ * is hundreds of kilobytes for a large one. The queries below run for every
+ * recipient, open and click, and none of them needs it. */
+const { entrants: _entrants, ...sequenceColumns } = getTableColumns(sequences);
+
+export { sequenceColumns };
+export type SequenceRow = Omit<typeof sequences.$inferSelect, "entrants">;
+
+export async function getSequenceRowById(id: string): Promise<SequenceRow | null> {
+  const [row] = await db
+    .select(sequenceColumns)
+    .from(sequences)
+    .where(eq(sequences.id, id))
+    .limit(1);
   return row ?? null;
 }
 
-export async function getSequenceRowBySequenceId(teamId: string, sequenceId: string) {
+export async function getSequenceRowBySequenceId(
+  teamId: string,
+  sequenceId: string,
+): Promise<SequenceRow | null> {
   const [row] = await db
-    .select()
+    .select(sequenceColumns)
     .from(sequences)
     .where(and(eq(sequences.teamId, teamId), eq(sequences.sequenceId, sequenceId)))
     .limit(1);
@@ -476,10 +491,13 @@ export async function deleteOngoingSequence(id: string) {
   await db.delete(ongoingSequences).where(eq(ongoingSequences.id, id));
 }
 
-export async function countOngoingSequencesForSequence(sequenceId: string) {
-  const [row] = await db
-    .select({ count: count() })
+/** Whether anyone is still waiting for an email of this sequence. Runs after
+ * every recipient, so it stops at the first row instead of counting them all. */
+export async function hasOngoingSequences(sequenceId: string): Promise<boolean> {
+  const rows = await db
+    .select({ id: ongoingSequences.id })
     .from(ongoingSequences)
-    .where(eq(ongoingSequences.sequenceId, sequenceId));
-  return row?.count ?? 0;
+    .where(eq(ongoingSequences.sequenceId, sequenceId))
+    .limit(1);
+  return rows.length > 0;
 }

@@ -1,5 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { type Request, type Response, Router } from "express";
+import { sequenceColumns } from "../automation/queries";
 import { TEST_CONTACT_ID, TEST_UNSUBSCRIBE_TOKEN } from "../config/constants";
 import { getContactByContactId } from "../contacts/queries";
 import { db } from "../db/client";
@@ -53,7 +54,7 @@ router.get("/view/:token", async (req: Request, res: Response) => {
   }
   try {
     const [sequence] = await db
-      .select()
+      .select(sequenceColumns)
       .from(sequences)
       .where(eq(sequences.sequenceId, ids.sequenceId))
       .limit(1);

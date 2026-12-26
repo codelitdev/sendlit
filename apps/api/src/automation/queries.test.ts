@@ -13,9 +13,9 @@ type TestDb = import("../test/db").TestDb;
 const { seedSequence } = await import("../test/fixtures");
 const {
   completeBroadcastsWithoutRecipients,
-  countOngoingSequencesForSequence,
   enrollContactsInOngoingSequence,
   getDueOngoingSequences,
+  hasOngoingSequences,
   getMatchingPublicContactIds,
 } = await import("./queries");
 
@@ -83,7 +83,7 @@ describe("enrollContactsInOngoingSequence", () => {
       sequenceId: seqTwo.id,
       contactIds: [firstContact.id],
     });
-    expect(await countOngoingSequencesForSequence(seqTwo.id)).toBe(1);
+    expect(await hasOngoingSequences(seqTwo.id)).toBe(true);
   });
 });
 
@@ -141,8 +141,8 @@ describe("getDueOngoingSequences", () => {
   });
 });
 
-describe("countOngoingSequencesForSequence", () => {
-  it("counts rows per sequence", async () => {
+describe("hasOngoingSequences", () => {
+  it("looks at one sequence only", async () => {
     const { team } = await seedTeamAndContact(tdb);
     const { one: seqOne, two: seqTwo } = await seedTwoSequences(team.id);
     const contactRows = await Promise.all([
@@ -157,8 +157,8 @@ describe("countOngoingSequencesForSequence", () => {
       contactIds: contactRows.map((c) => c.id),
     });
 
-    expect(await countOngoingSequencesForSequence(seqOne.id)).toBe(3);
-    expect(await countOngoingSequencesForSequence(seqTwo.id)).toBe(0);
+    expect(await hasOngoingSequences(seqOne.id)).toBe(true);
+    expect(await hasOngoingSequences(seqTwo.id)).toBe(false);
   });
 });
 
