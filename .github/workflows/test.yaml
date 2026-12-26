@@ -1,11 +1,14 @@
 name: Testing
+# A branch is checked once it has a pull request, and again after merging.
 on:
     pull_request:
     push:
-        branches:
-            - "**"
-        tags-ignore:
-            - "*"
+        branches: [main]
+
+# A new push to a pull request cancels the run for the commit it replaces.
+concurrency:
+    group: ${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
     contents: read
