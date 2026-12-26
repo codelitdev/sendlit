@@ -54,6 +54,34 @@ async function seedTwoSequences(teamId: string) {
 }
 
 describe("enrollContactsInOngoingSequence", () => {
+  it("enrolls more contacts than fit in one statement", async () => {
+    const { team } = await seedTeamAndContact(tdb);
+    const { one: sequence } = await seedTwoSequences(team.id);
+    // Six parameters a row: 10,923 rows no longer fit in Postgres's 65,535.
+    const contactIds: string[] = [];
+    while (contactIds.length < 11_000) {
+      const rows = await tdb
+        .insert(contacts)
+        .values(
+          Array.from({ length: 1_000 }, () => ({
+            teamId: team.id,
+            email: `reader-${crypto.randomUUID()}@example.com`,
+            unsubscribeToken: crypto.randomUUID(),
+          })),
+        )
+        .returning({ id: contacts.id });
+      contactIds.push(...rows.map((row) => row.id));
+    }
+
+    await enrollContactsInOngoingSequence({
+      teamId: team.id,
+      sequenceId: sequence.id,
+      contactIds,
+    });
+
+    expect(await tdb.$count(ongoingSequences)).toBe(contactIds.length);
+  });
+
   it("is idempotent per (sequence, contact) — re-enrolling is a no-op", async () => {
     const { team } = await seedTeamAndContact(tdb);
     const { one: seqOne, two: seqTwo } = await seedTwoSequences(team.id);

@@ -32,6 +32,10 @@ import {
 } from "../db/schema";
 import { engagementPriorities } from "./engagement";
 
+/** Recipients enrolled per statement. Postgres takes at most 65,535 parameters
+ * in one, and a row uses six. */
+const ENROLL_CHUNK = 1_000;
+
 export async function getDueDateRules() {
   return db
     .select()
@@ -160,20 +164,26 @@ export async function enrollContactsInOngoingSequence({
   const now = Date.now();
   // Most engaged first, so a capped day (warm-up, daily limit) reaches them.
   const priorities = await engagementPriorities(teamId, contactIds, now);
-  await db
-    .insert(ongoingSequences)
-    .values(
-      contactIds.map((contactId) => ({
-        teamId,
-        sequenceId,
-        contactId,
-        nextEmailScheduledTime: now,
-        priority: priorities.get(contactId) ?? 0,
-      })),
-    )
-    .onConflictDoNothing({
-      target: [ongoingSequences.sequenceId, ongoingSequences.contactId],
-    });
+  // One transaction, so sending can't start, and find nobody left to send to,
+  // before everyone is enrolled.
+  await db.transaction(async (tx) => {
+    for (let start = 0; start < contactIds.length; start += ENROLL_CHUNK) {
+      await tx
+        .insert(ongoingSequences)
+        .values(
+          contactIds.slice(start, start + ENROLL_CHUNK).map((contactId) => ({
+            teamId,
+            sequenceId,
+            contactId,
+            nextEmailScheduledTime: now,
+            priority: priorities.get(contactId) ?? 0,
+          })),
+        )
+        .onConflictDoNothing({
+          target: [ongoingSequences.sequenceId, ongoingSequences.contactId],
+        });
+    }
+  });
 }
 
 export type TriggerEnrollmentOutcome =
