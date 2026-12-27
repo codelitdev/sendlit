@@ -29,6 +29,8 @@ const mocks = {
   getBillingCatalog: mock(),
   createOrganizationBillingCheckout: mock(),
   createOrganizationBillingPlanChange: mock(),
+  previewOrganizationBillingPlanChange: mock(),
+  cancelOrganizationBillingPlanChange: mock(),
   createPaidOrganizationBillingCheckout: mock(),
   createOrganizationBillingPortal: mock(),
   cancelOrganizationSubscription: mock(),
@@ -95,6 +97,8 @@ mock.module("@/lib/api", () => ({
   getBillingCatalog: mocks.getBillingCatalog,
   createOrganizationBillingCheckout: mocks.createOrganizationBillingCheckout,
   createOrganizationBillingPlanChange: mocks.createOrganizationBillingPlanChange,
+  previewOrganizationBillingPlanChange: mocks.previewOrganizationBillingPlanChange,
+  cancelOrganizationBillingPlanChange: mocks.cancelOrganizationBillingPlanChange,
   createPaidOrganizationBillingCheckout: mocks.createPaidOrganizationBillingCheckout,
   createOrganizationBillingPortal: mocks.createOrganizationBillingPortal,
   cancelOrganizationSubscription: mocks.cancelOrganizationSubscription,
@@ -462,6 +466,7 @@ describe("billing presentation and entitlement hints", () => {
         monthlySendsLimit: null,
       },
       pendingPlanChange: null,
+      failedPlanChange: null,
       ...overrides,
     };
   }
@@ -546,7 +551,9 @@ describe("billing presentation and entitlement hints", () => {
     renderPage();
     await openTab("Plan");
     expect(
-      await screen.findByText(/Plan change to Pro \(monthly\) is being confirmed/),
+      await screen.findByText(
+        /Plan change to Pro \(monthly\) is waiting for its payment to go through/,
+      ),
     ).toBeTruthy();
     expect(
       (screen.getByRole("button", { name: "Change plan" }) as HTMLButtonElement)
@@ -554,16 +561,220 @@ describe("billing presentation and entitlement hints", () => {
     ).toBe(true);
 
     // Real sleeps, not waitFor: waitFor stalls the page's 2-second poll timer.
-    for (let i = 0; i < 40 && screen.queryByText(/is being confirmed/); i++) {
+    for (let i = 0; i < 40 && screen.queryByText(/waiting for its payment/); i++) {
       await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
     }
-    expect(screen.queryByText(/is being confirmed/)).toBeNull();
+    expect(screen.queryByText(/waiting for its payment/)).toBeNull();
     expect(screen.getByText("Pro plan")).toBeTruthy();
     expect(
       (screen.getByRole("button", { name: "Change plan" }) as HTMLButtonElement)
         .disabled,
     ).toBe(false);
   }, 60_000);
+
+  function planChangeCatalog() {
+    return {
+      catalogRevision: 1,
+      currency: "USD",
+      checkoutAvailable: true,
+      offers: [
+        { plan: "pro", interval: "month", amountMinor: 2900, currency: "USD" },
+        { plan: "business", interval: "month", amountMinor: 9900, currency: "USD" },
+      ],
+    };
+  }
+
+  function quote(overrides: Record<string, unknown> = {}) {
+    return {
+      plan: "business",
+      interval: "month",
+      effectiveAt: "immediately",
+      currency: "USD",
+      amountDueNowMinor: 11682,
+      taxDueNowMinor: 0,
+      recurringAmountMinor: 9900,
+      nextBillingAt: "2099-09-12T00:00:00.000Z",
+      currentDiscounts: [
+        { code: "FREEPRO", type: "percentage", amount: 10000, cyclesRemaining: null },
+      ],
+      newDiscounts: [],
+      discountsRemoved: true,
+      ...overrides,
+    };
+  }
+
+  async function openPlanChangeDialogForBusiness() {
+    renderPage();
+    await openTab("Plan");
+    fireEvent.click(await screen.findByRole("button", { name: "Change plan" }));
+    const dialog = await screen.findByRole("dialog");
+    const [planTrigger] = await within(dialog).findAllByRole("combobox");
+    fireEvent.pointerDown(planTrigger as HTMLElement, {
+      button: 0,
+      ctrlKey: false,
+      pointerType: "mouse",
+    });
+    fireEvent.click(await screen.findByRole("option", { name: "Business" }));
+    return dialog;
+  }
+
+  it("shows the price and the discounts a plan change removes before charging", async () => {
+    mocks.getOrganizationBilling.mockResolvedValue(paidBilling());
+    mocks.getBillingCatalog.mockResolvedValue(planChangeCatalog());
+    mocks.previewOrganizationBillingPlanChange.mockResolvedValue(quote());
+    mocks.createOrganizationBillingPlanChange.mockResolvedValue({
+      changeId: "chg_1",
+      status: "pending",
+      effectiveAt: "immediately",
+      paymentUrl: null,
+      failureReason: null,
+    });
+
+    const dialog = await openPlanChangeDialogForBusiness();
+
+    expect(await within(dialog).findByText("Due today")).toBeTruthy();
+    expect(within(dialog).getByText(/FREEPRO/)).toBeTruthy();
+    expect(within(dialog).getByText(/will be removed/)).toBeTruthy();
+    expect(mocks.previewOrganizationBillingPlanChange).toHaveBeenCalledWith("org_1", {
+      plan: "business",
+      interval: "month",
+      catalogRevision: 1,
+    });
+    expect(mocks.createOrganizationBillingPlanChange).not.toHaveBeenCalled();
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: /^Pay .*116\.82 and change plan$/ }),
+    );
+    await waitFor(() =>
+      expect(mocks.createOrganizationBillingPlanChange).toHaveBeenCalledWith("org_1", {
+        plan: "business",
+        interval: "month",
+        catalogRevision: 1,
+        expectedAmountDueMinor: 11682,
+      }),
+    );
+  });
+
+  it("re-prices a plan change with a discount code and drops a code that isn't valid", async () => {
+    mocks.getOrganizationBilling.mockResolvedValue(paidBilling());
+    mocks.getBillingCatalog.mockResolvedValue(planChangeCatalog());
+    mocks.previewOrganizationBillingPlanChange.mockImplementation(
+      async (_org: string, body: { discountCodes?: string[] }) => {
+        if (body.discountCodes?.[0] === "BAD") {
+          throw new ClientApiError(400, "billing_discount_invalid");
+        }
+        if (body.discountCodes?.[0] === "FREEBIZ") {
+          return quote({
+            amountDueNowMinor: 0,
+            recurringAmountMinor: 0,
+            newDiscounts: [
+              {
+                code: "FREEBIZ",
+                type: "percentage",
+                amount: 10000,
+                cyclesRemaining: null,
+              },
+            ],
+          });
+        }
+        return quote();
+      },
+    );
+
+    const dialog = await openPlanChangeDialogForBusiness();
+    expect(await within(dialog).findByText("Due today")).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByText("Have a discount code?"));
+    fireEvent.change(await within(dialog).findByLabelText("Discount code"), {
+      target: { value: "BAD" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Apply" }));
+    expect(
+      await within(dialog).findByText("That code isn’t valid for Business."),
+    ).toBeTruthy();
+    // The change is re-priced without the rejected code, and the reason stays.
+    await waitFor(() =>
+      expect(mocks.previewOrganizationBillingPlanChange).toHaveBeenCalledTimes(3),
+    );
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(
+      within(dialog).getByText("That code isn’t valid for Business."),
+    ).toBeTruthy();
+
+    fireEvent.change(within(dialog).getByLabelText("Discount code"), {
+      target: { value: "FREEBIZ" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Apply" }));
+    expect(
+      await within(dialog).findByRole("button", { name: "Change plan now" }),
+    ).toBeTruthy();
+    expect(mocks.previewOrganizationBillingPlanChange).toHaveBeenLastCalledWith(
+      "org_1",
+      {
+        plan: "business",
+        interval: "month",
+        catalogRevision: 1,
+        discountCodes: ["FREEBIZ"],
+      },
+    );
+  });
+
+  it("explains a failed plan change payment and offers to try again", async () => {
+    mocks.getOrganizationBilling.mockResolvedValue(
+      paidBilling({
+        failedPlanChange: {
+          changeId: "chg_1",
+          targetPlan: "business",
+          targetInterval: "month",
+          failedAt: "2099-09-01T00:00:00.000Z",
+        },
+      }),
+    );
+    mocks.getBillingCatalog.mockResolvedValue(planChangeCatalog());
+    mocks.previewOrganizationBillingPlanChange.mockResolvedValue(quote());
+
+    renderPage();
+    await openTab("Plan");
+    expect(
+      await screen.findByText(/The payment for Business \(monthly\) didn.t go through/),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Change organization plan")).toBeTruthy();
+  });
+
+  it("cancels a scheduled plan change", async () => {
+    const scheduled = paidBilling({
+      plan: "business",
+      pendingPlanChange: {
+        changeId: "chg_1",
+        targetPlan: "pro",
+        targetInterval: "month",
+        effectiveAt: "next_billing_date",
+      },
+    });
+    mocks.getOrganizationBilling.mockResolvedValueOnce(scheduled);
+    mocks.getOrganizationBilling.mockResolvedValue(paidBilling({ plan: "business" }));
+    mocks.cancelOrganizationBillingPlanChange.mockResolvedValue({
+      changeId: "chg_1",
+      status: "failed",
+      effectiveAt: "next_billing_date",
+      paymentUrl: null,
+      failureReason: "cancelled",
+    });
+
+    renderPage();
+    await openTab("Plan");
+    expect(
+      await screen.findByText(/is scheduled for the next billing date/),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel change" }));
+    await waitFor(() =>
+      expect(mocks.cancelOrganizationBillingPlanChange).toHaveBeenCalledWith("org_1"),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText(/is scheduled for the next billing date/)).toBeNull(),
+    );
+  });
 
   it("hides cancellation controls from members who cannot manage billing", async () => {
     mocks.getOrganizationBilling.mockResolvedValue(

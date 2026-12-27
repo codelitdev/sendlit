@@ -38,6 +38,7 @@ export const BILLING_CLI_USAGE = `Usage:
   billing catalog-abandon <revision> --operator <id> --reason <text>
   billing inspect-org <organization_public_id>
   billing reconcile-org <organization_public_id> --operator <id> [--reason <text>]
+  billing settle-plan-change <organization_public_id> --operator <id> [--reason <text>]
   billing reconcile-cancellations [--dry-run]
   billing reconcile-cancellations --apply --operator <id> [--reason <text>]
   billing webhook-retry <provider_event_id> --operator <id> [--reason <text>] [--new-budget]
@@ -302,6 +303,26 @@ async function run(
       const context = operatorContext(rest, "cli reconcile-org");
       await ops().reconcileEntity(context, organization.id);
       io.out(`reconciled ${organization.organizationId}`);
+      return 0;
+    }
+    case "settle-plan-change": {
+      // Checks a pending plan change's payment with the provider now: a
+      // failed payment ends the change, a paid one completes it, and one
+      // still being collected is left alone. Never forces a state.
+      const organization = await organizationByPublicId(rest[0]);
+      const context = operatorContext(rest, "cli settle-plan-change");
+      const result = await ops().settlePlanChange(context, organization.id);
+      recordBillingMetric("billing.operator.settle_plan_change", {
+        outcome: result.attempt?.status ?? "none",
+      });
+      io.out(
+        json({
+          changeId: result.attempt?.changeId ?? null,
+          status: result.attempt?.status ?? null,
+          lastError: result.attempt?.lastError ?? null,
+          paymentStatus: result.paymentStatus,
+        }),
+      );
       return 0;
     }
     case "reconcile-cancellations":

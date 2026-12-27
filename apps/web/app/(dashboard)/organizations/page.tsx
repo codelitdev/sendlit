@@ -3,9 +3,11 @@
 import { type PaidPlan, paidPlans } from "@sendlit/api-contract";
 import {
   Activity,
+  AlertTriangle,
   Archive,
   CalendarClock,
   CheckCircle2,
+  ChevronDown,
   Copy,
   Globe,
   KeyRound,
@@ -17,8 +19,10 @@ import {
   Send,
   ShieldCheck,
   Sparkles,
+  Tag,
   Trash2,
   Users,
+  X,
 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -90,6 +94,11 @@ import {
 } from "@/components/ui/codelit/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/codelit/tabs";
 import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import {
   Table,
   TableBody,
   TableCell,
@@ -104,6 +113,7 @@ import {
   archiveOrganizationTeam,
   type BillingCatalog,
   type CreatedOrganizationApiKey,
+  cancelOrganizationBillingPlanChange,
   cancelOrganizationSubscription,
   createOrganization,
   createOrganizationBillingCheckout,
@@ -143,8 +153,10 @@ import {
   type OrganizationMailActivityRangeDays,
   type OrganizationMember,
   type OrganizationPlanChange,
+  type OrganizationPlanChangeQuote,
   type OrganizationTeam,
   type OrganizationUsage,
+  previewOrganizationBillingPlanChange,
   removeOrganizationMember,
   renameOrganizationTeam,
   resumeOrganizationEsp,
@@ -205,6 +217,14 @@ const ORGANIZATION_ERROR_MESSAGES: Record<string, string> = {
     "A plan change is already being processed for this organization.",
   billing_plan_change_same_plan:
     "This organization is already on that plan and billing interval.",
+  billing_plan_change_quote_changed:
+    "The price changed since you opened this. Check the new amount and confirm again.",
+  billing_plan_change_payment_in_progress:
+    "The payment for this plan change is still being processed, so it can’t be cancelled now. If it fails, the organization stays on its current plan.",
+  billing_plan_change_not_cancellable:
+    "There is no plan change to cancel, or it has already been paid.",
+  billing_discount_invalid:
+    "That discount code isn’t valid for this plan. Check the code and try again.",
   billing_provider_unavailable:
     "Billing is temporarily unavailable. Please try again later.",
   billing_human_session_required:
@@ -1451,7 +1471,13 @@ function OrganizationPlanSummary({
             <span className="text-xs text-muted-foreground">· {periodLabel}</span>
           ) : null}
         </div>
-        <PendingPlanChangeBanner billing={billing} className="mt-4" />
+        <PendingPlanChangeBanner
+          billing={billing}
+          className="mt-4"
+          organizationId={organizationId}
+          onChanged={onChanged}
+          onRetry={onChangePlan}
+        />
       </CardHeader>
       <CardContent className="space-y-5">
         <div className="flex flex-wrap items-end justify-between gap-2">
@@ -2671,22 +2697,94 @@ function SendingDomainsSection({
 function PendingPlanChangeBanner({
   billing,
   className,
+  organizationId,
+  onChanged,
+  onRetry,
 }: {
   billing: OrganizationBilling | null;
   className?: string;
+  /** With `onChanged`, lets the billing manager cancel a scheduled change. */
+  organizationId?: string;
+  onChanged?: () => Promise<void>;
+  /** Shown as "Try again" after a plan change's payment failed. */
+  onRetry?: () => void;
 }) {
+  const [cancelling, setCancelling] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const change = billing?.pendingPlanChange;
-  if (!change) return null;
-  return (
-    <Banner className={className} variant="success">
-      Plan change to {PLAN_LABELS[change.targetPlan]} (
-      {change.targetInterval === "month" ? "monthly" : "yearly"}) is{" "}
-      {change.effectiveAt === "immediately"
-        ? "being confirmed"
-        : "scheduled for the next billing date"}
-      .
-    </Banner>
-  );
+  const failed = billing?.failedPlanChange;
+  const canManage = Boolean(billing?.canManageBilling);
+
+  async function cancelChange() {
+    if (!organizationId || !onChanged) return;
+    setCancelling(true);
+    setError(null);
+    try {
+      await cancelOrganizationBillingPlanChange(organizationId);
+      toast.success("Plan change cancelled.");
+      await onChanged();
+    } catch (err) {
+      setError(errorMessage(err, "Unable to cancel the plan change"));
+    } finally {
+      setCancelling(false);
+    }
+  }
+
+  if (change) {
+    const target = `${PLAN_LABELS[change.targetPlan]} (${
+      change.targetInterval === "month" ? "monthly" : "yearly"
+    })`;
+    const scheduled = change.effectiveAt === "next_billing_date";
+    return (
+      <div className={className}>
+        <Banner
+          variant="success"
+          className="flex flex-wrap items-center justify-between gap-2"
+        >
+          <span>
+            {scheduled
+              ? `Plan change to ${target} is scheduled for the next billing date.`
+              : `Plan change to ${target} is waiting for its payment to go through. Your current plan stays active until then.`}
+          </span>
+          {scheduled && canManage && organizationId && onChanged ? (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={cancelling}
+              onClick={() => void cancelChange()}
+            >
+              {cancelling ? "Cancelling…" : "Cancel change"}
+            </Button>
+          ) : null}
+        </Banner>
+        {error ? <Banner className="mt-2">{error}</Banner> : null}
+      </div>
+    );
+  }
+  if (failed && billing) {
+    return (
+      <Banner
+        variant="warning"
+        className={`flex flex-wrap items-center justify-between gap-2 ${className ?? ""}`}
+      >
+        <span className="flex items-start gap-2">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+          <span>
+            The payment for {PLAN_LABELS[failed.targetPlan]} (
+            {failed.targetInterval === "month" ? "monthly" : "yearly"}) didn’t go
+            through, so this organization stays on {PLAN_LABELS[billing.plan]}. You
+            weren’t charged.
+          </span>
+        </span>
+        {canManage && onRetry ? (
+          <Button size="sm" variant="outline" onClick={onRetry}>
+            Try again
+          </Button>
+        ) : null}
+      </Banner>
+    );
+  }
+  return null;
 }
 
 function TeamsAndGrantsSection({
@@ -3028,6 +3126,15 @@ function OrganizationBillingDialog({
   );
 }
 
+function discountLabel(
+  discount: { type: "percentage" | "flat"; amount: number },
+  currency: string,
+) {
+  return discount.type === "percentage"
+    ? `${discount.amount / 100}% off`
+    : `${formatMinorAmount(discount.amount, currency)} off`;
+}
+
 function OrganizationPlanChangeDialog({
   organizationId,
   billing,
@@ -3050,6 +3157,15 @@ function OrganizationPlanChangeDialog({
   );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [quote, setQuote] = useState<OrganizationPlanChangeQuote | null>(null);
+  const [quoteLoading, setQuoteLoading] = useState(false);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
+  /** Codes sent with the change. Undefined keeps the provider's carry-over rules. */
+  const [discountCodes, setDiscountCodes] = useState<string[] | undefined>(undefined);
+  const [codeInput, setCodeInput] = useState("");
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const [codeOpen, setCodeOpen] = useState(false);
+  const [quoteVersion, setQuoteVersion] = useState(0);
 
   useEffect(() => {
     if (!open) return;
@@ -3057,6 +3173,11 @@ function OrganizationPlanChangeDialog({
     setInterval(billing.billingInterval ?? "month");
     setError(null);
     setCatalog(null);
+    setQuote(null);
+    setDiscountCodes(undefined);
+    setCodeInput("");
+    setCodeError(null);
+    setCodeOpen(false);
     void (async () => {
       try {
         setCatalog(await getBillingCatalog());
@@ -3070,15 +3191,75 @@ function OrganizationPlanChangeDialog({
     (item) => item.plan === plan && item.interval === interval,
   );
   const unchanged = billing.plan === plan && billing.billingInterval === interval;
-  const isUpgrade =
-    (isPaid(billing.plan) &&
-      paidPlans.indexOf(plan) > paidPlans.indexOf(billing.plan)) ||
-    (plan === billing.plan &&
-      billing.billingInterval === "month" &&
-      interval === "year");
+  const catalogRevision = catalog?.catalogRevision ?? null;
+
+  // Price the selected change with the payment provider whenever the plan,
+  // interval or discount codes change. Nothing is charged until confirm.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: quoteVersion re-prices after the server reports the quote changed.
+  useEffect(() => {
+    if (!open || !catalogRevision || !offer || unchanged) {
+      setQuote(null);
+      setQuoteError(null);
+      return;
+    }
+    let cancelled = false;
+    setQuoteLoading(true);
+    setQuoteError(null);
+    void (async () => {
+      try {
+        const next = await previewOrganizationBillingPlanChange(organizationId, {
+          plan,
+          interval,
+          catalogRevision,
+          ...(discountCodes ? { discountCodes } : {}),
+        });
+        // Keep any code error: a rejected code is dropped and the change is
+        // re-priced without it, and the user still needs to see why.
+        if (!cancelled) setQuote(next);
+      } catch (err) {
+        if (cancelled) return;
+        setQuote(null);
+        if (err instanceof ApiError && err.message === "billing_discount_invalid") {
+          // Drop the rejected code and price the change without it.
+          setCodeError(`That code isn’t valid for ${PLAN_LABELS[plan]}.`);
+          setDiscountCodes(undefined);
+          return;
+        }
+        setQuoteError(errorMessage(err, "Unable to price this plan change"));
+      } finally {
+        if (!cancelled) setQuoteLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    open,
+    organizationId,
+    plan,
+    interval,
+    catalogRevision,
+    offer,
+    unchanged,
+    discountCodes,
+    quoteVersion,
+  ]);
+
+  function applyCode() {
+    const code = codeInput.trim();
+    if (!code) return;
+    setCodeError(null);
+    setDiscountCodes([code]);
+  }
+
+  function removeCode() {
+    setDiscountCodes(undefined);
+    setCodeInput("");
+    setCodeError(null);
+  }
 
   async function submit() {
-    if (!catalog?.catalogRevision || !offer || unchanged) return;
+    if (!catalogRevision || !offer || unchanged || !quote) return;
     setLoading(true);
     setError(null);
     try {
@@ -3087,7 +3268,9 @@ function OrganizationPlanChangeDialog({
         {
           plan,
           interval,
-          catalogRevision: catalog.catalogRevision,
+          catalogRevision,
+          expectedAmountDueMinor: quote.amountDueNowMinor,
+          ...(discountCodes ? { discountCodes } : {}),
         },
       );
       if (result.paymentUrl) {
@@ -3097,20 +3280,44 @@ function OrganizationPlanChangeDialog({
       onOpenChange(false);
       toast.success(
         result.effectiveAt === "immediately"
-          ? "Plan change requested. We’ll enable it when the payment provider confirms it."
+          ? "Plan change requested. We’ll switch plans as soon as the payment goes through."
           : "Plan change scheduled for the next billing date.",
       );
       await onChanged();
     } catch (err) {
+      if (
+        err instanceof ApiError &&
+        err.message === "billing_plan_change_quote_changed"
+      ) {
+        setQuoteVersion((value) => value + 1);
+      }
       setError(errorMessage(err, "Unable to change plan"));
     } finally {
       setLoading(false);
     }
   }
 
+  const amountDue = quote
+    ? formatMinorAmount(quote.amountDueNowMinor, quote.currency)
+    : null;
+  const nextBilling = formatBillingDate(quote?.nextBillingAt ?? null);
+  const removedDiscounts =
+    quote?.currentDiscounts.filter(
+      (row) => !quote.newDiscounts.some((kept) => kept.code === row.code),
+    ) ?? [];
+  const confirmLabel = loading
+    ? "Updating plan…"
+    : !quote
+      ? "Confirm plan change"
+      : quote.effectiveAt === "next_billing_date"
+        ? "Schedule plan change"
+        : quote.amountDueNowMinor > 0
+          ? `Pay ${amountDue} and change plan`
+          : "Change plan now";
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-[600px] overflow-hidden p-0">
+      <DialogContent className="flex max-h-[90vh] max-w-[600px] flex-col overflow-hidden p-0">
         <div className="border-b bg-gradient-to-br from-[var(--primary-soft)] via-card to-card px-6 pt-7 pb-6">
           <DialogHeader className="gap-2 pr-6">
             <div className="flex items-start gap-3.5">
@@ -3122,14 +3329,14 @@ function OrganizationPlanChangeDialog({
                   Change organization plan
                 </DialogTitle>
                 <DialogDescription className="leading-relaxed">
-                  Choose the plan and billing interval for this organization. SendLit
-                  will apply the change and confirm it from the provider webhook.
+                  Choose a plan and billing interval. You’ll see exactly what you’ll be
+                  charged before anything changes.
                 </DialogDescription>
               </div>
             </div>
           </DialogHeader>
         </div>
-        <div className="space-y-5 px-6 py-6">
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-6">
           {error ? <Banner>{error}</Banner> : null}
           {!catalog ? (
             error ? (
@@ -3180,61 +3387,167 @@ function OrganizationPlanChangeDialog({
                   </Select>
                 </div>
               </div>
-              {offer ? (
-                <div className="relative overflow-hidden rounded-[var(--radius-lg)] border border-primary/15 bg-[var(--primary-soft)] p-4">
-                  <div className="relative flex items-start justify-between gap-4">
-                    <div className="space-y-1.5">
-                      <p className="text-sm font-semibold">
-                        {PLAN_LABELS[plan]} workspace
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {planSummary(catalog, plan)}
-                      </p>
-                    </div>
-                    <div className="shrink-0 text-right">
-                      <p className="text-2xl font-semibold tracking-tight tabular-nums">
-                        {formatMinorAmount(offer.amountMinor, offer.currency)}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        per {interval === "month" ? "month" : "year"}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="relative mt-4 flex items-center gap-2 border-t border-primary/15 pt-3 text-xs text-muted-foreground">
-                    <ShieldCheck className="size-4 shrink-0 text-primary" />
-                    <span>
-                      {unchanged
-                        ? "This is your current plan."
-                        : isUpgrade
-                          ? "Takes effect immediately; any prorated charge is handled securely by the payment provider."
-                          : "Takes effect at the next billing date; your current entitlements remain available until then."}
-                    </span>
-                  </div>
-                </div>
-              ) : (
+              {!offer ? (
                 <div className="rounded-[var(--radius-lg)] border border-dashed p-4 text-sm text-muted-foreground">
                   Choose a plan and billing interval to see the current price.
                 </div>
-              )}
+              ) : unchanged ? (
+                <div className="rounded-[var(--radius-lg)] border border-dashed p-4 text-sm text-muted-foreground">
+                  This is your current plan. Choose another plan or interval.
+                </div>
+              ) : quoteLoading && !quote ? (
+                <div className="flex min-h-[140px] items-center justify-center">
+                  <Loading />
+                </div>
+              ) : quoteError ? (
+                <Banner>{quoteError}</Banner>
+              ) : quote ? (
+                <div
+                  className="space-y-4 rounded-[var(--radius-lg)] border border-primary/15 bg-[var(--primary-soft)] p-4"
+                  aria-busy={quoteLoading}
+                >
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="space-y-1">
+                      <p className="text-sm font-semibold">
+                        {quote.effectiveAt === "immediately" ? "Due today" : "Due now"}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {quote.effectiveAt === "immediately"
+                          ? "Charged to your saved payment method when you confirm. Includes any tax and proration."
+                          : `Nothing is charged now. ${PLAN_LABELS[plan]} starts${nextBilling ? ` on ${nextBilling}` : " at the next billing date"}.`}
+                      </p>
+                    </div>
+                    <p className="shrink-0 text-2xl font-semibold tracking-tight tabular-nums">
+                      {amountDue}
+                    </p>
+                  </div>
+                  {quote.recurringAmountMinor !== null ? (
+                    <div className="flex items-center justify-between gap-4 border-t border-primary/15 pt-3 text-sm">
+                      <span className="text-muted-foreground">
+                        Then {PLAN_LABELS[plan]}, per {interval}
+                        {nextBilling ? ` from ${nextBilling}` : ""}
+                      </span>
+                      <span className="font-medium tabular-nums">
+                        {formatMinorAmount(quote.recurringAmountMinor, quote.currency)}
+                      </span>
+                    </div>
+                  ) : null}
+                  {quote.newDiscounts.length > 0 ? (
+                    <div className="flex flex-wrap gap-2">
+                      {quote.newDiscounts.map((discount) => (
+                        <StatusBadge key={discount.code} variant="success">
+                          <Tag className="size-3" />
+                          <span className="font-mono">{discount.code}</span> ·{" "}
+                          {discountLabel(discount, quote.currency)}
+                        </StatusBadge>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+              {quote && quote.discountsRemoved && removedDiscounts.length > 0 ? (
+                <Banner variant="warning" className="flex items-start gap-2">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                  <span>
+                    Your current discount{removedDiscounts.length > 1 ? "s" : ""}{" "}
+                    {removedDiscounts.map((row, index) => (
+                      <span key={row.code}>
+                        {index > 0 ? ", " : ""}
+                        <span className="font-mono">{row.code}</span> (
+                        {discountLabel(row, quote.currency)})
+                      </span>
+                    ))}{" "}
+                    {removedDiscounts.length > 1 ? "don’t" : "doesn’t"} apply to{" "}
+                    {PLAN_LABELS[plan]} and will be removed. The prices above already
+                    leave it out.
+                  </span>
+                </Banner>
+              ) : null}
+              {offer && !unchanged ? (
+                <Collapsible open={codeOpen} onOpenChange={setCodeOpen}>
+                  <CollapsibleTrigger className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground">
+                    <ChevronDown
+                      className={`size-4 transition-transform ${codeOpen ? "rotate-180" : ""}`}
+                    />
+                    Have a discount code?
+                  </CollapsibleTrigger>
+                  <CollapsibleContent className="space-y-2 pt-3">
+                    <p className="text-xs text-muted-foreground">
+                      Enter a code to apply it to {PLAN_LABELS[plan]}. It replaces any
+                      discount the subscription has now.
+                    </p>
+                    {discountCodes ? (
+                      <div className="flex items-center justify-between gap-2 rounded-md border bg-background px-3 py-2 text-sm">
+                        <span className="flex items-center gap-2">
+                          <Tag className="size-4 text-primary" />
+                          <span className="font-mono">{discountCodes[0]}</span>
+                        </span>
+                        <IconButton
+                          aria-label="Remove discount code"
+                          onClick={removeCode}
+                        >
+                          <X className="size-4" />
+                        </IconButton>
+                      </div>
+                    ) : (
+                      <form
+                        className="flex gap-2"
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          applyCode();
+                        }}
+                      >
+                        <Input
+                          aria-label="Discount code"
+                          className="font-mono"
+                          value={codeInput}
+                          maxLength={64}
+                          onChange={(event) => setCodeInput(event.target.value)}
+                          placeholder="CODE"
+                        />
+                        <Button
+                          type="submit"
+                          variant="outline"
+                          disabled={!codeInput.trim() || quoteLoading}
+                        >
+                          Apply
+                        </Button>
+                      </form>
+                    )}
+                    {codeError ? (
+                      <p className="text-xs text-destructive">{codeError}</p>
+                    ) : null}
+                  </CollapsibleContent>
+                </Collapsible>
+              ) : null}
             </>
           )}
         </div>
-        <DialogFooter className="mt-0 flex-col items-stretch gap-3 border-t bg-muted/25 px-6 py-4 sm:flex-row sm:items-center sm:justify-end">
-          <Button
-            className="sm:w-auto"
-            variant="outline"
-            onClick={() => onOpenChange(false)}
-          >
-            Cancel
-          </Button>
-          <Button
-            className="sm:min-w-[190px]"
-            size="lg"
-            onClick={() => void submit()}
-            disabled={loading || !offer || unchanged || !catalog?.checkoutAvailable}
-          >
-            {loading ? "Updating plan…" : "Confirm plan change"}
-          </Button>
+        <DialogFooter className="mt-0 flex-col items-stretch gap-3 border-t bg-muted/25 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <ShieldCheck className="size-4 shrink-0 text-primary" />
+            Upgrades apply once the payment goes through.
+          </p>
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <Button variant="outline" onClick={() => onOpenChange(false)}>
+              Close
+            </Button>
+            <Button
+              className="sm:min-w-[190px]"
+              size="lg"
+              onClick={() => void submit()}
+              disabled={
+                loading ||
+                quoteLoading ||
+                !quote ||
+                !offer ||
+                unchanged ||
+                !catalog?.checkoutAvailable
+              }
+            >
+              {confirmLabel}
+            </Button>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>

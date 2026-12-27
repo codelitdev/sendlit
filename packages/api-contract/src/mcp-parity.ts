@@ -351,5 +351,7 @@ export const mcpParityManifest: readonly McpParityManifestEntry[] = [
   restOnly("billing.cancel", BILLING_SESSION_ONLY),
   restOnly("billing.resume", BILLING_SESSION_ONLY),
   restOnly("billing.changePlan", BILLING_SESSION_ONLY),
+  restOnly("billing.previewPlanChange", BILLING_SESSION_ONLY),
+  restOnly("billing.cancelPlanChange", BILLING_SESSION_ONLY),
   restOnly("billing.getPlanChange", BILLING_SESSION_ONLY),
 ];

@@ -423,6 +423,7 @@ environment. Commands that change state or decrypt data require
 | `catalog-abandon <revision> --operator <id> --reason <text>` | Abandon the requested revision (only that one) |
 | `inspect-org <org_id>` | The engine's paid state for an organization |
 | `reconcile-org <org_id> --operator <id>` | Re-read the organization's subscription from the provider |
+| `settle-plan-change <org_id> --operator <id>` | Check a pending plan change's payment with the provider now: a failed payment ends the change, a paid one completes it, one still being collected is left alone. Reconciliation does this on its own about hourly. |
 | `reconcile-cancellations [--dry-run]` | Report scheduled cancellations and queued cancellation jobs |
 | `reconcile-cancellations --apply --operator <id>` | Re-read each of them from the provider |
 | `webhook-retry <event_id> --operator <id> [--new-budget]` | Retry one webhook (drains the inbox) |

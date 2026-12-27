@@ -151,3 +151,77 @@ describe("billing reconcile-cancellations", () => {
     );
   });
 });
+
+describe("billing settle-plan-change", () => {
+  it("fails a plan change whose payment failed and reports it", async () => {
+    const { account, organization } = await seedTeamAndContact(tdb);
+    await seedPaidSubscription(tdb, {
+      organizationId: organization.id,
+      payerId: account.id,
+    });
+    const provider = await fakeProvider();
+    provider.controls = { planChangePayment: "pending" };
+    const grants = (await import("./engine")).getBillingActionGrants();
+    const target = { kind: "organization", id: organization.id };
+    const issued = await grants.issue({
+      actorId: account.id,
+      sessionId: "session-1",
+      sessionCreatedAt: new Date(),
+      action: "plan_change",
+      target,
+    });
+    if (!issued.ok) throw new Error("grant_not_issued");
+    const { createOrganizationPlanChange } = await import("./plan-change");
+    await createOrganizationPlanChange({
+      organizationId: organization.id,
+      actorId: account.id,
+      plan: "business",
+      interval: "month",
+      catalogRevision: 1,
+      grant: grants.grant({
+        token: issued.token,
+        actorId: account.id,
+        sessionId: "session-1",
+        action: "plan_change",
+        target,
+      }),
+    });
+    const args = [
+      "settle-plan-change",
+      organization.organizationId,
+      "--operator",
+      "ops-1",
+    ];
+
+    const stillPaying = io();
+    expect(await runBillingCli(args, stillPaying.io)).toBe(0);
+    expect(JSON.parse(stillPaying.out[0]!)).toMatchObject({
+      status: "pending",
+      paymentStatus: "pending",
+    });
+
+    const [attempt] = await getBillingEngine().store.listStuckPlanChanges(
+      new Date(Date.now() + 2 * 60 * 60 * 1000),
+      10,
+    );
+    provider.settlePlanChangePayment(attempt!.providerPaymentId!, "failed");
+    provider.controls = {};
+    const failed = io();
+    expect(await runBillingCli(args, failed.io)).toBe(0);
+    expect(JSON.parse(failed.out[0]!)).toMatchObject({
+      status: "failed",
+      lastError: "payment_failed",
+      paymentStatus: "failed",
+    });
+    expect((await getOrganizationEntitlements(organization.id)).plan).toBe("pro");
+
+    const nothing = io();
+    expect(await runBillingCli(args, nothing.io)).toBe(0);
+    expect(JSON.parse(nothing.out[0]!)).toEqual({
+      changeId: null,
+      status: null,
+      lastError: null,
+      paymentStatus: null,
+    });
+  });
+});

@@ -1,0 +1,1 @@
+ALTER TABLE "billing_plan_change_attempts" ADD COLUMN "discount_codes" text[];

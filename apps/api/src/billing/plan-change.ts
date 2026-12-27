@@ -16,13 +16,17 @@ type PlanChangeCode =
   | "billing_plan_change_pending"
   | "billing_plan_change_not_supported"
   | "billing_plan_change_same_plan"
+  | "billing_plan_change_quote_changed"
+  | "billing_plan_change_payment_in_progress"
+  | "billing_plan_change_not_cancellable"
+  | "billing_discount_invalid"
   | "billing_subscription_required"
   | "billing_subscription_not_changeable";
 
 export class BillingPlanChangeError extends Error {
   constructor(
     public readonly code: PlanChangeCode,
-    public readonly status: 402 | 403 | 409 | 503,
+    public readonly status: 400 | 402 | 403 | 409 | 503,
     public readonly details: Record<string, unknown> = {},
   ) {
     super(code);
@@ -59,6 +63,50 @@ async function responseFor(row: PlanChangeRow, includePaymentUrl: boolean) {
     effectiveAt: row.effectiveAt as "immediately" | "next_billing_date",
     paymentUrl,
     completedAt: row.completedAt?.toISOString() ?? null,
+    failureReason:
+      row.status === "failed" ? planChangeFailureReason(row.lastError) : null,
+  };
+}
+
+/** Why a plan change failed, in words the dashboard can act on. The engine
+ * records `payment_failed` (the provider kept the old plan) and
+ * `plan_change_cancelled`; anything else is a request the provider refused. */
+export function planChangeFailureReason(
+  lastError: string | null,
+): "payment_failed" | "cancelled" | "rejected" {
+  if (lastError === "payment_failed") return "payment_failed";
+  if (lastError === "plan_change_cancelled") return "cancelled";
+  return "rejected";
+}
+
+type EngineQuote = {
+  currency: string;
+  amountDueNowMinor: number;
+  taxDueNowMinor: number | null;
+  recurringAmountMinor: number | null;
+  nextBillingAt: Date | null;
+  currentDiscounts: Array<{
+    code: string;
+    type: "percentage" | "flat";
+    amount: number;
+    cyclesRemaining: number | null;
+  }>;
+  newDiscounts: EngineQuote["currentDiscounts"];
+};
+
+/** The engine's quote as the API returns it: dates as ISO strings, and
+ * whether the change drops any of the subscription's current discounts. */
+function quoteResponse(quote: EngineQuote) {
+  const kept = new Set(quote.newDiscounts.map((row) => row.code));
+  return {
+    currency: quote.currency,
+    amountDueNowMinor: quote.amountDueNowMinor,
+    taxDueNowMinor: quote.taxDueNowMinor,
+    recurringAmountMinor: quote.recurringAmountMinor,
+    nextBillingAt: quote.nextBillingAt?.toISOString() ?? null,
+    currentDiscounts: quote.currentDiscounts,
+    newDiscounts: quote.newDiscounts,
+    discountsRemoved: quote.currentDiscounts.some((row) => !kept.has(row.code)),
   };
 }
 
@@ -109,6 +157,22 @@ function mapPlanChangeWorkflowError(
       return new BillingPlanChangeError("billing_plan_change_same_plan", 409);
     case "plan_change_not_supported":
       return new BillingPlanChangeError("billing_plan_change_not_supported", 409);
+    case "plan_change_quote_changed": {
+      const quote = (error as BillingWorkflowError).details?.quote as
+        | EngineQuote
+        | undefined;
+      return new BillingPlanChangeError(
+        "billing_plan_change_quote_changed",
+        409,
+        quote ? { quote: quoteResponse(quote) } : {},
+      );
+    }
+    case "plan_change_payment_in_progress":
+      return new BillingPlanChangeError("billing_plan_change_payment_in_progress", 409);
+    case "plan_change_not_cancellable":
+      return new BillingPlanChangeError("billing_plan_change_not_cancellable", 409);
+    case "discount_invalid":
+      return new BillingPlanChangeError("billing_discount_invalid", 400);
     case "subscription_not_changeable":
       return new BillingPlanChangeError("billing_subscription_not_changeable", 409);
     default:
@@ -116,15 +180,20 @@ function mapPlanChangeWorkflowError(
   }
 }
 
-export async function createOrganizationPlanChange(input: {
+type PlanChangeTarget = {
   organizationId: string;
   actorId: string;
   plan: PaidPlan;
   interval: "month" | "year";
   catalogRevision: number;
-  idempotencyKey?: string;
-  grant: BillingActionGrant;
-}) {
+  /** Omitted: the provider's own carry-over rules apply. An array replaces
+   * the subscription's discounts; `[]` removes them. */
+  discountCodes?: string[];
+};
+
+/** Checks shared by preview and start: catalog, offer, the organization's
+ * paid state, and SendLit's upgrade/downgrade policy. Spends no grant. */
+async function resolvePlanChange(input: PlanChangeTarget) {
   let config: ReturnType<typeof readBillingConfig>;
   try {
     config = readBillingConfig();
@@ -193,10 +262,10 @@ export async function createOrganizationPlanChange(input: {
     input.plan,
     input.interval,
   );
-  try {
-    const attempt = await billing.startPlanChange({
-      grant: input.grant,
-      entity: { kind: "organization", id: input.organizationId },
+  return {
+    billing,
+    request: {
+      entity: { kind: "organization" as const, id: input.organizationId },
       payer: {
         id: input.actorId,
         email: input.actorId,
@@ -206,6 +275,45 @@ export async function createOrganizationPlanChange(input: {
       catalogRevision: input.catalogRevision,
       effectiveAt: policy.effectiveAt,
       prorationMode: policy.prorationMode,
+      ...(input.discountCodes ? { discountCodes: input.discountCodes } : {}),
+    },
+  };
+}
+
+/** What the change would cost, priced by the payment provider. Changes
+ * nothing. The caller must be the organization's billing manager. */
+export async function previewOrganizationPlanChange(input: PlanChangeTarget) {
+  const { billing, request } = await resolvePlanChange(input);
+  try {
+    const quote = await billing.previewPlanChange(request);
+    return {
+      targetPlan: input.plan,
+      targetInterval: input.interval,
+      effectiveAt: request.effectiveAt,
+      ...quoteResponse(quote),
+    };
+  } catch (error) {
+    throw mapPlanChangeWorkflowError(error);
+  }
+}
+
+export async function createOrganizationPlanChange(
+  input: PlanChangeTarget & {
+    idempotencyKey?: string;
+    /** The amount due now the payer was shown by the preview. The change is
+     * refused with `billing_plan_change_quote_changed` if it moved. */
+    expectedAmountDueMinor?: number;
+    grant: BillingActionGrant;
+  },
+) {
+  const { billing, request } = await resolvePlanChange(input);
+  try {
+    const attempt = await billing.startPlanChange({
+      ...request,
+      grant: input.grant,
+      ...(input.expectedAmountDueMinor === undefined
+        ? {}
+        : { expectedAmountDueMinor: input.expectedAmountDueMinor }),
     });
     const [row] = await db
       .select()
@@ -214,6 +322,34 @@ export async function createOrganizationPlanChange(input: {
       .limit(1);
     if (!row) throw new BillingPlanChangeError("billing_provider_unavailable", 503);
     return await responseFor(row, true);
+  } catch (error) {
+    throw mapPlanChangeWorkflowError(error);
+  }
+}
+
+/** Cancels the organization's pending plan change. A change scheduled for
+ * the next billing date is cancelled with the provider; an immediate one
+ * only once its payment has failed (`billing_plan_change_payment_in_progress`
+ * while the provider is still collecting it). */
+export async function cancelOrganizationPlanChange(input: {
+  organizationId: string;
+  actorId: string;
+  grant: BillingActionGrant;
+}) {
+  const billing = getBillingEngine();
+  try {
+    const attempt = await billing.cancelPlanChange({
+      grant: input.grant,
+      entity: { kind: "organization", id: input.organizationId },
+      payer: { id: input.actorId, email: input.actorId, name: input.actorId },
+    });
+    const [row] = await db
+      .select()
+      .from(billingPlanChangeAttempts)
+      .where(eq(billingPlanChangeAttempts.changeId, attempt.changeId))
+      .limit(1);
+    if (!row) throw new BillingPlanChangeError("billing_provider_unavailable", 503);
+    return await responseFor(row, false);
   } catch (error) {
     throw mapPlanChangeWorkflowError(error);
   }

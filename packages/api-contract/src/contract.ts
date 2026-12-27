@@ -13,6 +13,8 @@ import {
   billingCheckoutBodySchema,
   billingCheckoutResponseSchema,
   billingPlanChangeBodySchema,
+  billingPlanChangePreviewBodySchema,
+  billingPlanChangePreviewResponseSchema,
   billingPlanChangeResponseSchema,
   billingPortalResponseSchema,
   createSendingDomainBodySchema,
@@ -2501,6 +2503,42 @@ const billingContract = c.router(
         503: errorSchema,
       },
       summary: "Request a SendLit-owned organization plan change",
+      description:
+        "Requires a browser session, the CSRF headers, and a single-use `plan_change` action token in `X-SendLit-Billing-Action-Token`. Upgrades take effect immediately and charge a prorated amount; downgrades wait for the next billing date. Preview the change first and send the previewed `amountDueNowMinor` as `expectedAmountDueMinor`: if the price changed, the request fails with 409 `billing_plan_change_quote_changed` and the new `quote`. A discount code the payment provider rejects fails with 400 `billing_discount_invalid`.",
+    },
+    previewPlanChange: {
+      method: "POST",
+      path: "/organizations/:organizationId/billing/plan-change/preview",
+      body: billingPlanChangePreviewBodySchema,
+      responses: {
+        200: billingPlanChangePreviewResponseSchema,
+        400: errorSchema,
+        401: errorSchema,
+        402: errorSchema,
+        403: errorSchema,
+        404: errorSchema,
+        409: errorSchema,
+        503: errorSchema,
+      },
+      summary: "Preview what an organization plan change would cost",
+      description:
+        "Prices the change with the payment provider without making it: the amount due now, the new recurring price, and the subscription's discounts before and after (`discountsRemoved` is true when the change drops one). Owner and billing manager only; needs no action token. A discount code the provider rejects fails with 400 `billing_discount_invalid`.",
+    },
+    cancelPlanChange: {
+      method: "POST",
+      path: "/organizations/:organizationId/billing/plan-change/cancel",
+      body: c.noBody(),
+      responses: {
+        200: billingPlanChangeResponseSchema,
+        401: errorSchema,
+        403: errorSchema,
+        404: errorSchema,
+        409: errorSchema,
+        503: errorSchema,
+      },
+      summary: "Cancel the organization's pending plan change",
+      description:
+        "Uses a single-use `plan_change` action token. Cancels a change scheduled for the next billing date. An immediate change can't be recalled while the payment provider is collecting its payment (409 `billing_plan_change_payment_in_progress`); once that payment has failed, this ends the change. 409 `billing_plan_change_not_cancellable` when there is nothing to cancel or the change was already paid.",
     },
     getPlanChange: {
       method: "GET",

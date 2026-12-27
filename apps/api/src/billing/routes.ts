@@ -1,6 +1,6 @@
 import { contract, type PaidPlan, paidPlans } from "@sendlit/api-contract";
 import { createExpressEndpoints, initServer } from "@ts-rest/express";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
 import { requireAuth } from "../auth/middleware";
@@ -27,10 +27,14 @@ import {
   createPaidOrganizationCheckout,
 } from "./checkout";
 import { getOrganizationEntitlements } from "./entitlements";
+import { recordBillingMetric } from "./metrics";
 import {
   BillingPlanChangeError,
+  cancelOrganizationPlanChange,
   createOrganizationPlanChange,
   getOrganizationPlanChange,
+  planChangeFailureReason,
+  previewOrganizationPlanChange,
 } from "./plan-change";
 import { planPolicies } from "./policies";
 import { createOrganizationPortal } from "./portal";
@@ -76,6 +80,9 @@ function cancellationError(error: unknown) {
   }
   throw error;
 }
+
+/** How long the dashboard shows that a plan change's payment failed. */
+const FAILED_PLAN_CHANGE_NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
 
 function planChangeError(error: BillingPlanChangeError) {
   return {
@@ -261,6 +268,33 @@ const impl = s.router(contract.billing, {
         ),
       )
       .limit(1);
+    // The latest plan change, shown when its payment failed recently so the
+    // owner knows the plan did not change and can try again.
+    const [latestPlanChange] = await db
+      .select({
+        changeId: billingPlanChangeAttempts.changeId,
+        targetPlan: billingPlanChangeAttempts.targetPlan,
+        targetInterval: billingPlanChangeAttempts.targetInterval,
+        status: billingPlanChangeAttempts.status,
+        lastError: billingPlanChangeAttempts.lastError,
+        completedAt: billingPlanChangeAttempts.completedAt,
+      })
+      .from(billingPlanChangeAttempts)
+      .where(eq(billingPlanChangeAttempts.billableEntityId, organizationId))
+      .orderBy(desc(billingPlanChangeAttempts.createdAt))
+      .limit(1);
+    const failedPlanChange =
+      latestPlanChange?.status === "failed" &&
+      planChangeFailureReason(latestPlanChange.lastError) === "payment_failed" &&
+      latestPlanChange.completedAt &&
+      Date.now() - latestPlanChange.completedAt.getTime() < FAILED_PLAN_CHANGE_NOTICE_MS
+        ? {
+            changeId: latestPlanChange.changeId,
+            targetPlan: latestPlanChange.targetPlan as PaidPlan,
+            targetInterval: latestPlanChange.targetInterval as "month" | "year",
+            failedAt: latestPlanChange.completedAt.toISOString(),
+          }
+        : null;
     const entitlements = await getOrganizationEntitlements(
       authorization.organization.id,
     );
@@ -307,6 +341,7 @@ const impl = s.router(contract.billing, {
                 | "next_billing_date",
             }
           : null,
+        failedPlanChange,
       },
     };
   },
@@ -428,12 +463,75 @@ const impl = s.router(contract.billing, {
         interval: body.interval,
         catalogRevision: body.catalogRevision,
         idempotencyKey: body.idempotencyKey,
+        discountCodes: body.discountCodes,
+        expectedAmountDueMinor: body.expectedAmountDueMinor,
         grant,
+      });
+      recordBillingMetric("billing.plan_change.requested", {
+        plan: body.plan,
+        billing_interval: body.interval,
+        discount_codes_count: body.discountCodes?.length ?? 0,
+        outcome: result.status,
       });
       return {
         status: result.status === "pending" ? 202 : 200,
         body: result,
       } as any;
+    } catch (error) {
+      if (error instanceof BillingPlanChangeError) {
+        recordBillingMetric("billing.plan_change.refused", { error_code: error.code });
+        return planChangeError(error);
+      }
+      throw error;
+    }
+  },
+  previewPlanChange: async ({
+    req,
+    params,
+    body,
+  }: {
+    req: any;
+    params: any;
+    body: any;
+  }) => {
+    const authorization = await authorizeOrganization(req, params.organizationId);
+    if (!authorization)
+      return { status: 404, body: { error: "organization_not_found" } };
+    if (authorization.membership.role !== "owner")
+      return { status: 403, body: { error: "billing_owner_required" } };
+    try {
+      const quote = await previewOrganizationPlanChange({
+        organizationId: authorization.organization.id,
+        actorId: req.userId,
+        plan: body.plan,
+        interval: body.interval,
+        catalogRevision: body.catalogRevision,
+        discountCodes: body.discountCodes,
+      });
+      return { status: 200, body: quote } as any;
+    } catch (error) {
+      if (error instanceof BillingPlanChangeError) return planChangeError(error);
+      throw error;
+    }
+  },
+  cancelPlanChange: async ({ req, params }: { req: any; params: any }) => {
+    const authorization = await authorizeOrganization(req, params.organizationId);
+    if (!authorization)
+      return { status: 404, body: { error: "organization_not_found" } };
+    if (authorization.membership.role !== "owner")
+      return { status: 403, body: { error: "billing_owner_required" } };
+    const ready = await readBillingActionToken(req, req.res, params.organizationId);
+    if ("status" in ready) return ready as any;
+    try {
+      const result = await cancelOrganizationPlanChange({
+        organizationId: authorization.organization.id,
+        actorId: req.userId,
+        grant: organizationGrant(req, ready, "plan_change", authorization),
+      });
+      recordBillingMetric("billing.plan_change.cancelled", {
+        outcome: result.failureReason ?? result.status,
+      });
+      return { status: 200, body: result } as any;
     } catch (error) {
       if (error instanceof BillingPlanChangeError) return planChangeError(error);
       throw error;
@@ -488,9 +586,22 @@ for (const path of [
       max: 10,
       standardHeaders: true,
       legacyHeaders: false,
+      // Previews have their own, looser limit below.
+      skip: (req) => req.path === "/preview",
     }),
   );
 }
+// The plan dialog prices each plan, interval and discount code the owner
+// tries. Enough for that, while keeping discount codes hard to guess.
+router.use(
+  "/organizations/:organizationId/billing/plan-change/preview",
+  rateLimit({
+    windowMs: 60_000,
+    max: 30,
+    standardHeaders: true,
+    legacyHeaders: false,
+  }),
+);
 router.use("/billing/organization-checkouts", requireAuth);
 router.use("/billing/action-token", requireAuth);
 router.use("/organizations", requireAuth);
