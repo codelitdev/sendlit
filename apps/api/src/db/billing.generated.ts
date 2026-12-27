@@ -302,6 +302,7 @@ export const billingPlanChangeAttempts = pgTable(
         targetOfferKey: text("target_offer_key").notNull(),
         effectiveAt: text("effective_at").notNull(),
         prorationMode: text("proration_mode").notNull(),
+        discountCodes: text("discount_codes").array(),
         providerPaymentId: text("provider_payment_id"),
         paymentUrlEncrypted: text("payment_url_encrypted"),
         status: text("status").notNull().default("creating"),

@@ -30,6 +30,7 @@ import {
 import { recordOrganizationAuditEvent } from "../organization/audit";
 import logger from "../services/log";
 import { billingCatalogKeys, readBillingConfig, toPackageOffer } from "./catalog";
+import { recordBillingMetric } from "./metrics";
 import { applySendLitProjectionEffects } from "./product-effects";
 import { getBillingProvider } from "./provider-registry";
 import { releaseTrialClaimsForAbandonedCheckouts } from "./trial-claims";
@@ -274,9 +275,25 @@ export function getBillingEngine(): BillingEngine {
     returnUrlValidator: cloud
       ? createReturnUrlValidator([process.env.WEB_CLIENT || "http://localhost:3000"])
       : undefined,
+    telemetry: engineTelemetry,
   });
   return engine;
 }
+
+/** Forwards the engine events SendLit acts on. A plan change failing (its
+ * payment didn't go through) is settled by the worker, so this is the only
+ * place it is seen. Properties are the engine's allowlisted codes. */
+const engineTelemetry = {
+  event(name: string, properties: Record<string, string | number | boolean | null>) {
+    if (name === "plan_change.failed") {
+      recordBillingMetric("billing.plan_change.failed", {
+        provider: properties.provider,
+        reason: properties.reason,
+      });
+    }
+  },
+  error() {},
+};
 
 export function getBillingOperations() {
   const config = readBillingConfig();

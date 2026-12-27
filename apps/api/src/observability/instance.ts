@@ -98,6 +98,10 @@ const PROPERTY_ALLOWLIST = new Set([
   // Sequence deletion (sequences/queries.ts deleteSequence): counts only.
   "enrolled_count",
   "emails_sent_count",
+  // Plan changes (billing/routes.ts): plan ids and counts only, never codes.
+  "plan",
+  "billing_interval",
+  "discount_codes_count",
 ]);
 
 /** Allowlisted keys that hold opaque record ids. They skip the package's

@@ -39668,6 +39668,39 @@
                         "effectiveAt"
                       ],
                       "nullable": true
+                    },
+                    "failedPlanChange": {
+                      "type": "object",
+                      "properties": {
+                        "changeId": {
+                          "type": "string"
+                        },
+                        "targetPlan": {
+                          "type": "string",
+                          "enum": [
+                            "starter",
+                            "pro",
+                            "business"
+                          ]
+                        },
+                        "targetInterval": {
+                          "type": "string",
+                          "enum": [
+                            "month",
+                            "year"
+                          ]
+                        },
+                        "failedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "changeId",
+                        "targetPlan",
+                        "targetInterval",
+                        "failedAt"
+                      ],
+                      "nullable": true
                     }
                   },
                   "required": [
@@ -39682,7 +39715,8 @@
                     "canManageBilling",
                     "entitlements",
                     "usage",
-                    "pendingPlanChange"
+                    "pendingPlanChange",
+                    "failedPlanChange"
                   ]
                 }
               }
@@ -40594,7 +40628,7 @@
     },
     "/organizations/{organizationId}/billing/plan-change": {
       "post": {
-        "description": "**Authentication:** Requires a dashboard session cookie; OAuth access tokens and API keys are not accepted. Requests must pass the dashboard's same-origin and CSRF checks. Sensitive billing actions require recent authentication and a single-use billing action token; POST /billing/action-token issues that token.",
+        "description": "Requires a browser session, the CSRF headers, and a single-use `plan_change` action token in `X-SendLit-Billing-Action-Token`. Upgrades take effect immediately and charge a prorated amount; downgrades wait for the next billing date. Preview the change first and send the previewed `amountDueNowMinor` as `expectedAmountDueMinor`: if the price changed, the request fails with 409 `billing_plan_change_quote_changed` and the new `quote`. A discount code the payment provider rejects fails with 400 `billing_discount_invalid`.\n\n**Authentication:** Requires a dashboard session cookie; OAuth access tokens and API keys are not accepted. Requests must pass the dashboard's same-origin and CSRF checks. Sensitive billing actions require recent authentication and a single-use billing action token; POST /billing/action-token issues that token.",
         "summary": "Request a SendLit-owned organization plan change",
         "tags": [
           "Billing"
@@ -40636,10 +40670,24 @@
                     "minimum": 0,
                     "exclusiveMinimum": 0
                   },
+                  "discountCodes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64,
+                      "pattern": "^\\S+$"
+                    },
+                    "maxItems": 20
+                  },
                   "idempotencyKey": {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 256
+                  },
+                  "expectedAmountDueMinor": {
+                    "type": "integer",
+                    "minimum": 0
                   }
                 },
                 "required": [
@@ -40701,6 +40749,15 @@
                     "completedAt": {
                       "type": "string",
                       "nullable": true
+                    },
+                    "failureReason": {
+                      "type": "string",
+                      "enum": [
+                        "payment_failed",
+                        "cancelled",
+                        "rejected"
+                      ],
+                      "nullable": true
                     }
                   },
                   "required": [
@@ -40710,7 +40767,8 @@
                     "targetInterval",
                     "effectiveAt",
                     "paymentUrl",
-                    "completedAt"
+                    "completedAt",
+                    "failureReason"
                   ]
                 }
               }
@@ -40765,6 +40823,15 @@
                     "completedAt": {
                       "type": "string",
                       "nullable": true
+                    },
+                    "failureReason": {
+                      "type": "string",
+                      "enum": [
+                        "payment_failed",
+                        "cancelled",
+                        "rejected"
+                      ],
+                      "nullable": true
                     }
                   },
                   "required": [
@@ -40774,7 +40841,8 @@
                     "targetInterval",
                     "effectiveAt",
                     "paymentUrl",
-                    "completedAt"
+                    "completedAt",
+                    "failureReason"
                   ]
                 }
               }
@@ -40920,6 +40988,547 @@
         ]
       }
     },
+    "/organizations/{organizationId}/billing/plan-change/preview": {
+      "post": {
+        "description": "Prices the change with the payment provider without making it: the amount due now, the new recurring price, and the subscription's discounts before and after (`discountsRemoved` is true when the change drops one). Owner and billing manager only; needs no action token. A discount code the provider rejects fails with 400 `billing_discount_invalid`.\n\n**Authentication:** Requires a user OAuth access token or a dashboard session cookie.",
+        "summary": "Preview what an organization plan change would cost",
+        "tags": [
+          "Billing"
+        ],
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "plan": {
+                    "type": "string",
+                    "enum": [
+                      "starter",
+                      "pro",
+                      "business"
+                    ]
+                  },
+                  "interval": {
+                    "type": "string",
+                    "enum": [
+                      "month",
+                      "year"
+                    ]
+                  },
+                  "catalogRevision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "exclusiveMinimum": 0
+                  },
+                  "discountCodes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64,
+                      "pattern": "^\\S+$"
+                    },
+                    "maxItems": 20
+                  }
+                },
+                "required": [
+                  "plan",
+                  "interval",
+                  "catalogRevision"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "currency": {
+                      "type": "string"
+                    },
+                    "amountDueNowMinor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "taxDueNowMinor": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "recurringAmountMinor": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "nextBillingAt": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "currentDiscounts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "percentage",
+                              "flat"
+                            ]
+                          },
+                          "amount": {
+                            "type": "number"
+                          },
+                          "cyclesRemaining": {
+                            "type": "integer",
+                            "nullable": true
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "type",
+                          "amount",
+                          "cyclesRemaining"
+                        ]
+                      }
+                    },
+                    "newDiscounts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "percentage",
+                              "flat"
+                            ]
+                          },
+                          "amount": {
+                            "type": "number"
+                          },
+                          "cyclesRemaining": {
+                            "type": "integer",
+                            "nullable": true
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "type",
+                          "amount",
+                          "cyclesRemaining"
+                        ]
+                      }
+                    },
+                    "discountsRemoved": {
+                      "type": "boolean"
+                    },
+                    "targetPlan": {
+                      "type": "string",
+                      "enum": [
+                        "starter",
+                        "pro",
+                        "business"
+                      ]
+                    },
+                    "targetInterval": {
+                      "type": "string",
+                      "enum": [
+                        "month",
+                        "year"
+                      ]
+                    },
+                    "effectiveAt": {
+                      "type": "string",
+                      "enum": [
+                        "immediately",
+                        "next_billing_date"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "currency",
+                    "amountDueNowMinor",
+                    "taxDueNowMinor",
+                    "recurringAmountMinor",
+                    "nextBillingAt",
+                    "currentDiscounts",
+                    "newDiscounts",
+                    "discountsRemoved",
+                    "targetPlan",
+                    "targetInterval",
+                    "effectiveAt"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "400\n\nOr `credential_ambiguous`: the request sent more than one credential (for example an API key and a bearer token). Send exactly one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "401",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "402",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "409",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "503",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userAccessToken": []
+          },
+          {
+            "dashboardSession": []
+          },
+          {
+            "dashboardSecureSession": []
+          },
+          {
+            "dashboardHostSession": []
+          }
+        ]
+      }
+    },
+    "/organizations/{organizationId}/billing/plan-change/cancel": {
+      "post": {
+        "description": "Uses a single-use `plan_change` action token. Cancels a change scheduled for the next billing date. An immediate change can't be recalled while the payment provider is collecting its payment (409 `billing_plan_change_payment_in_progress`); once that payment has failed, this ends the change. 409 `billing_plan_change_not_cancellable` when there is nothing to cancel or the change was already paid.\n\n**Authentication:** Requires a user OAuth access token or a dashboard session cookie.",
+        "summary": "Cancel the organization's pending plan change",
+        "tags": [
+          "Billing"
+        ],
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "changeId": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "pending",
+                        "succeeded",
+                        "failed",
+                        "conflicted"
+                      ]
+                    },
+                    "targetPlan": {
+                      "type": "string",
+                      "enum": [
+                        "starter",
+                        "pro",
+                        "business"
+                      ]
+                    },
+                    "targetInterval": {
+                      "type": "string",
+                      "enum": [
+                        "month",
+                        "year"
+                      ]
+                    },
+                    "effectiveAt": {
+                      "type": "string",
+                      "enum": [
+                        "immediately",
+                        "next_billing_date"
+                      ]
+                    },
+                    "paymentUrl": {
+                      "type": "string",
+                      "format": "uri",
+                      "nullable": true
+                    },
+                    "completedAt": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "failureReason": {
+                      "type": "string",
+                      "enum": [
+                        "payment_failed",
+                        "cancelled",
+                        "rejected"
+                      ],
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "changeId",
+                    "status",
+                    "targetPlan",
+                    "targetInterval",
+                    "effectiveAt",
+                    "paymentUrl",
+                    "completedAt",
+                    "failureReason"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`credential_ambiguous`: the request sent more than one credential (for example an API key and a bearer token). Send exactly one."
+          },
+          "401": {
+            "description": "401",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "409",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "503",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userAccessToken": []
+          },
+          {
+            "dashboardSession": []
+          },
+          {
+            "dashboardSecureSession": []
+          },
+          {
+            "dashboardHostSession": []
+          }
+        ]
+      }
+    },
     "/organizations/{organizationId}/billing/plan-changes/{changeId}": {
       "get": {
         "description": "**Authentication:** Requires a user OAuth access token or a dashboard session cookie.",
@@ -40995,6 +41604,15 @@
                     "completedAt": {
                       "type": "string",
                       "nullable": true
+                    },
+                    "failureReason": {
+                      "type": "string",
+                      "enum": [
+                        "payment_failed",
+                        "cancelled",
+                        "rejected"
+                      ],
+                      "nullable": true
                     }
                   },
                   "required": [
@@ -41004,7 +41622,8 @@
                     "targetInterval",
                     "effectiveAt",
                     "paymentUrl",
-                    "completedAt"
+                    "completedAt",
+                    "failureReason"
                   ]
                 }
               }

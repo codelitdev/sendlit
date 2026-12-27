@@ -1891,6 +1891,13 @@ export interface OrganizationBilling {
     targetInterval: "month" | "year";
     effectiveAt: "immediately" | "next_billing_date";
   } | null;
+  /** The latest plan change, when its payment failed in the last week. */
+  failedPlanChange: {
+    changeId: string;
+    targetPlan: PaidPlan;
+    targetInterval: "month" | "year";
+    failedAt: string;
+  } | null;
 }
 
 export function getBillingCatalog() {
@@ -1961,6 +1968,55 @@ export interface OrganizationPlanChange {
   effectiveAt: "immediately" | "next_billing_date";
   paymentUrl: string | null;
   completedAt: string | null;
+  failureReason: "payment_failed" | "cancelled" | "rejected" | null;
+}
+
+export interface BillingDiscount {
+  code: string;
+  type: "percentage" | "flat";
+  /** Basis points for `percentage` (1000 = 10%), minor units for `flat`. */
+  amount: number;
+  cyclesRemaining: number | null;
+}
+
+export interface OrganizationPlanChangeQuote {
+  targetPlan: PaidPlan;
+  targetInterval: "month" | "year";
+  effectiveAt: "immediately" | "next_billing_date";
+  currency: string;
+  amountDueNowMinor: number;
+  taxDueNowMinor: number | null;
+  recurringAmountMinor: number | null;
+  nextBillingAt: string | null;
+  currentDiscounts: BillingDiscount[];
+  newDiscounts: BillingDiscount[];
+  discountsRemoved: boolean;
+}
+
+/** Prices a plan change with the payment provider. Changes nothing. */
+export function previewOrganizationBillingPlanChange(
+  organizationId: string,
+  input: {
+    plan: PaidPlan;
+    interval: "month" | "year";
+    catalogRevision: number;
+    discountCodes?: string[];
+  },
+) {
+  return organizationRequest<OrganizationPlanChangeQuote>(
+    `/organizations/${organizationId}/billing/plan-change/preview`,
+    { method: "POST", body: JSON.stringify(input) },
+  );
+}
+
+/** Cancels a pending plan change (scheduled ones, or one whose payment failed). */
+export function cancelOrganizationBillingPlanChange(organizationId: string) {
+  return billingActionRequest<OrganizationPlanChange>(
+    "plan_change",
+    organizationId,
+    `/organizations/${organizationId}/billing/plan-change/cancel`,
+    { method: "POST" },
+  );
 }
 
 export function createOrganizationBillingPlanChange(
@@ -1970,6 +2026,9 @@ export function createOrganizationBillingPlanChange(
     interval: "month" | "year";
     catalogRevision: number;
     idempotencyKey?: string;
+    discountCodes?: string[];
+    /** The previewed amount due now; refused if the price changed since. */
+    expectedAmountDueMinor?: number;
   },
 ) {
   return billingActionRequest<OrganizationPlanChange>(

@@ -78,6 +78,15 @@ export const billingPlanChangeSummarySchema = z.object({
   effectiveAt: z.enum(["immediately", "next_billing_date"]),
 });
 
+/** The organization's latest plan change, when it failed because its
+ * payment did not go through (the provider kept the current plan). */
+export const billingFailedPlanChangeSchema = z.object({
+  changeId: z.string(),
+  targetPlan: paidPlanSchema,
+  targetInterval: billingIntervalSchema,
+  failedAt: z.string(),
+});
+
 export const organizationBillingSchema = z.object({
   plan: billingPlanSchema,
   billingInterval: billingIntervalSchema.nullable(),
@@ -101,6 +110,7 @@ export const organizationBillingSchema = z.object({
   }),
   usage: organizationPlanUsageSchema,
   pendingPlanChange: billingPlanChangeSummarySchema.nullable(),
+  failedPlanChange: billingFailedPlanChangeSchema.nullable(),
 });
 
 export const billingCheckoutBodySchema = z.object({
@@ -143,11 +153,57 @@ export const billingCancellationResponseSchema = z.object({
   subscriptionId: z.string(),
 });
 
-export const billingPlanChangeBodySchema = z.object({
+/** Discount codes for the new plan. Leave out to keep the payment
+ * provider's own rules for carrying discounts over; a list replaces the
+ * subscription's discounts, and an empty list removes them. */
+const discountCodesSchema = z
+  .array(z.string().trim().min(1).max(64).regex(/^\S+$/))
+  .max(20);
+
+export const billingPlanChangePreviewBodySchema = z.object({
   plan: paidPlanSchema,
   interval: billingIntervalSchema,
   catalogRevision: z.number().int().positive(),
+  discountCodes: discountCodesSchema.optional(),
+});
+
+export const billingDiscountSchema = z.object({
+  code: z.string(),
+  type: z.enum(["percentage", "flat"]),
+  /** Basis points for `percentage` (1000 = 10%), minor currency units for `flat`. */
+  amount: z.number(),
+  /** Billing cycles left, or null when it does not run out. */
+  cyclesRemaining: z.number().int().nullable(),
+});
+
+/** What a plan change costs, priced by the payment provider. */
+export const billingPlanChangeQuoteSchema = z.object({
+  currency: z.string(),
+  /** Charged when the change is made, tax included. */
+  amountDueNowMinor: z.number().int().nonnegative(),
+  taxDueNowMinor: z.number().int().nullable(),
+  /** The new plan's price each period after discounts, before tax. */
+  recurringAmountMinor: z.number().int().nullable(),
+  nextBillingAt: z.string().nullable(),
+  currentDiscounts: z.array(billingDiscountSchema),
+  newDiscounts: z.array(billingDiscountSchema),
+  /** True when the change drops one of the subscription's current discounts. */
+  discountsRemoved: z.boolean(),
+});
+
+export const billingPlanChangePreviewResponseSchema =
+  billingPlanChangeQuoteSchema.extend({
+    targetPlan: paidPlanSchema,
+    targetInterval: billingIntervalSchema,
+    effectiveAt: z.enum(["immediately", "next_billing_date"]),
+  });
+
+export const billingPlanChangeBodySchema = billingPlanChangePreviewBodySchema.extend({
   idempotencyKey: z.string().trim().min(1).max(256).optional(),
+  /** The `amountDueNowMinor` the payer was shown. If the price changed since,
+   * the request fails with 409 `billing_plan_change_quote_changed` and the new
+   * quote. */
+  expectedAmountDueMinor: z.number().int().nonnegative().optional(),
 });
 
 export const billingPlanChangeResponseSchema = z.object({
@@ -158,6 +214,9 @@ export const billingPlanChangeResponseSchema = z.object({
   effectiveAt: z.enum(["immediately", "next_billing_date"]),
   paymentUrl: z.string().url().nullable(),
   completedAt: z.string().nullable(),
+  /** Why a `failed` change failed: its payment didn't go through, it was
+   * cancelled, or the payment provider refused it. */
+  failureReason: z.enum(["payment_failed", "cancelled", "rejected"]).nullable(),
 });
 
 export const organizationCheckoutBodySchema = billingCheckoutBodySchema.extend({

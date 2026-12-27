@@ -153,6 +153,7 @@ Run it with no arguments for the full list. Subcommands:
 
 - `catalog-status` / `catalog-verify` / `catalog-abandon <revision> --reason <text>`
 - `reconcile-org <organization_public_id>`
+- `settle-plan-change <organization_public_id>`
 - `webhook-retry <provider_event_id>` / `webhook-inspect <provider_event_id>`
 - `set-override <organization_public_id> --teams <n>|none --contacts <n>|none --reason <text>`
 - `reputation-apply <team_public_id> <warned|marketing_paused|all_paused> --operator <user_id> --reason <text>`
