@@ -200,7 +200,7 @@ export const teamTools = (): SendLitMcpTool[] => [
     title: "List API Keys",
     risk: "read",
     description:
-      "Returns all API keys for the current team. Secrets are stored hashed, so only each key's display prefix is included.",
+      "Returns the active API keys for the current team (revoked keys are not listed). Secrets are stored hashed, so only each key's display prefix is included.",
     inputSchema: z.object({}),
     outputSchema: z.object({ items: z.array(apiKeySchema) }),
     annotations: { idempotentHint: true, openWorldHint: false },

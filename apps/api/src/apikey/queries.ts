@@ -1,6 +1,7 @@
-import { and, eq, gt, isNull, or } from "drizzle-orm";
+import { and, eq, gt, isNull, lt, or } from "drizzle-orm";
 import { db } from "../db/client";
 import { organizationApiKeys, teamApiKeys } from "../db/schema";
+import { captureError } from "../observability";
 import logger from "../services/log";
 import {
   displayPrefix,
@@ -46,6 +47,37 @@ export async function createApiKey(
   return { apiKey, secret };
 }
 
+/** `last_used_at` is refreshed at most this often, so a busy integration does
+ * not write the key row on every request. */
+const LAST_USED_RESOLUTION_MS = 60_000;
+
+/** Record that a key just authenticated a request. A failure here is reported
+ * but never fails the request the key authenticated. */
+async function touchLastUsed(
+  table: typeof teamApiKeys | typeof organizationApiKeys,
+  id: string,
+  lastUsedAt: Date | null,
+): Promise<void> {
+  const now = new Date();
+  if (lastUsedAt && now.getTime() - lastUsedAt.getTime() < LAST_USED_RESOLUTION_MS) {
+    return;
+  }
+  const staleBefore = new Date(now.getTime() - LAST_USED_RESOLUTION_MS);
+  try {
+    await db
+      .update(table)
+      .set({ lastUsedAt: now })
+      .where(
+        and(
+          eq(table.id, id),
+          or(isNull(table.lastUsedAt), lt(table.lastUsedAt, staleBefore)),
+        ),
+      );
+  } catch (error) {
+    captureError({ error, source: "apikey.touch_last_used", severity: "warning" });
+  }
+}
+
 export async function getApiKeyBySecret(secret: string): Promise<ApiKey | null> {
   const [row] = await db
     .select()
@@ -58,11 +90,17 @@ export async function getApiKeyBySecret(secret: string): Promise<ApiKey | null> 
       ),
     )
     .limit(1);
-  return row ?? null;
+  if (!row) return null;
+  await touchLastUsed(teamApiKeys, row.id, row.lastUsedAt);
+  return row;
 }
 
+/** The team's active keys. Revoked keys are kept for audit but never listed. */
 export async function getApiKeysByTeamId(teamId: string): Promise<ApiKey[]> {
-  return db.select().from(teamApiKeys).where(eq(teamApiKeys.teamId, teamId));
+  return db
+    .select()
+    .from(teamApiKeys)
+    .where(and(eq(teamApiKeys.teamId, teamId), isNull(teamApiKeys.revokedAt)));
 }
 
 export async function deleteApiKey(teamId: string, keyId: string): Promise<void> {
@@ -232,5 +270,7 @@ export async function getOrganizationApiKeyBySecret(
       ),
     )
     .limit(1);
-  return row ?? null;
+  if (!row) return null;
+  await touchLastUsed(organizationApiKeys, row.id, row.lastUsedAt);
+  return row;
 }

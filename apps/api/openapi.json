@@ -22303,7 +22303,7 @@
     },
     "/teams/{teamId}/keys": {
       "get": {
-        "description": "**Authentication:** Requires a user OAuth access token or a dashboard session cookie.",
+        "description": "Returns the team's active API keys. Revoked keys are not listed.\n\n**Authentication:** Requires a user OAuth access token or a dashboard session cookie.",
         "summary": "List a team's API keys",
         "tags": [
           "Teams"

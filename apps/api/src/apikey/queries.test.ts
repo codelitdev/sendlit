@@ -7,7 +7,7 @@ mock.module("../db/client", async () => {
 });
 
 const { db } = await import("../db/client");
-const { organizationApiKeys } = await import("../db/schema");
+const { organizationApiKeys, teamApiKeys } = await import("../db/schema");
 const { seedTeamAndContact, truncateAll } = await import("../test/db");
 const {
   createApiKey,
@@ -44,10 +44,50 @@ describe("api key queries (integration)", () => {
     expect(await getApiKeysByTeamId(team.id)).toHaveLength(1);
 
     await deleteApiKey(team.id, apiKey.teamApiKeyId);
-    expect(await getApiKeysByTeamId(team.id)).toMatchObject([
-      { teamApiKeyId: apiKey.teamApiKeyId, revokedAt: expect.any(Date) },
-    ]);
+    expect(await getApiKeysByTeamId(team.id)).toEqual([]);
     expect(await getApiKeyBySecret(secret)).toBeNull();
+  });
+
+  it("records when a team key was last used, at most once a minute", async () => {
+    const { team } = await seedTeamAndContact(tdb);
+    const { apiKey, secret } = await createApiKey(team.id, "CI");
+    expect(apiKey.lastUsedAt).toBeNull();
+
+    const lastUsed = async () =>
+      (await tdb.select().from(teamApiKeys).where(eq(teamApiKeys.id, apiKey.id)))[0]
+        ?.lastUsedAt;
+
+    await getApiKeyBySecret(secret);
+    const first = await lastUsed();
+    expect(first).toBeInstanceOf(Date);
+
+    await getApiKeyBySecret(secret);
+    expect(await lastUsed()).toEqual(first);
+
+    const stale = new Date(Date.now() - 5 * 60_000);
+    await tdb
+      .update(teamApiKeys)
+      .set({ lastUsedAt: stale })
+      .where(eq(teamApiKeys.id, apiKey.id));
+    await getApiKeyBySecret(secret);
+    expect((await lastUsed())!.getTime()).toBeGreaterThan(stale.getTime());
+
+    await getApiKeyBySecret("sl_live_wrong");
+  });
+
+  it("records when an organization key was last used", async () => {
+    const { organization } = await seedTeamAndContact(tdb);
+    const { apiKey, secret } = await createOrganizationApiKey(organization.id, "Ops", [
+      "teams:read",
+    ]);
+    expect(apiKey.lastUsedAt).toBeNull();
+
+    await getOrganizationApiKeyBySecret(secret);
+    const [row] = await tdb
+      .select()
+      .from(organizationApiKeys)
+      .where(eq(organizationApiKeys.id, apiKey.id));
+    expect(row?.lastUsedAt).toBeInstanceOf(Date);
   });
 
   it("scopes keys to a team", async () => {
