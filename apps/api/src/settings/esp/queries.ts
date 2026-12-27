@@ -229,6 +229,24 @@ function transportChanged(existing: EspConfig, input: UpdateEspConfigInput): boo
   );
 }
 
+/** Whether the update would hand the saved password to a different server, or
+ * to the same one over a different transport. The caller may not know that
+ * password, so it has to be entered again. */
+function redirectsSavedPassword(
+  existing: EspConfig,
+  input: UpdateEspConfigInput,
+): boolean {
+  return (
+    existing.encryptedSecret !== null &&
+    input.password === undefined &&
+    ((input.host !== undefined && input.host !== existing.host) ||
+      (input.port !== undefined && input.port !== existing.port) ||
+      (input.secure !== undefined && input.secure !== existing.secure))
+  );
+}
+
+/** Throws `invalid_lifecycle_transition` for a retired ESP and
+ * `esp_password_required` when the SMTP server changes without a password. */
 async function updateOwnedEspConfig(
   owner: {
     ownerScope: EspOwnerScope;
@@ -258,6 +276,9 @@ async function updateOwnedEspConfig(
     if (!existing) return null;
     if (existing.status === "retired") {
       throw new Error("invalid_lifecycle_transition");
+    }
+    if (redirectsSavedPassword(existing, input)) {
+      throw new Error("esp_password_required");
     }
 
     const invalidatesTest = transportChanged(existing, input);
@@ -662,6 +683,8 @@ export async function transitionEspConfig(
       values.status = "retired";
       values.retiredAt = now;
       values.drainUntil = null;
+      // Retirement is final, so nothing sends with the password again.
+      values.encryptedSecret = null;
     } else {
       values.status = "draining";
       values.drainUntil =

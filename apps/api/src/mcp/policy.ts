@@ -195,6 +195,9 @@ const teamAdminOperations: ReadonlySet<string> = new Set<McpOperationId>([
   "settings.esps.test",
   "settings.esps.activate",
   "settings.esps.retire",
+  "feedback.upsert",
+  "feedback.test",
+  "feedback.remove",
 ]);
 
 /** Of those, the ones that also need the organization to allow team ESPs. */
@@ -205,6 +208,9 @@ const teamEspOperations: ReadonlySet<string> = new Set<McpOperationId>([
   "settings.esps.test",
   "settings.esps.activate",
   "settings.esps.retire",
+  "feedback.upsert",
+  "feedback.test",
+  "feedback.remove",
 ]);
 
 /** The role check REST applies, for the operations that have one. Run after

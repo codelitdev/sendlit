@@ -129,6 +129,31 @@ describe("ESP settings routes", () => {
     expect(transportMocks.invalidateTeam).not.toHaveBeenCalled();
   });
 
+  it("won't point a saved password at another host", async () => {
+    const owner = await seedTeamAndContact(tdb);
+    const config = await createEspConfig(owner.team.id, {
+      name: "Marketing",
+      provider: "smtp",
+      host: "smtp.example.com",
+      port: 587,
+      secure: false,
+      password: "super-secret",
+    });
+    requestContext.teamId = owner.team.id;
+    requestContext.userId = owner.account.id;
+
+    const response = await requestApp(app(), `/settings/esps/${config.espId}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ host: "smtp.attacker.example" }),
+    });
+
+    expect(response.status).toBe(422);
+    expect((await response.json()) as unknown).toEqual({
+      error: "esp_password_required",
+    });
+  });
+
   it("refuses to delete a pinned ESP and retains its transport cache", async () => {
     const owner = await seedTeamAndContact(tdb);
     const config = await createEspConfig(owner.team.id, {

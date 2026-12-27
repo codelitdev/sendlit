@@ -142,7 +142,8 @@ export const upsertEspConfigBodySchema = z.object({
   port: z.number().int().min(1).max(65535),
   secure: z.boolean(),
   username: z.string().optional(),
-  /** Omit to keep the existing secret unchanged; send `""` to clear it. */
+  /** Omit to keep the existing secret unchanged; send `""` to clear it.
+   * Required again when an update changes `host`, `port` or `secure`. */
   password: z.string().optional(),
   fromName: z.string().optional(),
   fromEmail: z.string().email().max(MAX_EMAIL_LENGTH).optional(),

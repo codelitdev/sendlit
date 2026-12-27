@@ -1052,6 +1052,9 @@ const impl = s.router(contract.organizations, {
       );
       return { status: 200, body: serializeOrganizationEsp(config) };
     } catch (error: any) {
+      if (error.message === "esp_password_required") {
+        return { status: 422, body: { error: error.message } };
+      }
       if (error.message === "invalid_lifecycle_transition") {
         return {
           status: 409,

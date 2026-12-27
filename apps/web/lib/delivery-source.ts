@@ -11,6 +11,8 @@ export function presentDeliverySourceError(error: string): string {
       return "The shared delivery source is no longer active for this team. Ask an organization admin to reactivate or reassign it.";
     case "team_esp_disabled":
       return "Team-owned ESP delivery is disabled for this team. Choose the shared delivery source or ask an organization admin to change the policy.";
+    case "esp_password_required":
+      return "Enter the password again. It's needed when you change the host, port or TLS setting.";
     case "content_held_for_review":
       return "This email is being reviewed by SendLit before it can be sent. We've emailed you; you can send it once it's approved, usually within a business day.";
     case "content_blocked":

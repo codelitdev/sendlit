@@ -281,6 +281,13 @@
       "when": 1798354471476,
       "tag": "0039_billing_plan_change_discount_codes",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798378968489,
+      "tag": "0040_clear_retired_esp_passwords",
+      "breakpoints": true
     }
   ]
 }
