@@ -86,6 +86,11 @@ const CREDENTIAL_COPY: Record<string, CredentialCopy> = {
   },
 };
 
+const feedbackError = (err: ApiError) =>
+  err.message === "team_esp_disabled"
+    ? "Only team admins can change delivery feedback, and only while the organization allows team ESPs."
+    : err.message;
+
 const FEEDBACK_DOCS_URL = "https://docs.sendlit.app/email-marketing/delivery-feedback";
 
 /** The setup guide for each feedback-capable provider. */
@@ -153,7 +158,9 @@ export function EspFeedbackDialog({
       })
       .catch((err) =>
         setError(
-          err instanceof ApiError ? err.message : "Failed to load feedback connection",
+          err instanceof ApiError
+            ? feedbackError(err)
+            : "Failed to load feedback connection",
         ),
       )
       .finally(() => setLoading(false));
@@ -183,7 +190,9 @@ export function EspFeedbackDialog({
       setTopicArn(updated.expectedTopicArn ?? "");
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Failed to save feedback connection",
+        err instanceof ApiError
+          ? feedbackError(err)
+          : "Failed to save feedback connection",
       );
     } finally {
       setSaving(false);
@@ -211,7 +220,7 @@ export function EspFeedbackDialog({
     } catch (err) {
       setTestResult({
         success: false,
-        error: err instanceof ApiError ? err.message : "Test failed",
+        error: err instanceof ApiError ? feedbackError(err) : "Test failed",
       });
     } finally {
       setTesting(false);
@@ -230,7 +239,9 @@ export function EspFeedbackDialog({
       setConnection(null);
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Failed to disable feedback connection",
+        err instanceof ApiError
+          ? feedbackError(err)
+          : "Failed to disable feedback connection",
       );
     }
   }

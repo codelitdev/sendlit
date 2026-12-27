@@ -33,6 +33,7 @@ import type {
   FeedbackRequirement,
 } from "@/lib/api";
 import { ApiError } from "@/lib/api-client";
+import { presentDeliverySourceError } from "@/lib/delivery-source";
 import { ESP_PROVIDERS } from "@/lib/esp-providers";
 import { portForTls, tlsPortMismatch } from "@/lib/smtp";
 
@@ -125,6 +126,14 @@ export function EspConfigurationDialog({
     setError(null);
   }, [open, esp]);
 
+  // The API keeps a saved password only for the server it was entered for.
+  const passwordNeeded = Boolean(
+    esp?.hasPassword &&
+      (form.host.trim() !== esp.host ||
+        Number(form.port) !== esp.port ||
+        form.secure !== esp.secure),
+  );
+
   async function submit() {
     const port = Number(form.port);
     const fromEmail = form.fromEmail.trim();
@@ -171,6 +180,13 @@ export function EspConfigurationDialog({
       return;
     }
 
+    if (passwordNeeded && !form.password) {
+      setError(presentDeliverySourceError("esp_password_required"));
+      // Save sits below the fold from the error, so go to the field to fix.
+      document.getElementById("esp-password")?.focus();
+      return;
+    }
+
     setSaving(true);
     setError(null);
     try {
@@ -197,7 +213,11 @@ export function EspConfigurationDialog({
       });
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to save ESP");
+      setError(
+        err instanceof ApiError
+          ? presentDeliverySourceError(err.message)
+          : "Failed to save ESP",
+      );
     } finally {
       setSaving(false);
     }
@@ -281,7 +301,9 @@ export function EspConfigurationDialog({
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="esp-password">
-              {esp ? "Password / API key (leave blank to keep)" : "Password / API key"}
+              {esp && !passwordNeeded
+                ? "Password / API key (leave blank to keep)"
+                : "Password / API key"}
             </Label>
             <Input
               id="esp-password"
@@ -294,10 +316,19 @@ export function EspConfigurationDialog({
                 })
               }
               placeholder={
-                esp?.hasPassword ? "•••••••• (saved — leave blank to keep)" : undefined
+                passwordNeeded
+                  ? "Enter it again for the new server"
+                  : esp?.hasPassword
+                    ? "•••••••• (saved — leave blank to keep)"
+                    : undefined
               }
               autoComplete="new-password"
             />
+            {passwordNeeded && (
+              <p className="text-xs text-muted-foreground">
+                Needed again because the host, port or TLS setting changed.
+              </p>
+            )}
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="esp-from-name">From name</Label>

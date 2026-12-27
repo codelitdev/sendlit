@@ -19112,7 +19112,7 @@
         ]
       },
       "patch": {
-        "description": "**Authentication:** Requires a team API key or a user OAuth access token. Dashboard session cookies are also accepted.",
+        "description": "Changing `host`, `port` or `secure` while a password is saved needs `password` in the same request (an empty string clears it); otherwise 422 `esp_password_required`. A saved password is never sent to a server it wasn't entered for.\n\n**Authentication:** Requires a team API key or a user OAuth access token. Dashboard session cookies are also accepted.",
         "summary": "Update a user-managed ESP configuration",
         "tags": [
           "Settings"
@@ -19422,6 +19422,24 @@
           },
           "409": {
             "description": "409",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "422",
             "content": {
               "application/json": {
                 "schema": {
@@ -25798,7 +25816,7 @@
         ]
       },
       "patch": {
-        "description": "**Authentication:** Requires a user OAuth access token or dashboard session, or a scoped organization API key. The caller must also have the required organization role or key scope.",
+        "description": "Changing `host`, `port` or `secure` while a password is saved needs `password` in the same request (an empty string clears it); otherwise 422 `esp_password_required`. A saved password is never sent to a server it wasn't entered for.\n\n**Authentication:** Requires a user OAuth access token or dashboard session, or a scoped organization API key. The caller must also have the required organization role or key scope.",
         "summary": "Update an organization-owned ESP configuration",
         "tags": [
           "Organizations"
@@ -26116,6 +26134,24 @@
           },
           "409": {
             "description": "409",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "422",
             "content": {
               "application/json": {
                 "schema": {
@@ -35108,6 +35144,24 @@
               }
             }
           },
+          "403": {
+            "description": "403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
           "404": {
             "description": "404",
             "content": {
@@ -35170,6 +35224,24 @@
           },
           "400": {
             "description": "`credential_ambiguous`: the request sent more than one credential (for example an API key and a bearer token). Send exactly one."
+          },
+          "403": {
+            "description": "403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
           },
           "404": {
             "description": "404",
@@ -35340,6 +35412,24 @@
               }
             }
           },
+          "403": {
+            "description": "403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
           "404": {
             "description": "404",
             "content": {
@@ -35422,6 +35512,24 @@
           },
           "400": {
             "description": "`credential_ambiguous`: the request sent more than one credential (for example an API key and a bearer token). Send exactly one."
+          },
+          "403": {
+            "description": "403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
           },
           "404": {
             "description": "404",

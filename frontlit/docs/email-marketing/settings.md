@@ -67,10 +67,19 @@ per-email switch: turn off their open and click tracking for the domain
 (Resend) or configuration set (SES) yourself. To put SendLit's tracking links
 on your own domain, see [Tracking domain](/docs/email-marketing/tracking-domain).
 
+## Changing or retiring an ESP
+
+Changing an ESP's host, port or TLS setting needs its password again, so a
+saved password is only ever used with the server it was entered for. Other
+edits keep it.
+
+Retiring an ESP is final. SendLit deletes its password; the ESP's reports and
+history stay.
+
 ## Testing
 
 Use the test send endpoint after configuring settings to verify delivery before sending broadcasts or activating sequences.
 
 ## Bounce and complaint feedback
 
-Each ESP can report bounces and spam complaints back to SendLit, which then suppresses those addresses automatically. Open the ESP's delivery feedback settings, copy its webhook URL into your provider, and enter the value the provider asks for. Resend, Postmark, SendGrid, and Mailgun use a webhook signing secret or key; Amazon SES uses an SNS topic ARN. See [Bounce and complaint feedback](/docs/email-marketing/delivery-feedback) for each provider's setup.
+Each ESP can report bounces and spam complaints back to SendLit, which then suppresses those addresses automatically. Open the ESP's delivery feedback settings, copy its webhook URL into your provider, and enter the value the provider asks for. Resend, Postmark, SendGrid, and Mailgun use a webhook signing secret or key; Amazon SES uses an SNS topic ARN. See [Bounce and complaint feedback](/docs/email-marketing/delivery-feedback) for each provider's setup. Changing these settings needs a team admin.

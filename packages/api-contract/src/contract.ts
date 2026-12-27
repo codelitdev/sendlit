@@ -1039,8 +1039,11 @@ const espCollectionContract = c.router(
         403: errorSchema,
         404: errorSchema,
         409: errorSchema,
+        422: errorSchema,
       },
       summary: "Update a user-managed ESP configuration",
+      description:
+        "Changing `host`, `port` or `secure` while a password is saved needs `password` in the same request (an empty string clears it); otherwise 422 `esp_password_required`. A saved password is never sent to a server it wasn't entered for.",
     },
     remove: {
       method: "DELETE",
@@ -1744,8 +1747,11 @@ const organizationsContract = c.router(
         403: errorSchema,
         404: errorSchema,
         409: errorSchema,
+        422: errorSchema,
       },
       summary: "Update an organization-owned ESP configuration",
+      description:
+        "Changing `host`, `port` or `secure` while a password is saved needs `password` in the same request (an empty string clears it); otherwise 422 `esp_password_required`. A saved password is never sent to a server it wasn't entered for.",
     },
     testEsp: {
       method: "POST",
@@ -2181,6 +2187,7 @@ const feedbackContract = c.router(
       responses: {
         200: feedbackConnectionSchema,
         400: errorSchema,
+        403: errorSchema,
         404: errorSchema,
       },
       summary: "Create or rotate a user ESP's delivery-feedback connection",
@@ -2194,6 +2201,7 @@ const feedbackContract = c.router(
       responses: {
         200: feedbackConnectionSchema,
         400: errorSchema,
+        403: errorSchema,
         404: errorSchema,
       },
       summary: "Rotate an existing feedback connection's credential",
@@ -2206,6 +2214,7 @@ const feedbackContract = c.router(
       body: c.noBody(),
       responses: {
         200: testFeedbackConnectionResponseSchema,
+        403: errorSchema,
         404: errorSchema,
       },
       summary: "Verify a feedback connection's stored credential",
@@ -2215,7 +2224,7 @@ const feedbackContract = c.router(
     remove: {
       method: "DELETE",
       path: "/settings/esps/:espId/feedback",
-      responses: { 204: c.noBody(), 404: errorSchema },
+      responses: { 204: c.noBody(), 403: errorSchema, 404: errorSchema },
       summary: "Disable a user ESP's delivery-feedback connection",
     },
   },

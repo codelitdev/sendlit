@@ -18,7 +18,13 @@ const mocks = {
   getSuppressionBySuppressionId: vi.fn(),
   releaseSuppression: vi.fn(),
   getFeedbackRequirementForTeam: vi.fn(),
+  canManageTeamEsp: vi.fn(),
 };
+
+mock.module("../../team/authority", () => ({
+  isTeamAdminOrKey: vi.fn(),
+  canManageTeamEsp: mocks.canManageTeamEsp,
+}));
 
 mock.module("../../settings/esp/queries", () => ({
   checkAndRememberDomainAuthentication: vi.fn(),
@@ -94,6 +100,7 @@ beforeEach(() => {
   for (const fn of Object.values(mocks)) fn.mockReset();
   mocks.listEspConfigs.mockResolvedValue([{ id: "esp-internal", espId: "esp_1" }]);
   mocks.getOutboundMessagesByIds.mockResolvedValue(new Map());
+  mocks.canManageTeamEsp.mockResolvedValue(true);
 });
 
 describe("MCP delivery-feedback tools", () => {
@@ -382,6 +389,29 @@ describe("MCP delivery-feedback tools", () => {
         explanation: "role account",
       }),
     );
+  });
+});
+
+describe("MCP feedback authority", () => {
+  it("keeps feedback changes from a team member, as REST does", async () => {
+    mocks.canManageTeamEsp.mockResolvedValue(false);
+    const member = {
+      ...context,
+      authKind: "oauth" as const,
+      user: { id: "user-1" },
+      scopes: ["feedback:read", "feedback:write"],
+    };
+    for (const [name, args] of [
+      ["upsert_esp_feedback_connection", { espId: "esp_1", credential: "forged" }],
+      ["test_esp_feedback_connection", { espId: "esp_1" }],
+      ["delete_esp_feedback_connection", { espId: "esp_1", confirm: true }],
+    ] as const) {
+      await expect(call(name, args, member)).resolves.toMatchObject({
+        error: { code: "forbidden", safeDetails: { reason: "team_esp_disabled" } },
+      });
+    }
+    expect(mocks.upsertFeedbackConnection).not.toHaveBeenCalled();
+    expect(mocks.disableFeedbackConnection).not.toHaveBeenCalled();
   });
 });
 

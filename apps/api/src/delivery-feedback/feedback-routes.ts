@@ -6,6 +6,7 @@ import { requireTeam } from "../auth/require-team";
 import { feedbackCapableProviders } from "../config/constants";
 import { captureEvent } from "../observability";
 import { getEspConfigByEspId } from "../settings/esp/queries";
+import { canManageTeamEsp } from "../team/authority";
 import {
   disableFeedbackConnection,
   feedbackConnectionReadinessError,
@@ -44,6 +45,9 @@ const impl = s.router(contract.feedback, {
   },
   upsert: async ({ params, body, req }) => {
     const teamId = (req as any).teamId;
+    if (!(await canManageTeamEsp(req as any))) {
+      return { status: 403, body: { error: "team_esp_disabled" } };
+    }
     const esp = await getEspConfigByEspId(teamId, params.espId);
     if (!esp) return { status: 404, body: { error: "ESP not found" } };
     if (
@@ -83,6 +87,9 @@ const impl = s.router(contract.feedback, {
   },
   rotate: async ({ params, body, req }) => {
     const teamId = (req as any).teamId;
+    if (!(await canManageTeamEsp(req as any))) {
+      return { status: 403, body: { error: "team_esp_disabled" } };
+    }
     const esp = await getEspConfigByEspId(teamId, params.espId);
     if (!esp) return { status: 404, body: { error: "ESP not found" } };
 
@@ -116,6 +123,9 @@ const impl = s.router(contract.feedback, {
   },
   test: async ({ params, req }) => {
     const teamId = (req as any).teamId;
+    if (!(await canManageTeamEsp(req as any))) {
+      return { status: 403, body: { error: "team_esp_disabled" } };
+    }
     const esp = await getEspConfigByEspId(teamId, params.espId);
     if (!esp) return { status: 404, body: { error: "ESP not found" } };
 
@@ -146,6 +156,9 @@ const impl = s.router(contract.feedback, {
   },
   remove: async ({ params, req }) => {
     const teamId = (req as any).teamId;
+    if (!(await canManageTeamEsp(req as any))) {
+      return { status: 403, body: { error: "team_esp_disabled" } };
+    }
     const esp = await getEspConfigByEspId(teamId, params.espId);
     if (!esp) return { status: 404, body: { error: "ESP not found" } };
 

@@ -146,7 +146,18 @@ const collectionImpl = s.router(contract.settings.esps, {
     if (!(await canManageTeamEsp(req))) {
       return { status: 403, body: { error: "team_esp_disabled" } };
     }
-    const config = await updateEspConfig(teamId, params.espId, body);
+    let config: EspConfig | null;
+    try {
+      config = await updateEspConfig(teamId, params.espId, body);
+    } catch (error: any) {
+      if (error.message === "esp_password_required") {
+        return { status: 422, body: { error: error.message } };
+      }
+      if (error.message === "invalid_lifecycle_transition") {
+        return { status: 409, body: { error: error.message } };
+      }
+      throw error;
+    }
     if (!config) return { status: 404, body: { error: "ESP not found" } };
     invalidateEspTransport(teamId, config.id);
     captureUpsert(config, "settings.esps.update");

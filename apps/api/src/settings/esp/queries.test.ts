@@ -27,6 +27,7 @@ const {
   listEspConfigs,
   recordEspTestResult,
   transitionEspConfig,
+  updateEspConfig,
   upsertEspConfig,
   checkAndRememberDomainAuthentication,
 } = await import("./queries");
@@ -90,6 +91,77 @@ describe("ESP config queries", () => {
       password: undefined,
       host: "smtp2.example.com",
     });
+  });
+
+  it("asks for the password again before using it with another server", async () => {
+    const { team } = await seedTeamAndContact(tdb);
+    const esp = await createEspConfig(team.id, {
+      name: "Marketing",
+      provider: "smtp",
+      host: "smtp.example.com",
+      port: 465,
+      secure: true,
+      password: "saved-secret",
+    });
+    for (const change of [
+      { host: "smtp.attacker.example" },
+      { port: 2525 },
+      { secure: false },
+    ]) {
+      await expect(updateEspConfig(team.id, esp.espId, change)).rejects.toThrow(
+        "esp_password_required",
+      );
+    }
+    await expect(getEspConfigByEspId(team.id, esp.espId)).resolves.toMatchObject({
+      host: "smtp.example.com",
+      port: 465,
+      secure: true,
+      encryptedSecret: esp.encryptedSecret,
+    });
+
+    // The dashboard always sends the connection, changed or not.
+    await expect(
+      updateEspConfig(team.id, esp.espId, {
+        name: "Renamed",
+        host: "smtp.example.com",
+        port: 465,
+        secure: true,
+      }),
+    ).resolves.toMatchObject({ name: "Renamed" });
+    await expect(
+      updateEspConfig(team.id, esp.espId, {
+        host: "smtp2.example.com",
+        password: "new-secret",
+      }),
+    ).resolves.toMatchObject({ host: "smtp2.example.com" });
+    await expect(
+      updateEspConfig(team.id, esp.espId, { host: "smtp3.example.com", password: "" }),
+    ).resolves.toMatchObject({ host: "smtp3.example.com", encryptedSecret: null });
+  });
+
+  it("deletes the password when an ESP is retired, not while it drains", async () => {
+    const { team } = await seedTeamAndContact(tdb);
+    const esp = await createEspConfig(team.id, {
+      name: "Old",
+      provider: "smtp",
+      host: "old.example.com",
+      port: 587,
+      secure: false,
+      password: "old-secret",
+    });
+    const [active] = await tdb
+      .update(espConfigs)
+      .set({ status: "active", activatedAt: new Date() })
+      .where(eq(espConfigs.id, esp.id))
+      .returning();
+    const draining = await transitionEspConfig(active, "retire");
+    expect(draining).toMatchObject({
+      status: "draining",
+      encryptedSecret: esp.encryptedSecret,
+    });
+    await expect(
+      transitionEspConfig(draining, "retire", { cancel: true }),
+    ).resolves.toMatchObject({ status: "retired", encryptedSecret: null });
   });
 
   it("records a test result and deletes an unused draft", async () => {

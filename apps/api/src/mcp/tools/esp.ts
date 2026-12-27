@@ -57,13 +57,20 @@ function toPublicShape(config: EspConfig | null) {
   };
 }
 
-/** A write to a retired ESP: the only code the ESP queries name. Anything
- * else is unexpected and thrown. */
+/** The codes an ESP update can fail with. Anything else is unexpected and
+ * thrown. */
 function lifecycleError(err: unknown): ToolError {
   if (err instanceof Error && err.message === "invalid_lifecycle_transition") {
     return toolError("conflict", {
       reason: "invalid_lifecycle_transition",
       message: "A retired ESP can't be changed.",
+    });
+  }
+  if (err instanceof Error && err.message === "esp_password_required") {
+    return toolError("validation_failed", {
+      reason: "esp_password_required",
+      message:
+        "Changing the host, port or TLS setting needs the password again: send `password` too.",
     });
   }
   throw err;
@@ -88,7 +95,9 @@ const connectionFields = {
   password: z
     .string()
     .optional()
-    .describe("Omit to keep unchanged; empty string clears it"),
+    .describe(
+      "Omit to keep unchanged (not allowed when host, port or secure changes); empty string clears it",
+    ),
   fromName: z.string().optional(),
   fromEmail: z.string().email().max(MAX_EMAIL_LENGTH).optional(),
   replyTo: z
@@ -140,7 +149,7 @@ export const espTools = (): SendLitMcpTool[] => [
     operationId: "settings.esps.update",
     risk: "write",
     description:
-      "Creates or updates the team's *default* ESP (SMTP) configuration — an alias over the first/default row in the team's ESP collection (see `create_esp`/`update_esp` for named, non-default configurations). Works with any provider that exposes an SMTP relay (SendGrid, Mailgun, Postmark, SES, Resend, or a custom/self-hosted SMTP server). Omit `password` to keep the existing secret; send an empty string to clear it.",
+      "Creates or updates the team's *default* ESP (SMTP) configuration — an alias over the first/default row in the team's ESP collection (see `create_esp`/`update_esp` for named, non-default configurations). Works with any provider that exposes an SMTP relay (SendGrid, Mailgun, Postmark, SES, Resend, or a custom/self-hosted SMTP server). Omit `password` to keep the existing secret, unless `host`, `port` or `secure` changes; send an empty string to clear it.",
     inputSchema: z.object(connectionFields),
     outputSchema: espConfigSchema,
     annotations: { openWorldHint: false },
@@ -289,7 +298,7 @@ export const espTools = (): SendLitMcpTool[] => [
     operationId: "settings.esps.update",
     risk: "write",
     description:
-      "Updates a team-owned ESP configuration by its ESP ID. Omit `password` to keep the existing secret; send an empty string to clear it.",
+      "Updates a team-owned ESP configuration by its ESP ID. Omit `password` to keep the existing secret, unless `host`, `port` or `secure` changes; send an empty string to clear it.",
     inputSchema: z.object({
       espId: z.string().min(1),
       name: z.string().trim().min(1).max(100).optional(),

@@ -283,6 +283,15 @@ describe("MCP ESP tools", () => {
     });
   });
 
+  it("asks for the password when the server changes", async () => {
+    mocks.updateEspConfig.mockRejectedValue(new Error("esp_password_required"));
+    await expect(
+      call("update_esp", { espId: "esp_2", host: "smtp2.example.com" }),
+    ).resolves.toMatchObject({
+      error: { safeDetails: { reason: "esp_password_required" } },
+    });
+  });
+
   it("needs the esp:write scope to change an ESP over OAuth", async () => {
     const readOnly = { ...oauth, scopes: ["esp:read"] };
     await expect(call("create_esp", { name: "x" }, readOnly)).resolves.toMatchObject({
