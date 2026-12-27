@@ -7,7 +7,7 @@
       "devDependencies": {
         "@biomejs/biome": "2.5.12",
         "@changesets/cli": "^2.31.0",
-        "@types/bun": "1.4.4",
+        "@types/bun": "1.5.0",
         "husky": "^9.1.7",
         "typescript": "5.9.3",
       },
@@ -20,11 +20,11 @@
         "@aws-sdk/client-sesv2": "3.1177.0",
         "@better-auth/cimd": "1.7.22",
         "@better-auth/oauth-provider": "1.7.22",
-        "@codelitdev/billing": "0.20.0",
-        "@codelitdev/mcp-server-kit": "0.20.0",
-        "@codelitdev/oauth-server-kit": "0.20.0",
-        "@codelitdev/observability": "0.20.0",
-        "@codelitdev/platform": "0.20.0",
+        "@codelitdev/billing": "0.22.0",
+        "@codelitdev/mcp-server-kit": "0.22.0",
+        "@codelitdev/oauth-server-kit": "0.22.0",
+        "@codelitdev/observability": "0.22.0",
+        "@codelitdev/platform": "0.22.0",
         "@modelcontextprotocol/node": "^2.0.0",
         "@modelcontextprotocol/server": "^2.0.0",
         "@sendlit/api-contract": "workspace:*",
@@ -54,7 +54,7 @@
       },
       "devDependencies": {
         "@better-auth/core": "1.7.22",
-        "@codelitdev/platform-conformance": "0.20.0",
+        "@codelitdev/platform-conformance": "0.22.0",
         "@electric-sql/pglite": "0.5.8",
         "@modelcontextprotocol/client": "^2.0.0",
         "@sendlit/test-utils": "workspace:*",
@@ -73,8 +73,8 @@
       "name": "@sendlit/web",
       "version": "0.1.0",
       "dependencies": {
-        "@codelitdev/design-system": "0.20.0",
-        "@codelitdev/observability": "0.20.0",
+        "@codelitdev/design-system": "0.22.0",
+        "@codelitdev/observability": "0.22.0",
         "@radix-ui/react-alert-dialog": "^1.1.18",
         "@radix-ui/react-dialog": "^1.1.18",
         "@radix-ui/react-label": "^2.1.11",
@@ -106,7 +106,7 @@
         "@sendlit/test-utils": "workspace:*",
         "@tailwindcss/postcss": "^4.3.2",
         "@testing-library/react": "^16.3.2",
-        "@types/bun": "1.4.4",
+        "@types/bun": "1.5.0",
         "@types/node": "^22.20.0",
         "@types/papaparse": "^5.5.2",
         "@types/react": "^19.2.17",
@@ -229,7 +229,7 @@
         "@happy-dom/global-registrator": "21.0.4",
       },
       "devDependencies": {
-        "@types/bun": "1.4.4",
+        "@types/bun": "1.5.0",
         "typescript": "5.9.3",
       },
     },
@@ -452,19 +452,19 @@
 
     "@changesets/write": ["@changesets/write@0.4.0", "", { "dependencies": { "@changesets/types": "^6.1.0", "fs-extra": "^7.0.1", "human-id": "^4.1.1", "prettier": "^2.7.1" } }, "sha512-CdTLvIOPiCNuH71pyDu3rA+Q0n65cmAbXnwWH84rKGiFumFzkmHNT8KHTMEchcxN+Kl8I54xGUhJ7l3E7X396Q=="],
 
-    "@codelitdev/billing": ["@codelitdev/billing@0.20.0", "", { "dependencies": { "drizzle-orm": "^0.45.2", "nanoid": "^5.1.6", "zod": "^3.25.76" }, "peerDependencies": { "dodopayments": "^2.48.0" }, "optionalPeers": ["dodopayments"], "bin": { "codelit-billing": "bin/codelit-billing.js" } }, "sha512-UMQJKYO42dPjOFHIaddJRtv2uwf3aXDRusRhnzbfc7rSc68qVWF2tQKP1h535ASTVCTQTjmn4Puqwqt2PjAKLQ=="],
+    "@codelitdev/billing": ["@codelitdev/billing@0.22.0", "", { "dependencies": { "drizzle-orm": "^0.45.2", "nanoid": "^5.1.6", "zod": "^3.25.76" }, "peerDependencies": { "dodopayments": "^2.48.0" }, "optionalPeers": ["dodopayments"], "bin": { "codelit-billing": "bin/codelit-billing.js" } }, "sha512-AXC7Zz6ZRsTDDPI39OZCFNT8uwzkXoZSMMfqjSYCIXTW4LAsSgFH80mWnrF9TrOk6eQG3mBYV/+KFQ1FuDCdCQ=="],
 
-    "@codelitdev/design-system": ["@codelitdev/design-system@0.20.0", "", { "peerDependencies": { "react": ">=18", "react-dom": ">=18" } }, "sha512-VzO+IMZ21pHDzag9Y33T3T96ynxCMxIZuR9+E23drvJ18CJzQ72Dt9kQ2IrBh2zqcch5F15jURsReXP37/mKaw=="],
+    "@codelitdev/design-system": ["@codelitdev/design-system@0.22.0", "", { "peerDependencies": { "react": ">=18", "react-dom": ">=18" } }, "sha512-f8F53adZtUACAs8z2qW+li30KuK36SYI6S5p3zScV+FG0iTFjxrzCqLLfqzsu1lCviyyySzI5R/utJWmr7xypQ=="],
 
-    "@codelitdev/mcp-server-kit": ["@codelitdev/mcp-server-kit@0.20.0", "", { "dependencies": { "@modelcontextprotocol/server": "^2.4.0", "zod": "^3.25.76", "zod-to-json-schema": "^3.25.2" }, "peerDependencies": { "@codelitdev/platform": ">=0.20.0" } }, "sha512-qFv3aWm5VQvwVG8Ml/PWGkaeiTAdgHv5VU7V9drbZRKkRVkTzDHyt4hcaYKVUYCb0/aFMYCi1I+/CrbpEdrwmA=="],
+    "@codelitdev/mcp-server-kit": ["@codelitdev/mcp-server-kit@0.22.0", "", { "dependencies": { "@modelcontextprotocol/server": "^2.4.0", "zod": "^3.25.76", "zod-to-json-schema": "^3.25.2" }, "peerDependencies": { "@codelitdev/platform": ">=0.22.0" } }, "sha512-qT3oWBrxJn8xfGdpQLoyBa4PnCab0BsI0CLpFE7SH6SUmQns6LCs/ItaxyvJK1YnA2MFQCBrWxEY4OfMIi1ziA=="],
 
-    "@codelitdev/oauth-server-kit": ["@codelitdev/oauth-server-kit@0.20.0", "", { "peerDependencies": { "@better-auth/oauth-provider": "^1.7.16", "better-auth": "^1.7.16", "express": "^4.21.2" } }, "sha512-9U1VL48X7+TGms2IR9b7Gb+9o/fgCSZRHCKoVOzTPP/JWTImKnd40NEG8cOMwyX2omlyergvWWe8gmNLF1WzOA=="],
+    "@codelitdev/oauth-server-kit": ["@codelitdev/oauth-server-kit@0.22.0", "", { "peerDependencies": { "@better-auth/oauth-provider": "^1.7.16", "better-auth": "^1.7.16", "express": "^4.21.2" } }, "sha512-P9H6tCm6MSD3HXOH/iBr+E41Si/bDjXSMsF99CeshmofzHvi3G80LCzLFQbsqfclZGimIEWSyzuQDHnolcO/VA=="],
 
-    "@codelitdev/observability": ["@codelitdev/observability@0.20.0", "", { "dependencies": { "pino": "^9.6.0" }, "peerDependencies": { "express": "^4.21.2", "posthog-js": "^1.200.0", "posthog-node": "^4.0.0" }, "optionalPeers": ["express", "posthog-js", "posthog-node"] }, "sha512-EJBgehWXjfjQxkCBoGO/Gs1IpoJuMSwAavF+vHxjFirsnVCyD+i7jW7o0t7BRQg6L7utdOpfcOvicO+pXZhe3g=="],
+    "@codelitdev/observability": ["@codelitdev/observability@0.22.0", "", { "dependencies": { "pino": "^9.6.0" }, "peerDependencies": { "express": "^4.21.2", "posthog-js": "^1.200.0", "posthog-node": "^4.0.0" }, "optionalPeers": ["express", "posthog-js", "posthog-node"] }, "sha512-m+J9O7YtXnq6D3yQq5NB9GmR6ZYGWZransMQDXfgoUEWob0u+KSgrzwqA9DZkeDWyRVu+y+MwJxAjp9vnlbUKQ=="],
 
-    "@codelitdev/platform": ["@codelitdev/platform@0.20.0", "", { "dependencies": { "tldts": "7.4.19" }, "peerDependencies": { "@codelitdev/billing": ">=0.20.0", "drizzle-orm": "^0.45.2" }, "optionalPeers": ["@codelitdev/billing", "drizzle-orm"] }, "sha512-I/ScsL8RVNVKwIhZbpS3UeEWcCTA+TjnkKkgzujQRe4t/JNQM4ZKs3sHsSxOfWnhpgSMKeA1l6NJj5wDmFWUhQ=="],
+    "@codelitdev/platform": ["@codelitdev/platform@0.22.0", "", { "dependencies": { "tldts": "7.4.19" }, "peerDependencies": { "@codelitdev/billing": ">=0.22.0", "drizzle-orm": "^0.45.2" }, "optionalPeers": ["@codelitdev/billing", "drizzle-orm"] }, "sha512-BZRL4SRcwo5B4mFdj1ODdb7hJx9EZPtGB4YRHXPA4NBjaJa7/DdTqXTRqJZf3jCAmTgJLbzU5q4/pIMI1m64zg=="],
 
-    "@codelitdev/platform-conformance": ["@codelitdev/platform-conformance@0.20.0", "", { "peerDependencies": { "@codelitdev/platform": ">=0.20.0" } }, "sha512-Lp01YAb0tXUpGhdka6/T8RhOfzY5gv3jQQK0/baFzlg1mWSQy7K+bIRtj6y5q3j4uUvIe6zowsYfdkCW6tbdeA=="],
+    "@codelitdev/platform-conformance": ["@codelitdev/platform-conformance@0.22.0", "", { "peerDependencies": { "@codelitdev/platform": ">=0.22.0" } }, "sha512-8WIF5Ar6B56rISBEiZpyVyaspLNbCJWf9MmbZ9xZvmyA6aS0zTWXKpsb7T6RhBGAnUR/RF4qrGTpyCQtLOqA6A=="],
 
     "@csstools/color-helpers": ["@csstools/color-helpers@5.1.0", "", {}, "sha512-S11EXWJyy0Mz5SYvRmY8nJYTFFd1LCNV+7cXyAgQtOOuzb4EsgfqDufL+9esx72/eLhsRdGZwaldu/h+E4t4BA=="],
 
@@ -936,7 +936,7 @@
 
     "@types/body-parser": ["@types/body-parser@1.19.6", "", { "dependencies": { "@types/connect": "*", "@types/node": "*" } }, "sha512-HLFeCYgz89uk22N5Qg3dvGvsv46B8GLvKKo1zKG4NybA8U2DiEO3w9lqGg29t/tfLRJpJ6iQxnVw4OnB7MoM9g=="],
 
-    "@types/bun": ["@types/bun@1.4.4", "", { "dependencies": { "bun-types": "1.4.4" } }, "sha512-9wkRDXUXK124pEnAutE6n/l18j+i9GC5IAHK8TmX/2nlySETmky0OU6yL5U8pW1AoKh++AN9auDCr647BfurjQ=="],
+    "@types/bun": ["@types/bun@1.5.0", "", { "dependencies": { "bun-types": "1.5.0" } }, "sha512-0M9ZFP/obsQnRCvch2JAtu4i4NOCs3Joij6C/vIeAnAql2Af90NZbgrFIOY/5KCZPQ0ModYyEfF6iCD95zsawQ=="],
 
     "@types/connect": ["@types/connect@3.4.38", "", { "dependencies": { "@types/node": "*" } }, "sha512-K6uROf1LD88uDQqJCktA4yzL1YYAK6NgfsI0v/mTgyPKWsX1CnJ0XPSDhViejru1GcRkLWb8RlzFYJRqGUbaug=="],
 
@@ -1076,7 +1076,7 @@
 
     "bullmq": ["bullmq@5.81.5", "", { "dependencies": { "cron-parser": "4.9.0", "ioredis": "5.11.1", "msgpackr": "2.0.5", "node-abort-controller": "3.1.1", "semver": "7.8.5", "tslib": "2.8.1" }, "peerDependencies": { "redis": ">=5.0.0" }, "optionalPeers": ["redis"] }, "sha512-pW7pFc/X+9AEIx91TWTdIpZ1icfbJnA0unsyzD7VICjCUw8a3qedSjej5dxxn6LjfM1kr2jvalOCGbCmoA5Kxg=="],
 
-    "bun-types": ["bun-types@1.4.4", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-yjrJh5oGX7mMPKGd19YXyIjmEuj4G4zNC30bs7PM9Az7NQ3ndF3j6hbeRdvJTRQEhJ/FYQwW0a2moweEi2hMxQ=="],
+    "bun-types": ["bun-types@1.5.0", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-HRxf3tNMrtEtkN0nxmBQYyMGxXufB67mFDxuDqxjvBsPsl7w1sdegPZbB7m8I57YhK+wMCNQt3yaKI4NFATr6w=="],
 
     "bundle-name": ["bundle-name@4.1.1", "", { "dependencies": { "run-applescript": "^7.0.0" } }, "sha512-DdH81/zPLVS11EUgWq3tEu/xn+EzljlMYooDNdzWEnFha3R3NBMpMV1UqYIpjYHV/SgpFKMIX1Oh7o06SjM/oA=="],
 
