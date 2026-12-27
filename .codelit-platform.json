@@ -4,7 +4,7 @@
         "name": "SendLit",
         "slug": "sendlit"
     },
-    "cliVersion": "0.20.0",
+    "cliVersion": "0.22.0",
     "capabilities": [
         "auth",
         "mcp",
@@ -12,7 +12,7 @@
         "billing"
     ],
     "managedFiles": {
-        ".github/workflows/platform-conformance.yml": "3e45c0214d4ceb8a7c0540574bb700d0f6bc07a528f5afc4a3ab8e32107a5836"
+        ".github/workflows/platform-conformance.yml": "80f0657c45d97d2094734d3f10500d399ae0cb4baae351035b165763f4aced4b"
     },
     "productOwnedGlobs": [
         "apps/**",
