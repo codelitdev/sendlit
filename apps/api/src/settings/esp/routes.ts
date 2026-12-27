@@ -8,6 +8,13 @@ import { invalidateEspTransport, invalidateTeamTransport } from "../../mail/tran
 import { effectiveDailySendLimit, warmupState } from "../../mail/warmup";
 import { captureEvent } from "../../observability";
 import { canManageTeamEsp as canManageTeamEspFor } from "../../team/authority";
+import {
+  type ConnectedEsp,
+  connectEsp,
+  espConnectErrorHttp,
+  replaceEspKey,
+  runEspSetup,
+} from "./connect";
 import { isEspDeleteBlocker } from "./delete-blockers";
 import {
   checkAndRememberDomainAuthentication,
@@ -33,6 +40,7 @@ function toPublicShape(config: EspConfig) {
     espId: config.espId,
     name: config.name,
     provider: config.provider,
+    connectionType: config.connectionType as "smtp" | "api_key",
     host: config.host,
     port: config.port,
     secure: config.secure,
@@ -126,6 +134,65 @@ const collectionImpl = s.router(contract.settings.esps, {
     captureUpsert(config, "settings.esps.create");
     return { status: 201, body: toPublicShape(config) };
   },
+  connect: async ({ body, req }) => {
+    const teamId = (req as any).teamId;
+    if (!(await canManageTeamEsp(req))) {
+      return { status: 403, body: { error: "team_esp_disabled" } };
+    }
+    let connected: ConnectedEsp;
+    try {
+      connected = await connectEsp({ ownerScope: "team", teamId }, body);
+    } catch (error) {
+      const mapped = espConnectErrorHttp(error);
+      if (mapped) return mapped as any;
+      throw error;
+    }
+    invalidateTeamTransport(teamId);
+    captureUpsert(connected.esp, "settings.esps.connect");
+    return {
+      status: 201,
+      body: { esp: toPublicShape(connected.esp), setup: connected.setup },
+    };
+  },
+  replaceKey: async ({ params, body, req }) => {
+    const teamId = (req as any).teamId;
+    if (!(await canManageTeamEsp(req))) {
+      return { status: 403, body: { error: "team_esp_disabled" } };
+    }
+    let connected: ConnectedEsp | null;
+    try {
+      connected = await replaceEspKey(
+        { ownerScope: "team", teamId },
+        params.espId,
+        body.credentials,
+      );
+    } catch (error) {
+      const mapped = espConnectErrorHttp(error);
+      if (mapped) return mapped as any;
+      throw error;
+    }
+    if (!connected) return { status: 404, body: { error: "ESP not found" } };
+    invalidateEspTransport(teamId, connected.esp.id);
+    captureUpsert(connected.esp, "settings.esps.replace_key");
+    return {
+      status: 200,
+      body: { esp: toPublicShape(connected.esp), setup: connected.setup },
+    };
+  },
+  setup: async ({ params, req }) => {
+    if (!(await canManageTeamEsp(req))) {
+      return { status: 403, body: { error: "team_esp_disabled" } };
+    }
+    const config = await getEspConfigByEspId((req as any).teamId, params.espId);
+    if (!config) return { status: 404, body: { error: "ESP not found" } };
+    try {
+      return { status: 200, body: await runEspSetup(config) };
+    } catch (error) {
+      const mapped = espConnectErrorHttp(error);
+      if (mapped) return mapped as any;
+      throw error;
+    }
+  },
   domainAuthentication: async ({ params, query, req }) => {
     const config = await getEspConfigByEspId((req as any).teamId, params.espId);
     if (!config) return { status: 404, body: { error: "ESP not found" } };
@@ -150,7 +217,7 @@ const collectionImpl = s.router(contract.settings.esps, {
     try {
       config = await updateEspConfig(teamId, params.espId, body);
     } catch (error: any) {
-      if (error.message === "esp_password_required") {
+      if (["esp_password_required", "esp_managed_by_key"].includes(error.message)) {
         return { status: 422, body: { error: error.message } };
       }
       if (error.message === "invalid_lifecycle_transition") {

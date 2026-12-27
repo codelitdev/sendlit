@@ -50,6 +50,11 @@ tool.
 | Mailgun | `include:mailgun.org` in your domain's SPF record | TXT record at the selector Mailgun shows |
 | Other SMTP | Your mail server's SPF record | Your mail server's DKIM selector |
 
+With an SES ESP connected [with an access key](/docs/email-marketing/connect-your-esp#amazon-ses),
+SendLit registers the domain, uses `bounce.<domain>` as its MAIL FROM domain and
+shows the exact DKIM records with their values. The rest of this section is for
+SES ESPs that use SMTP credentials.
+
 For SES, SendLit reads the region from the SMTP host
 (`email-smtp.<region>.amazonaws.com`). SES names its DKIM records with random
 tokens, so SendLit can't find them on its own: paste one token (or a whole

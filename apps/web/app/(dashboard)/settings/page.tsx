@@ -801,6 +801,7 @@ export default function SettingsPage() {
                 }
                 await load();
               }}
+              onChanged={load}
             />
             <DomainAuthenticationDialog
               esp={domainAuthEsp}

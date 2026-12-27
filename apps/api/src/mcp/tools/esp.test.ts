@@ -13,6 +13,7 @@ const mocks = {
   invalidateEspTransport: vi.fn(),
   invalidateTeamTransport: vi.fn(),
   testEspConfig: vi.fn(),
+  runEspSetup: vi.fn(),
   isTeamAdminOrKey: vi.fn(),
   canManageTeamEsp: vi.fn(),
 };
@@ -37,6 +38,13 @@ mock.module("../../mail/transport", () => ({
 mock.module("../../team/authority", () => ({
   isTeamAdminOrKey: mocks.isTeamAdminOrKey,
   canManageTeamEsp: mocks.canManageTeamEsp,
+}));
+mock.module("../../settings/esp/connect", () => ({
+  runEspSetup: mocks.runEspSetup,
+  espConnectErrorHttp: (error: Error) =>
+    error.message === "esp_not_connected_with_key"
+      ? { status: 409, body: { error: error.message } }
+      : null,
 }));
 mock.module("../../settings/esp/test", () => ({ testEspConfig: mocks.testEspConfig }));
 
@@ -81,6 +89,7 @@ describe("MCP ESP tools", () => {
       "delete_esp",
       "activate_esp",
       "retire_esp",
+      "run_esp_setup",
       "test_esp",
     ]);
     for (const tool of tools.values()) expect(tool.title).toBeTruthy();
@@ -109,6 +118,22 @@ describe("MCP ESP tools", () => {
     expect(mocks.invalidateTeamTransport).toHaveBeenCalledWith("team-1");
     expect(result).toMatchObject({ provider: "smtp", hasPassword: true });
     expect(result).not.toHaveProperty("encryptedSecret");
+  });
+
+  it("runs setup but never takes a provider API key", async () => {
+    mocks.getEspConfigByEspId.mockResolvedValue({ espId: "esp_1" });
+    mocks.runEspSetup.mockRejectedValueOnce(new Error("esp_not_connected_with_key"));
+    await expect(call("run_esp_setup", { espId: "esp_1" })).resolves.toMatchObject({
+      error: {
+        code: "conflict",
+        safeDetails: { reason: "esp_not_connected_with_key" },
+      },
+    });
+    for (const tool of tools.values()) {
+      expect(JSON.stringify(Object.keys((tool.inputSchema as any).shape))).not.toMatch(
+        /accessKey|secretAccessKey|credentials/,
+      );
+    }
   });
 
   it("requires an explicit destination for API-key test sends", async () => {

@@ -99,6 +99,33 @@ Plan limits and billing mutations use the same stable codes on REST and MCP:
 
 Limit errors include `plan`, `usage`, `limit`, `requiredPlan`, and `upgradeUrl`. MCP tools return the same object in `structuredContent` instead of `internal_error`.
 
+## Errors when connecting an ESP with an API key
+
+| Status | Error                               | Meaning                                                                                   |
+| ------ | ----------------------------------- | ----------------------------------------------------------------------------------------- |
+| `422`  | `esp_key_invalid`                   | The provider refused the key. Nothing was saved.                                           |
+| `422`  | `from_email_missing`                | The ESP has no From address, and setup needs its domain.                                   |
+| `409`  | `esp_managed_by_key`                | The ESP is connected with an API key. Send host, port, `secure`, username and password together to move it to SMTP. |
+| `409`  | `esp_not_connected_with_key`        | Setup only runs for an ESP connected with an API key.                                      |
+| `409`  | `esp_management_credentials_in_use` | Teams' own sending domains still use the mailbox's key.                                    |
+| `502`  | `esp_provider_unavailable`          | The provider could not be reached. Nothing was saved.                                      |
+
+Setup itself doesn't fail the request. Each step in the response's `setup` has a
+`status` (`done`, `skipped` or `failed`) and, unless it is done, a `code`:
+
+| Code                   | Meaning                                                                        |
+| ---------------------- | ------------------------------------------------------------------------------ |
+| `permission_missing`   | The key lacks the permission named in `permission`.                             |
+| `key_invalid`          | The provider no longer accepts the key.                                         |
+| `provider_limit`       | The provider account reached a limit.                                           |
+| `provider_unavailable` | The provider could not be reached. Run setup again.                             |
+| `setup_failed`         | The provider refused the step for another reason.                               |
+| `domain_not_ready`     | Skipped, because the sending domain step failed.                                |
+| `configured_manually`  | Skipped, because bounce notifications were already set up by hand.              |
+| `public_url_required`  | Skipped, because SendLit has no public HTTPS address.                           |
+
+See [Connect your email provider](/docs/email-marketing/connect-your-esp).
+
 ## Team sending-domain errors
 
 Setting a team's own sending domain on a shared mailbox can return

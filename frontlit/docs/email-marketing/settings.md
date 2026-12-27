@@ -4,7 +4,10 @@ description: Configure the team's email sending provider.
 nav_order: 70
 ---
 
-Each team can configure its own SMTP provider. The API never returns stored passwords or secrets.
+Each team can connect its own email provider. Amazon SES connects with an access
+key and sets itself up; other providers use SMTP. See
+[Connect your email provider](/docs/email-marketing/connect-your-esp). The API never returns stored
+passwords, keys or secrets.
 
 Each ESP has a from name and from email, and an optional **reply-to** address.
 When set, broadcasts, sequences and transactional email sent through the ESP
@@ -14,6 +17,9 @@ carry a `Reply-To` header, so replies reach that inbox (for example
 reply-to on the team's grant.
 
 ## Port and TLS
+
+This applies to ESPs connected with SMTP credentials. With an API key, SendLit
+sets the connection itself and always requires encryption.
 
 Most providers accept SMTP on port **587**: leave **Use TLS** off and SendLit
 upgrades the connection with STARTTLS, so it's still encrypted. Turn **Use TLS**
@@ -73,7 +79,7 @@ Changing an ESP's host, port or TLS setting needs its password again, so a
 saved password is only ever used with the server it was entered for. Other
 edits keep it.
 
-Retiring an ESP is final. SendLit deletes its password; the ESP's reports and
+Retiring an ESP is final. SendLit deletes its password and API key; the ESP's reports and
 history stay.
 
 ## Testing
@@ -82,4 +88,4 @@ Use the test send endpoint after configuring settings to verify delivery before 
 
 ## Bounce and complaint feedback
 
-Each ESP can report bounces and spam complaints back to SendLit, which then suppresses those addresses automatically. Open the ESP's delivery feedback settings, copy its webhook URL into your provider, and enter the value the provider asks for. Resend, Postmark, SendGrid, and Mailgun use a webhook signing secret or key; Amazon SES uses an SNS topic ARN. See [Bounce and complaint feedback](/docs/email-marketing/delivery-feedback) for each provider's setup. Changing these settings needs a team admin.
+Each ESP can report bounces and spam complaints back to SendLit, which then suppresses those addresses automatically. Open the ESP's delivery feedback settings, copy its webhook URL into your provider, and enter the value the provider asks for. Resend, Postmark, SendGrid, and Mailgun use a webhook signing secret or key; Amazon SES uses an SNS topic ARN, which SendLit sets up for you when the ESP is connected with an access key. See [Bounce and complaint feedback](/docs/email-marketing/delivery-feedback) for each provider's setup. Changing these settings needs a team admin.

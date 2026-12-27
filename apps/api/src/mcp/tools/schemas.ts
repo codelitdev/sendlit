@@ -186,6 +186,7 @@ export const espConfigSchema = z.object({
   espId: z.string(),
   name: z.string(),
   provider: z.enum(espProviders),
+  connectionType: z.enum(["smtp", "api_key"]),
   host: z.string(),
   port: z.number(),
   secure: z.boolean(),

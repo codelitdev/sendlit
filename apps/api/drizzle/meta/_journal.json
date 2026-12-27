@@ -288,6 +288,13 @@
       "when": 1798378968489,
       "tag": "0040_clear_retired_esp_passwords",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1798387564683,
+      "tag": "0041_esp_api_key_connection",
+      "breakpoints": true
     }
   ]
 }

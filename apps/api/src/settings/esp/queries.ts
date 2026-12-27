@@ -1,4 +1,4 @@
-import type { DomainAuthentication } from "@sendlit/api-contract";
+import type { DomainAuthentication, EspKeyCredentials } from "@sendlit/api-contract";
 import { and, asc, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
 import { db } from "../../db/client";
 import {
@@ -12,12 +12,25 @@ import {
   teamDeliverySettings,
   transactionalEmails,
 } from "../../db/schema";
+import {
+  encryptManagementCredentials,
+  managementCredentialsOf,
+} from "../../delivery/domain-providers";
 import { cancelQueuedWorkForGrantInTransaction } from "../../delivery/queries";
 import { releaseReservedQuotaForGrantInTransaction } from "../../delivery/quota";
-import { releaseTeamSendingDomains } from "../../delivery/team-sending-domain";
+import {
+  hasTeamSendingDomains,
+  releaseTeamSendingDomains,
+} from "../../delivery/team-sending-domain";
 import { warmupValues } from "../../mail/warmup";
 import { decryptSecret, encryptSecret } from "../../utils/secret-crypto";
-import { checkDomainAuthentication } from "./domain-auth";
+import {
+  checkDomainAuthentication,
+  type ProviderDomainRecords,
+  sendingDomainOf,
+} from "./domain-auth";
+import { sesDomainRecords } from "./ses-setup";
+import { sesSmtpConnection } from "./ses-smtp";
 
 export type EspConfig = typeof espConfigs.$inferSelect;
 export type EspOwnerScope = "organization" | "team";
@@ -173,12 +186,136 @@ export async function resolveEspConfig(
   return espId ? getEspConfigByEspId(teamId, espId) : getEspConfig(teamId);
 }
 
+/** The team or organization an ESP belongs to, by internal id. */
+export type EspOwner =
+  | { ownerScope: "team"; teamId: string }
+  | { ownerScope: "organization"; organizationId: string };
+
+export function getOwnedEspConfig(
+  owner: EspOwner,
+  espId: string,
+): Promise<EspConfig | null> {
+  return owner.ownerScope === "team"
+    ? getEspConfigByEspId(owner.teamId, espId)
+    : getOrganizationEspConfigByEspId(owner.organizationId, espId);
+}
+
+function ownedBy(owner: EspOwner, espId: string) {
+  return and(
+    eq(espConfigs.ownerScope, owner.ownerScope),
+    owner.ownerScope === "team"
+      ? eq(espConfigs.teamId, owner.teamId)
+      : eq(espConfigs.organizationId, owner.organizationId),
+    eq(espConfigs.espId, espId),
+  );
+}
+
+/** The columns an API key sets: the SMTP connection derived from it, and the
+ * key itself, kept apart so that sending never reads it. */
+function keyConnectionValues(credentials: EspKeyCredentials) {
+  const { provider, ...key } = credentials;
+  const { password, ...connection } = sesSmtpConnection(key);
+  return {
+    provider,
+    connectionType: "api_key",
+    ...connection,
+    encryptedSecret: encryptedSecretForInput(password),
+    encryptedManagementSecret: encryptManagementCredentials(key),
+  };
+}
+
+/** Values that make an ESP a draft again, to be tested before it sends. */
+function untestedValues(existing: EspConfig) {
+  return {
+    secretVersion: existing.secretVersion + 1,
+    lastTestedAt: null,
+    lastTestStatus: null,
+    lastTestError: null,
+    status: "draft",
+  };
+}
+
+export async function insertKeyEspConfig(
+  owner: EspOwner,
+  input: { name: string; fromName?: string; fromEmail: string; replyTo?: string },
+  credentials: EspKeyCredentials,
+): Promise<EspConfig> {
+  const [row] = await db
+    .insert(espConfigs)
+    .values({
+      ...owner,
+      ...keyConnectionValues(credentials),
+      name: input.name,
+      fromName: input.fromName || null,
+      fromEmail: input.fromEmail,
+      replyTo: input.replyTo || null,
+    })
+    .returning();
+  return row;
+}
+
+/** Null when the owner has no such ESP. Throws `invalid_lifecycle_transition`
+ * for a retired one. */
+export async function replaceOwnedEspKey(
+  owner: EspOwner,
+  espId: string,
+  credentials: EspKeyCredentials,
+): Promise<EspConfig | null> {
+  return db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(espConfigs)
+      .where(ownedBy(owner, espId))
+      .limit(1)
+      .for("update");
+    if (!existing) return null;
+    if (existing.status === "retired") {
+      throw new Error("invalid_lifecycle_transition");
+    }
+    const [updated] = await tx
+      .update(espConfigs)
+      .set({
+        ...keyConnectionValues(credentials),
+        ...untestedValues(existing),
+        updatedAt: new Date(),
+      })
+      .where(eq(espConfigs.id, existing.id))
+      .returning();
+    if (existing.provider !== credentials.provider) {
+      await retireFeedbackConnection(tx, existing.id);
+    } else {
+      await forgetSesConfigurationSet(tx, existing.id);
+    }
+    return updated;
+  });
+}
+
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** The set may not exist for another key's account or region, and SES refuses
+ * mail that names a missing one. Setup saves it again. */
+async function forgetSesConfigurationSet(tx: Transaction, espConfigId: string) {
+  await tx
+    .update(espFeedbackConnections)
+    .set({ sesConfigurationSet: null, updatedAt: new Date() })
+    .where(eq(espFeedbackConnections.espConfigId, espConfigId));
+}
+
+async function retireFeedbackConnection(tx: Transaction, espConfigId: string) {
+  await tx
+    .update(espFeedbackConnections)
+    .set({ status: "retiring", updatedAt: new Date() })
+    .where(
+      and(
+        eq(espFeedbackConnections.espConfigId, espConfigId),
+        ne(espFeedbackConnections.status, "retiring"),
+        ne(espFeedbackConnections.status, "disabled"),
+      ),
+    );
+}
+
 async function createOwnedEspConfig(
-  owner: {
-    ownerScope: EspOwnerScope;
-    organizationId?: string;
-    teamId?: string;
-  },
+  owner: EspOwner,
   input: CreateEspConfigInput,
 ): Promise<EspConfig> {
   const [row] = await db
@@ -245,37 +382,55 @@ function redirectsSavedPassword(
   );
 }
 
-/** Throws `invalid_lifecycle_transition` for a retired ESP and
- * `esp_password_required` when the SMTP server changes without a password. */
+/** Whether the update takes an API-key ESP off its key. SendLit runs that
+ * connection, so it can only be replaced as a whole: throws
+ * `esp_managed_by_key` when some of the SMTP settings are missing. */
+function switchesToSmtp(existing: EspConfig, input: UpdateEspConfigInput): boolean {
+  if (existing.connectionType !== "api_key") return false;
+  const changes =
+    (input.provider !== undefined && input.provider !== existing.provider) ||
+    (input.host !== undefined && input.host !== existing.host) ||
+    (input.port !== undefined && input.port !== existing.port) ||
+    (input.secure !== undefined && input.secure !== existing.secure) ||
+    (input.username !== undefined && input.username !== existing.username) ||
+    input.password !== undefined;
+  if (!changes) return false;
+  if (
+    input.host === undefined ||
+    input.port === undefined ||
+    input.secure === undefined ||
+    !input.username ||
+    !input.password
+  ) {
+    throw new Error("esp_managed_by_key");
+  }
+  return true;
+}
+
+/** Throws `invalid_lifecycle_transition` for a retired ESP,
+ * `esp_password_required` when the SMTP server changes without a password,
+ * `esp_managed_by_key` (see `switchesToSmtp`) and
+ * `esp_management_credentials_in_use` when that would remove a key teams' own
+ * domains still need. */
 async function updateOwnedEspConfig(
-  owner: {
-    ownerScope: EspOwnerScope;
-    organizationId?: string;
-    teamId?: string;
-  },
+  owner: EspOwner,
   espId: string,
   input: UpdateEspConfigInput,
 ): Promise<EspConfig | null> {
   return db.transaction(async (tx) => {
-    const ownerPredicate =
-      owner.ownerScope === "organization"
-        ? eq(espConfigs.organizationId, owner.organizationId!)
-        : eq(espConfigs.teamId, owner.teamId!);
     const [existing] = await tx
       .select()
       .from(espConfigs)
-      .where(
-        and(
-          eq(espConfigs.ownerScope, owner.ownerScope),
-          ownerPredicate,
-          eq(espConfigs.espId, espId),
-        ),
-      )
+      .where(ownedBy(owner, espId))
       .limit(1)
       .for("update");
     if (!existing) return null;
     if (existing.status === "retired") {
       throw new Error("invalid_lifecycle_transition");
+    }
+    const leavesKey = switchesToSmtp(existing, input);
+    if (leavesKey && (await hasTeamSendingDomains(existing.id, tx))) {
+      throw new Error("esp_management_credentials_in_use");
     }
     if (redirectsSavedPassword(existing, input)) {
       throw new Error("esp_password_required");
@@ -300,12 +455,10 @@ async function updateOwnedEspConfig(
     if (input.dailySendLimit !== undefined)
       values.dailySendLimit = input.dailySendLimit;
     Object.assign(values, warmupValues(input.warmupTargetDailyVolume, existing));
-    if (invalidatesTest) {
-      values.secretVersion = existing.secretVersion + 1;
-      values.lastTestedAt = null;
-      values.lastTestStatus = null;
-      values.lastTestError = null;
-      if (existing.status !== "draft") values.status = "draft";
+    if (invalidatesTest) Object.assign(values, untestedValues(existing));
+    if (leavesKey) {
+      values.connectionType = "smtp";
+      values.encryptedManagementSecret = null;
     }
 
     const [updated] = await tx
@@ -315,16 +468,9 @@ async function updateOwnedEspConfig(
       .returning();
 
     if (input.provider !== undefined && input.provider !== existing.provider) {
-      await tx
-        .update(espFeedbackConnections)
-        .set({ status: "retiring", updatedAt: new Date() })
-        .where(
-          and(
-            eq(espFeedbackConnections.espConfigId, existing.id),
-            ne(espFeedbackConnections.status, "retiring"),
-            ne(espFeedbackConnections.status, "disabled"),
-          ),
-        );
+      await retireFeedbackConnection(tx, existing.id);
+    } else if (leavesKey) {
+      await forgetSesConfigurationSet(tx, existing.id);
     }
     return updated;
   });
@@ -562,6 +708,8 @@ export interface DecryptedEspCredentials {
   fromName?: string | null;
   fromEmail?: string | null;
   secretVersion: number;
+  /** Refuse to log in over a connection that isn't encrypted. */
+  requireTLS: boolean;
 }
 
 export function decryptEspCredentials(config: EspConfig): DecryptedEspCredentials {
@@ -583,6 +731,7 @@ export function decryptEspCredentials(config: EspConfig): DecryptedEspCredential
     fromName: config.fromName,
     fromEmail: config.fromEmail,
     secretVersion: config.secretVersion,
+    requireTLS: config.connectionType === "api_key",
   };
 }
 
@@ -685,6 +834,9 @@ export async function transitionEspConfig(
       values.drainUntil = null;
       // Retirement is final, so nothing sends with the password again.
       values.encryptedSecret = null;
+      // An organization's API key goes last, below: its teams' domains are
+      // released with it.
+      if (config.ownerScope === "team") values.encryptedManagementSecret = null;
     } else {
       values.status = "draining";
       values.drainUntil =
@@ -810,19 +962,43 @@ export async function transitionEspConfig(
   return retired;
 }
 
+/** The DNS records the provider asks for, when SendLit holds an API key to
+ * look them up with. Null when it can't be asked: the check still works,
+ * without the account's own values. */
+async function recordsFromProvider(
+  config: Pick<EspConfig, "fromEmail"> &
+    Partial<Pick<EspConfig, "connectionType" | "encryptedManagementSecret">>,
+): Promise<ProviderDomainRecords | null> {
+  const domain = sendingDomainOf(config.fromEmail);
+  if (config.connectionType !== "api_key" || !config.encryptedManagementSecret) {
+    return null;
+  }
+  if (!domain) return null;
+  try {
+    return await sesDomainRecords(
+      managementCredentialsOf(config.encryptedManagementSecret),
+      domain,
+    );
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The domain check as the dashboard, REST API and MCP run it: without a
  * selector it uses the one this ESP last confirmed, and a selector that
  * passes is saved so later checks (and reloads) keep finding the key.
  */
 export async function checkAndRememberDomainAuthentication(
-  config: Pick<EspConfig, "id" | "provider" | "host" | "fromEmail" | "dkimSelector">,
+  config: Pick<EspConfig, "id" | "provider" | "host" | "fromEmail" | "dkimSelector"> &
+    Partial<Pick<EspConfig, "connectionType" | "encryptedManagementSecret">>,
   dkimSelector?: string,
   /** DNS lookups to use instead of live ones (tests). */
   lookups: Omit<Parameters<typeof checkDomainAuthentication>[1], "dkimSelector"> = {},
 ): Promise<DomainAuthentication | null> {
   const selector = dkimSelector?.trim() || config.dkimSelector || undefined;
   const result = await checkDomainAuthentication(config, {
+    fromProvider: await recordsFromProvider(config),
     ...lookups,
     dkimSelector: selector,
   });

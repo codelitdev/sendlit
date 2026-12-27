@@ -7,6 +7,13 @@ type ResolveTxt = (name: string) => Promise<string[][]>;
 type ResolveMx = (name: string) => Promise<{ exchange: string; priority: number }[]>;
 type ResolveCname = (name: string) => Promise<string[]>;
 
+/** What the provider itself says it expects, for an ESP with an API key. */
+export type ProviderDomainRecords = {
+  dkim: { type: "CNAME" | "TXT"; name: string; value: string }[];
+  /** The bounce (MAIL FROM) domain, when one is set. */
+  mailFromDomain: string | null;
+};
+
 type ProviderGuide = {
   /** SPF `include:` the provider's servers need. */
   spfInclude: string | null;
@@ -42,22 +49,27 @@ const fromConsole = (
 
 const sesReturnPath =
   (subdomain: string) =>
-  (domain: string, region: string): DnsRecord[] => [
+  (domain: string, region: string): DnsRecord[] =>
+    sesBounceRecords(`${subdomain}.${domain}`, region);
+
+function sesBounceRecords(name: string, region: string): DnsRecord[] {
+  return [
     {
       type: "MX",
-      name: `${subdomain}.${domain}`,
+      name,
       value: `10 feedback-smtp.${region}.amazonses.com`,
       purpose: "Bounce (MAIL FROM) domain",
       present: false,
     },
     {
       type: "TXT",
-      name: `${subdomain}.${domain}`,
+      name,
       value: "v=spf1 include:amazonses.com ~all",
       purpose: "SPF for the bounce domain",
       present: false,
     },
   ];
+}
 
 /** What each provider asks for when you add a sending domain. Values that
  * are unique to an account (DKIM keys, SES tokens) only exist in the
@@ -212,6 +224,8 @@ export async function checkDomainAuthentication(
   config: Pick<EspConfig, "provider" | "host" | "fromEmail">,
   options: {
     dkimSelector?: string;
+    /** Real record values, instead of placeholders to copy from a console. */
+    fromProvider?: ProviderDomainRecords | null;
     resolveTxt?: ResolveTxt;
     resolveMx?: ResolveMx;
     resolveCname?: ResolveCname;
@@ -231,7 +245,9 @@ export async function checkDomainAuthentication(
 
   // SPF: the bounce domain's record when the provider uses one, else the
   // From domain's.
-  const returnPath = guide.returnPath?.(domain, region) ?? [];
+  const returnPath = options.fromProvider?.mailFromDomain
+    ? sesBounceRecords(options.fromProvider.mailFromDomain, region)
+    : (guide.returnPath?.(domain, region) ?? []);
   const spfHost = returnPath[0]?.name ?? domain;
   const [rootTxt, returnPathTxt, managedTargets] = await Promise.all([
     txt(resolve, domain),
@@ -355,6 +371,35 @@ export async function checkDomainAuthentication(
     };
   }
 
+  // The provider's own list settles it: every record has to be there.
+  const providerDkim: DnsRecord[] = await Promise.all(
+    (options.fromProvider?.dkim ?? []).map(async (record) => ({
+      ...record,
+      purpose: "DKIM",
+      present: (await resolveCname(record.name).catch(() => [] as string[])).some(
+        (target) =>
+          target.toLowerCase().replace(/\.$/, "") === record.value.toLowerCase(),
+      ),
+    })),
+  );
+  if (providerDkim.length > 0) {
+    const present = providerDkim.filter((record) => record.present);
+    dkim =
+      present.length === providerDkim.length
+        ? {
+            status: "pass",
+            selector: providerDkim[0].name.split("._domainkey.")[0],
+            record: `CNAME ${providerDkim[0].value}`,
+            message: "All DKIM records are in place.",
+          }
+        : {
+            status: "fail",
+            selector: null,
+            record: null,
+            message: `${present.length} of ${providerDkim.length} DKIM records found.`,
+          };
+  }
+
   // DMARC
   const policy =
     dmarcFound?.record.match(/(?:^|;)\s*p=([a-z]+)/i)?.[1]?.toLowerCase() ?? null;
@@ -422,7 +467,8 @@ export async function checkDomainAuthentication(
             present: spf.status === "pass",
           },
         ]),
-    ...guide.dkimRecords(domain).map((record) =>
+    ...providerDkim,
+    ...(providerDkim.length > 0 ? [] : guide.dkimRecords(domain)).map((record) =>
       record.purpose.startsWith("DKIM")
         ? { ...record, present: dkim.status === "pass" }
         : // The em<id> bounce CNAME: its name is per account, so it's known to

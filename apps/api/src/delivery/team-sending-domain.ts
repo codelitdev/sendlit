@@ -626,8 +626,9 @@ async function sharedDomainMarketingThisMonth(
 /**
  * Stores the shared ESP's provider API credential (SES only for now), after
  * checking it works with a lookup that needs `ses:GetEmailIdentity`.
- * Throws `esp_not_found`, `provider_domain_unsupported` or
- * `esp_management_credentials_invalid`.
+ * Throws `esp_not_found`, `provider_domain_unsupported`,
+ * `esp_management_credentials_invalid`, or `esp_managed_by_key` when the ESP
+ * was connected with an API key, which is replaced as a whole.
  */
 export async function setEspManagementCredentials(
   organizationId: string,
@@ -637,6 +638,7 @@ export async function setEspManagementCredentials(
 ): Promise<typeof espConfigs.$inferSelect> {
   const esp = await organizationEsp(organizationId, espPublicId);
   if (esp.provider !== "ses") throw new Error("provider_domain_unsupported");
+  if (esp.connectionType === "api_key") throw new Error("esp_managed_by_key");
   const encrypted = encryptManagementCredentials(credentials);
   try {
     // A reserved name no one owns: valid credentials answer "not found".
@@ -649,27 +651,39 @@ export async function setEspManagementCredentials(
   return saveManagementSecret(organizationId, esp.id, encrypted, actor);
 }
 
-/** Throws `esp_not_found`, or `esp_management_credentials_in_use` while
- * team domains are registered with it. */
+/** Whether live team domains are registered through the ESP. They need its
+ * provider API key to be checked and, later, removed. */
+export async function hasTeamSendingDomains(
+  espConfigId: string,
+  executor: Pick<typeof db, "select"> = db,
+): Promise<boolean> {
+  const [inUse] = await executor
+    .select({ id: sendingDomains.id })
+    .from(sendingDomains)
+    .where(
+      and(
+        eq(sendingDomains.espConfigId, espConfigId),
+        isNotNull(sendingDomains.teamId),
+        ne(sendingDomains.status, "revoked"),
+      ),
+    )
+    .limit(1);
+  return Boolean(inUse);
+}
+
+/** Throws `esp_not_found`, `esp_managed_by_key`, or
+ * `esp_management_credentials_in_use` while team domains are registered with
+ * it. */
 export async function removeEspManagementCredentials(
   organizationId: string,
   espPublicId: string,
   actor: Actor,
 ): Promise<typeof espConfigs.$inferSelect> {
   const esp = await organizationEsp(organizationId, espPublicId);
-  // Live team domains need the key to be checked and, later, removed.
-  const [inUse] = await db
-    .select({ id: sendingDomains.id })
-    .from(sendingDomains)
-    .where(
-      and(
-        eq(sendingDomains.espConfigId, esp.id),
-        isNotNull(sendingDomains.teamId),
-        ne(sendingDomains.status, "revoked"),
-      ),
-    )
-    .limit(1);
-  if (inUse) throw new Error("esp_management_credentials_in_use");
+  if (esp.connectionType === "api_key") throw new Error("esp_managed_by_key");
+  if (await hasTeamSendingDomains(esp.id)) {
+    throw new Error("esp_management_credentials_in_use");
+  }
   return saveManagementSecret(organizationId, esp.id, null, actor);
 }
 
@@ -728,6 +742,7 @@ export function teamDomainErrorHttp(
     case "domain_in_use":
     case "domain_exists_at_provider":
     case "esp_management_credentials_in_use":
+    case "esp_managed_by_key":
       return { status: 409, body: { error: message } };
     case "organization_delivery_disabled":
     case "provider_domain_unsupported":

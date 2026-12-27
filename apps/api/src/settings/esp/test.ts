@@ -1,4 +1,6 @@
+import { withSesConfigurationSet } from "../../delivery-feedback/ses-configuration-set";
 import { sendTestMail } from "../../mail/send";
+import { createEspTransport } from "../../mail/transport";
 import { captureError, captureEvent } from "../../observability";
 import { getEmailFrom } from "../../utils/mail";
 import { decryptEspCredentials, type EspConfig, recordEspTestResult } from "./queries";
@@ -44,23 +46,13 @@ export async function testEspConfig({
 
   try {
     if (config.ownerScope === "organization") {
-      const credentials = decryptEspCredentials(config);
-      const transport = createTransport({
-        host: credentials.host,
-        port: credentials.port,
-        secure: credentials.secure,
-        auth: credentials.username
-          ? {
-              user: credentials.username,
-              pass: credentials.password || "",
-            }
-          : undefined,
-      });
+      const transport = createEspTransport(decryptEspCredentials(config));
       await transport.sendMail({
         from,
         to: destination,
         subject: "SendLit test email",
         html: "<p>This is a test email from your SendLit ESP configuration. If you're reading this, it works!</p>",
+        headers: await withSesConfigurationSet(config.id),
       });
       transport.close();
     } else {
@@ -106,5 +98,3 @@ export async function testEspConfig({
     return { success: false, error: message };
   }
 }
-
-import { createTransport } from "nodemailer";

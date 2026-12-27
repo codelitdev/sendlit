@@ -79,7 +79,7 @@ OAuth access is default-deny: every tool needs the scope of the REST operation i
 
 A scope says what a token may do; it does not change what the person behind it
 may do in their team. Changing the team's ESP (`create_esp`, `update_esp`,
-`update_esp_config`, `delete_esp`, `delete_esp_config`, `activate_esp`, `retire_esp`, `test_esp`,
+`update_esp_config`, `delete_esp`, `delete_esp_config`, `activate_esp`, `retire_esp`, `test_esp`, `run_esp_setup`,
 `send_test_email`), changing its bounce feedback (`upsert_esp_feedback_connection`,
 `test_esp_feedback_connection`, `delete_esp_feedback_connection`) and connecting or disconnecting Google Postmaster Tools or SNDS need a team
 admin, exactly as in the dashboard and REST API. ESP changes also need
@@ -165,6 +165,7 @@ send. Broadcast and sequence tools accept only marketing templates and report
 - `get_reputation`, `sync_reputation`, `connect_google_postmaster` (returns a sign-in URL for a person to open), `disconnect_google_postmaster`, `connect_snds`, `disconnect_snds` ([sender reputation](/docs/email-marketing/reputation))
 - `get_esp_config`, `update_esp_config`, `delete_esp_config`, `send_test_email`
 - `list_esps`, `create_esp`, `get_esp`, `update_esp`, `delete_esp`, `test_esp`
+- `run_esp_setup` sets up the sending domain, bounce domain and bounce notifications again for an ESP [connected with an API key](/docs/email-marketing/connect-your-esp). Connecting an ESP with a key, or replacing the key, is REST and dashboard only, so keys never reach an AI model.
 - `check_esp_domain_authentication` (live SPF, DKIM and DMARC check of the From domain, with the records to add)
 
 `update_general_settings` takes the footer's mailing address as

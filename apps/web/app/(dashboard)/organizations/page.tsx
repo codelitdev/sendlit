@@ -2081,14 +2081,15 @@ function SharedEspsSection({
                                       : "Activate"}
                               </DropdownMenuItem>
                             )}
-                            {esp.provider === "ses" && (
-                              <DropdownMenuItem onSelect={() => setApiKeyEsp(esp)}>
-                                <KeyRound />
-                                {esp.hasManagementCredentials
-                                  ? "Amazon SES API key (stored)"
-                                  : "Amazon SES API key"}
-                              </DropdownMenuItem>
-                            )}
+                            {esp.provider === "ses" &&
+                              esp.connectionType === "smtp" && (
+                                <DropdownMenuItem onSelect={() => setApiKeyEsp(esp)}>
+                                  <KeyRound />
+                                  {esp.hasManagementCredentials
+                                    ? "Amazon SES API key (stored)"
+                                    : "Amazon SES API key"}
+                                </DropdownMenuItem>
+                              )}
                             {/* A never-activated draft is deleted; anything that
                                 has been live is retired and kept for its history
                                 (#12). A retired mailbox has nothing left to do. */}
@@ -2186,6 +2187,8 @@ function SharedEspsSection({
       <EspConfigurationDialog
         open={editing !== undefined}
         esp={editing ?? null}
+        organizationId={organizationId}
+        onChanged={onChanged}
         onOpenChange={(open) => {
           if (!open) setEditing(undefined);
         }}

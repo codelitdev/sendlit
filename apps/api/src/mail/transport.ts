@@ -1,5 +1,6 @@
 import { createTransport, type Transporter } from "nodemailer";
 import {
+  type DecryptedEspCredentials,
   getDecryptedEspCredentials,
   getDecryptedEspCredentialsById,
 } from "../settings/esp/queries";
@@ -35,15 +36,14 @@ export function invalidateEspTransport(teamId: string, espConfigId: string): voi
   transportCache.delete(key);
 }
 
-function createEspTransport(
-  creds: NonNullable<Awaited<ReturnType<typeof getDecryptedEspCredentialsById>>>,
-): Transporter {
+export function createEspTransport(creds: DecryptedEspCredentials): Transporter {
   return createTransport({
     pool: true,
     maxConnections: 5,
     host: creds.host,
     port: creds.port,
     secure: creds.secure,
+    requireTLS: creds.requireTLS,
     ...TIMEOUTS,
     auth: creds.username
       ? { user: creds.username, pass: creds.password || "" }

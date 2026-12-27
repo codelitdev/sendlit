@@ -42,7 +42,7 @@ mock.module("../../observability", () => ({
 }));
 
 const { db } = await import("../../db/client");
-const { espConfigs, outboundMessages } = await import("../../db/schema");
+const { espConfigs, outboundMessages, teamMembers } = await import("../../db/schema");
 const { seedTeamAndContact, truncateAll } = await import("../../test/db");
 type TestDb = import("../../test/db").TestDb;
 const { seedSequence } = await import("../../test/fixtures");
@@ -127,6 +127,58 @@ describe("ESP settings routes", () => {
     expect(response.status).toBe(200);
     expect(transportMocks.invalidateEsp).toHaveBeenCalledWith(owner.team.id, config.id);
     expect(transportMocks.invalidateTeam).not.toHaveBeenCalled();
+  });
+
+  it("keeps the API-key endpoints to team admins and validates the key", async () => {
+    const owner = await seedTeamAndContact(tdb);
+    const config = await createEspConfig(owner.team.id, {
+      name: "Marketing",
+      provider: "smtp",
+      host: "smtp.example.com",
+      port: 587,
+      secure: false,
+    });
+    requestContext.teamId = owner.team.id;
+    requestContext.userId = owner.account.id;
+    const credentials = {
+      provider: "ses",
+      accessKeyId: "AKIAIOSFODNN7EXAMPLE",
+      secretAccessKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+      region: "eu-west-1",
+    };
+    const request = (method: string, path: string, body?: object) =>
+      requestApp(app(), path, {
+        method,
+        headers: { "content-type": "application/json" },
+        body: body && JSON.stringify(body),
+      });
+    const connect = (change = {}) =>
+      request("POST", "/settings/esps/connect", {
+        name: "SES",
+        fromEmail: "news@example.com",
+        credentials: { ...credentials, ...change },
+      });
+
+    expect((await connect({ region: "eu-west-1.evil.com" })).status).toBe(400);
+    const setup = await request("POST", `/settings/esps/${config.espId}/setup`);
+    expect(setup.status).toBe(409);
+    expect(setup.json()).toEqual({ error: "esp_not_connected_with_key" });
+    const noSender = await request("PUT", `/settings/esps/${config.espId}/key`, {
+      credentials,
+    });
+    expect(noSender.json()).toEqual({ error: "from_email_missing" });
+
+    await tdb
+      .update(teamMembers)
+      .set({ role: "member" })
+      .where(eq(teamMembers.teamId, owner.team.id));
+    for (const response of [
+      await connect(),
+      await request("PUT", `/settings/esps/${config.espId}/key`, { credentials }),
+      await request("POST", `/settings/esps/${config.espId}/setup`),
+    ]) {
+      expect(response.status).toBe(403);
+    }
   });
 
   it("won't point a saved password at another host", async () => {
