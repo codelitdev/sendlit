@@ -111,4 +111,36 @@ describe("segment route tenant isolation", () => {
     expect(response.body).not.toContain(segment.id);
     expect(response.body).not.toContain(first.team.id);
   });
+
+  it("returns 409 when another request takes the name at the same moment", async () => {
+    const { team } = await seedTeamAndContact(tdb);
+    requestTeam.id = team.id;
+    const send = (method: string, path: string, body: unknown) =>
+      requestApp(app(), path, {
+        method,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+
+    const created = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        send("POST", "/segments", { name: "Same name", filter: emptyFilter }),
+      ),
+    );
+    expect(created.map((response) => response.status).sort()).toEqual([
+      201, 409, 409, 409,
+    ]);
+
+    const others = await Promise.all(
+      ["One", "Two", "Three"].map((name) =>
+        createSegment({ teamId: team.id, name, filter: emptyFilter }),
+      ),
+    );
+    const renamed = await Promise.all(
+      others.map((segment) =>
+        send("PATCH", `/segments/${segment.segmentId}`, { name: "Renamed" }),
+      ),
+    );
+    expect(renamed.map((response) => response.status).sort()).toEqual([200, 409, 409]);
+  });
 });

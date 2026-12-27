@@ -24,6 +24,18 @@ async function assertUniqueName(
   }
 }
 
+/** Reports a name that another request took after `assertUniqueName` as taken. */
+function rethrowNameClash(error: any): never {
+  const cause = error?.code === "23505" ? error : error?.cause;
+  if (
+    cause?.code === "23505" &&
+    (cause.constraint ?? cause.constraint_name) === "segments_team_id_name_idx"
+  ) {
+    throw new Error("duplicate_name");
+  }
+  throw error;
+}
+
 export async function createSegment({
   teamId,
   name,
@@ -41,7 +53,8 @@ export async function createSegment({
       name,
       filter,
     })
-    .returning();
+    .returning()
+    .catch(rethrowNameClash);
   return segment;
 }
 
@@ -81,7 +94,8 @@ export async function updateSegment({
     .update(segments)
     .set(patch)
     .where(and(eq(segments.teamId, teamId), eq(segments.segmentId, segmentId)))
-    .returning();
+    .returning()
+    .catch(rethrowNameClash);
   return row ?? null;
 }
 
