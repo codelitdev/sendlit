@@ -1339,6 +1339,7 @@ const teamsContract = c.router(
       path: "/teams/:teamId/keys",
       responses: { 200: itemsList(apiKeySchema), 404: errorSchema },
       summary: "List a team's API keys",
+      description: "Returns the team's active API keys. Revoked keys are not listed.",
     },
     createKey: {
       method: "POST",
