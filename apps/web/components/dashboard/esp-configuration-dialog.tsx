@@ -9,15 +9,8 @@ import { KeyRound, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Banner } from "@/components/dashboard/banner";
 import { EspKeyDialog } from "@/components/dashboard/esp-key-dialog";
-import {
-  connectsWithKey,
-  EspKeyFields,
-  type EspKeyForm,
-  emptyEspKeyForm,
-  parseEspKeyForm,
-} from "@/components/dashboard/esp-key-fields";
+import { connectsWithKey } from "@/components/dashboard/esp-key-fields";
 import { type EspSetup, EspSetupDialog } from "@/components/dashboard/esp-setup-dialog";
-import { FeedbackRequirementNotice } from "@/components/dashboard/feedback-requirement-notice";
 import { Button } from "@/components/ui/codelit/button";
 import {
   Dialog,
@@ -37,14 +30,7 @@ import {
   SelectValue,
 } from "@/components/ui/codelit/select";
 import { Switch } from "@/components/ui/codelit/switch";
-import {
-  connectEsp,
-  connectOrganizationEsp,
-  type EspConfig,
-  type EspConnectionInput,
-  type EspProvider,
-  type FeedbackRequirement,
-} from "@/lib/api";
+import type { EspConfig, EspConnectionInput, EspProvider } from "@/lib/api";
 import { ApiError } from "@/lib/api-client";
 import { presentDeliverySourceError } from "@/lib/delivery-source";
 import { ESP_PROVIDERS, espProviderLabel } from "@/lib/esp-providers";
@@ -106,8 +92,8 @@ function formFor(esp: EspConfig | null): FormState {
 
 const domainOf = (email: string | null) => email?.trim().split("@")[1] || null;
 
-/** Creates and edits an ESP. Providers SendLit can set up itself ask for an
- * API key instead of SMTP settings, with SMTP as the way out. */
+/** Edits an ESP. A key-connected one hides the SMTP settings SendLit manages.
+ * New ESPs go through `EspWizard`. */
 export function EspConfigurationDialog({
   open,
   esp,
@@ -115,12 +101,6 @@ export function EspConfigurationDialog({
   onOpenChange,
   onSubmit,
   onChanged,
-  createTitle = "New ESP",
-  editTitle,
-  createLabel = "Create ESP",
-  saveLabel = "Save ESP",
-  namePlaceholder = "e.g. Marketing SMTP",
-  feedbackRequirement,
 }: {
   open: boolean;
   esp: EspConfig | null;
@@ -129,35 +109,25 @@ export function EspConfigurationDialog({
   onOpenChange: (open: boolean) => void;
   /** Saves SMTP settings, or the other settings of a key-connected ESP. */
   onSubmit: (input: EspConnectionInput & { name: string }) => Promise<void>;
-  /** An ESP was connected, or its key replaced. */
+  /** The ESP's key was replaced. */
   onChanged: () => void | Promise<void>;
-  createTitle?: string;
-  editTitle?: (esp: EspConfig) => string;
-  createLabel?: string;
-  saveLabel?: string;
-  namePlaceholder?: string;
-  /** Explains, while creating an ESP, when it will need delivery feedback. */
-  feedbackRequirement?: FeedbackRequirement | null;
 }) {
   const [form, setForm] = useState<FormState>(emptyForm);
   const providerDefaultRate = defaultMaxSendRates[form.provider];
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [keyForm, setKeyForm] = useState<EspKeyForm>(emptyEspKeyForm);
   const [useSmtp, setUseSmtp] = useState(false);
   const [keyEsp, setKeyEsp] = useState<EspConfig | null>(null);
   const [setup, setSetup] = useState<EspSetup | null>(null);
 
-  // Creating with a key, editing an ESP that has one, or moving it to SMTP.
-  const connecting = !esp && !useSmtp && connectsWithKey(form.provider);
+  // Editing an ESP that has a key, or moving it to SMTP.
   const managed = esp?.connectionType === "api_key" && !useSmtp;
   const leavingKey = esp?.connectionType === "api_key" && useSmtp;
-  const showSmtp = !connecting && !managed;
+  const showSmtp = !managed;
 
   useEffect(() => {
     if (!open) return;
     setForm(formFor(esp));
-    setKeyForm(emptyEspKeyForm);
     setUseSmtp(false);
     setError(null);
   }, [open, esp]);
@@ -170,44 +140,6 @@ export function EspConfigurationDialog({
         Number(form.port) !== esp.port ||
         form.secure !== esp.secure),
   );
-
-  async function connect() {
-    const fromEmail = form.fromEmail.trim();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fromEmail)) {
-      setError("Enter a valid sender email address.");
-      return;
-    }
-    const parsed = parseEspKeyForm(keyForm);
-    if ("error" in parsed) {
-      setError(parsed.error);
-      return;
-    }
-    const fromName = form.fromName.trim();
-    const input = {
-      name: form.name.trim(),
-      ...(fromName ? { fromName } : {}),
-      fromEmail,
-      credentials: parsed.credentials,
-    };
-    setSaving(true);
-    setError(null);
-    try {
-      const { esp: connected, setup: result } = await (organizationId
-        ? connectOrganizationEsp(organizationId, input)
-        : connectEsp(input));
-      onOpenChange(false);
-      setSetup({ esp: connected, result });
-      await onChanged();
-    } catch (err) {
-      setError(
-        err instanceof ApiError
-          ? presentDeliverySourceError(err.message)
-          : "Failed to connect the ESP",
-      );
-    } finally {
-      setSaving(false);
-    }
-  }
 
   async function submit() {
     const port = Number(form.port);
@@ -311,19 +243,12 @@ export function EspConfigurationDialog({
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="flex max-h-[90vh] flex-col p-0 sm:max-w-2xl">
           <DialogHeader className="gap-2 border-b px-6 pt-6 pb-5">
-            <DialogTitle>
-              {esp ? (editTitle?.(esp) ?? `Edit ${esp.name}`) : createTitle}
-            </DialogTitle>
+            <DialogTitle>Edit {esp?.name}</DialogTitle>
             <DialogDescription>
-              {connecting
-                ? "SendLit sends through your own Amazon SES account. Give it an access key and it sets up your domain and bounce notifications for you."
-                : "SendLit sends through your own email provider account."}
+              SendLit sends through your own email provider account.
             </DialogDescription>
           </DialogHeader>
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5">
-            {!esp && !connecting && (
-              <FeedbackRequirementNotice requirement={feedbackRequirement} newEsp />
-            )}
             {error && <Banner>{error}</Banner>}
             {managed && esp && (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/40 px-4 py-3">
@@ -387,7 +312,7 @@ export function EspConfigurationDialog({
                   id="esp-name"
                   value={form.name}
                   onChange={(event) => setForm({ ...form, name: event.target.value })}
-                  placeholder={namePlaceholder}
+                  placeholder="e.g. Marketing SMTP"
                 />
               </div>
               {!managed && (
@@ -516,136 +441,119 @@ export function EspConfigurationDialog({
                   placeholder="you@yourdomain.com"
                 />
               </div>
-              {connecting && (
-                <div className="col-span-full space-y-4">
-                  <EspKeyFields
-                    value={keyForm}
-                    onChange={setKeyForm}
-                    domain={domainOf(form.fromEmail)}
-                    shared={Boolean(organizationId)}
+              <div className="col-span-full space-y-1.5">
+                <Label htmlFor="esp-reply-to">Reply-to email (optional)</Label>
+                <Input
+                  id="esp-reply-to"
+                  type="email"
+                  value={form.replyTo}
+                  onChange={(event) =>
+                    setForm({
+                      ...form,
+                      replyTo: event.target.value,
+                    })
+                  }
+                  placeholder="support@yourdomain.com"
+                />
+                <p className="text-sm text-muted-foreground">
+                  Replies go here instead of the from address.
+                </p>
+              </div>
+              <div className="col-span-full space-y-1.5">
+                <Label htmlFor="esp-max-send-rate">
+                  Max send rate (emails per second)
+                </Label>
+                <Input
+                  id="esp-max-send-rate"
+                  type="number"
+                  min="0"
+                  step="any"
+                  value={form.maxSendRate}
+                  onChange={(event) =>
+                    setForm({
+                      ...form,
+                      maxSendRate: event.target.value,
+                    })
+                  }
+                  placeholder={
+                    providerDefaultRate ? `Default: ${providerDefaultRate}` : "No limit"
+                  }
+                />
+                <p className="text-sm text-muted-foreground">
+                  Sends through this ESP are spaced to stay under this rate. For Amazon
+                  SES, use your account&apos;s maximum send rate.
+                </p>
+              </div>
+              <div className="col-span-full space-y-1.5">
+                <Label htmlFor="esp-daily-send-limit">
+                  Daily send limit for warm-up (optional)
+                </Label>
+                <Input
+                  id="esp-daily-send-limit"
+                  type="number"
+                  min="1"
+                  step="1"
+                  value={form.dailySendLimit}
+                  onChange={(event) =>
+                    setForm({
+                      ...form,
+                      dailySendLimit: event.target.value,
+                    })
+                  }
+                  placeholder="No limit"
+                />
+                <p className="text-sm text-muted-foreground">
+                  Most broadcast and sequence emails sent per day (UTC). The rest wait
+                  for the next day. Raise it as your new domain warms up. Transactional
+                  email is never held back.
+                </p>
+              </div>
+              <div className="col-span-full space-y-3 rounded-md border p-3">
+                <div className="flex items-start gap-3">
+                  <Switch
+                    id="esp-warmup"
+                    checked={form.warmupEnabled}
+                    onCheckedChange={(warmupEnabled) =>
+                      setForm({ ...form, warmupEnabled })
+                    }
                   />
+                  <div className="space-y-1">
+                    <Label htmlFor="esp-warmup">Automatic warm-up</Label>
+                    <p className="text-sm text-muted-foreground">
+                      For a new domain or provider account: start at 50 broadcast and
+                      sequence emails a day and grow each day, sending to your most
+                      engaged contacts first. Everything else waits for the next day.
+                    </p>
+                  </div>
                 </div>
-              )}
-              {!connecting && (
-                <>
-                  <div className="col-span-full space-y-1.5">
-                    <Label htmlFor="esp-reply-to">Reply-to email (optional)</Label>
-                    <Input
-                      id="esp-reply-to"
-                      type="email"
-                      value={form.replyTo}
-                      onChange={(event) =>
-                        setForm({
-                          ...form,
-                          replyTo: event.target.value,
-                        })
-                      }
-                      placeholder="support@yourdomain.com"
-                    />
-                    <p className="text-sm text-muted-foreground">
-                      Replies go here instead of the from address.
-                    </p>
-                  </div>
-                  <div className="col-span-full space-y-1.5">
-                    <Label htmlFor="esp-max-send-rate">
-                      Max send rate (emails per second)
+                {form.warmupEnabled && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="esp-warmup-target">
+                      Grow to this many emails a day
                     </Label>
                     <Input
-                      id="esp-max-send-rate"
+                      id="esp-warmup-target"
                       type="number"
-                      min="0"
-                      step="any"
-                      value={form.maxSendRate}
-                      onChange={(event) =>
-                        setForm({
-                          ...form,
-                          maxSendRate: event.target.value,
-                        })
-                      }
-                      placeholder={
-                        providerDefaultRate
-                          ? `Default: ${providerDefaultRate}`
-                          : "No limit"
-                      }
-                    />
-                    <p className="text-sm text-muted-foreground">
-                      Sends through this ESP are spaced to stay under this rate. For
-                      Amazon SES, use your account&apos;s maximum send rate.
-                    </p>
-                  </div>
-                  <div className="col-span-full space-y-1.5">
-                    <Label htmlFor="esp-daily-send-limit">
-                      Daily send limit for warm-up (optional)
-                    </Label>
-                    <Input
-                      id="esp-daily-send-limit"
-                      type="number"
-                      min="1"
+                      min="100"
                       step="1"
-                      value={form.dailySendLimit}
+                      value={form.warmupTarget}
                       onChange={(event) =>
-                        setForm({
-                          ...form,
-                          dailySendLimit: event.target.value,
-                        })
+                        setForm({ ...form, warmupTarget: event.target.value })
                       }
-                      placeholder="No limit"
                     />
-                    <p className="text-sm text-muted-foreground">
-                      Most broadcast and sequence emails sent per day (UTC). The rest
-                      wait for the next day. Raise it as your new domain warms up.
-                      Transactional email is never held back.
-                    </p>
+                    <WarmupPreview
+                      target={Number(form.warmupTarget)}
+                      current={
+                        esp?.warmup &&
+                        Number(form.warmupTarget) === esp.warmup.targetDailyVolume
+                          ? esp.warmup
+                          : null
+                      }
+                      restarts={!esp?.warmup}
+                    />
                   </div>
-                  <div className="col-span-full space-y-3 rounded-md border p-3">
-                    <div className="flex items-start gap-3">
-                      <Switch
-                        id="esp-warmup"
-                        checked={form.warmupEnabled}
-                        onCheckedChange={(warmupEnabled) =>
-                          setForm({ ...form, warmupEnabled })
-                        }
-                      />
-                      <div className="space-y-1">
-                        <Label htmlFor="esp-warmup">Automatic warm-up</Label>
-                        <p className="text-sm text-muted-foreground">
-                          For a new domain or provider account: start at 50 broadcast
-                          and sequence emails a day and grow each day, sending to your
-                          most engaged contacts first. Everything else waits for the
-                          next day.
-                        </p>
-                      </div>
-                    </div>
-                    {form.warmupEnabled && (
-                      <div className="space-y-1.5">
-                        <Label htmlFor="esp-warmup-target">
-                          Grow to this many emails a day
-                        </Label>
-                        <Input
-                          id="esp-warmup-target"
-                          type="number"
-                          min="100"
-                          step="1"
-                          value={form.warmupTarget}
-                          onChange={(event) =>
-                            setForm({ ...form, warmupTarget: event.target.value })
-                          }
-                        />
-                        <WarmupPreview
-                          target={Number(form.warmupTarget)}
-                          current={
-                            esp?.warmup &&
-                            Number(form.warmupTarget) === esp.warmup.targetDailyVolume
-                              ? esp.warmup
-                              : null
-                          }
-                          restarts={!esp?.warmup}
-                        />
-                      </div>
-                    )}
-                  </div>
-                </>
-              )}
+                )}
+              </div>
               {showSmtp && (
                 <div className="col-span-full space-y-1.5">
                   <div className="flex items-center gap-3">
@@ -674,7 +582,7 @@ export function EspConfigurationDialog({
                 </div>
               )}
             </div>
-            {(connecting || managed) && (
+            {managed && (
               <Button
                 type="button"
                 variant="ghost"
@@ -697,7 +605,7 @@ export function EspConfigurationDialog({
                   setError(null);
                 }}
               >
-                {leavingKey ? "Keep the API key" : "Use an API key instead"}
+                Keep the API key
               </Button>
             )}
           </div>
@@ -710,26 +618,15 @@ export function EspConfigurationDialog({
               Cancel
             </Button>
             <Button
-              onClick={() => void (connecting ? connect() : submit())}
+              onClick={() => void submit()}
               disabled={
                 saving ||
                 !form.name.trim() ||
                 !form.fromEmail.trim() ||
-                (connecting
-                  ? !keyForm.accessKeyId.trim() || !keyForm.secretAccessKey.trim()
-                  : !form.host.trim())
+                !form.host.trim()
               }
             >
-              {connecting && <KeyRound className="size-4" />}
-              {connecting
-                ? saving
-                  ? "Setting up…"
-                  : "Connect and set up"
-                : saving
-                  ? "Saving…"
-                  : esp
-                    ? saveLabel
-                    : createLabel}
+              {saving ? "Saving…" : "Save ESP"}
             </Button>
           </DialogFooter>
         </DialogContent>

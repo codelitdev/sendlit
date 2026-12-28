@@ -22,6 +22,7 @@ import { DeleteConfirmationDialog } from "@/components/dashboard/delete-confirma
 import { DomainAuthenticationDialog } from "@/components/dashboard/domain-authentication-dialog";
 import { EspConfigurationDialog } from "@/components/dashboard/esp-configuration-dialog";
 import { EspFeedbackDialog } from "@/components/dashboard/esp-feedback-dialog";
+import { EspWizard } from "@/components/dashboard/esp-wizard";
 import { FeedbackRequirementNotice } from "@/components/dashboard/feedback-requirement-notice";
 import { Loading } from "@/components/dashboard/loading";
 import { PageHeader } from "@/components/dashboard/page-header";
@@ -64,7 +65,6 @@ import {
 import {
   type ApiKey,
   activateEsp,
-  createEsp,
   createTeamKey,
   deleteEsp,
   deleteTeamKey,
@@ -124,6 +124,9 @@ export default function SettingsPage() {
   const [savingGeneral, setSavingGeneral] = useState(false);
   const [generalSaved, setGeneralSaved] = useState(false);
   const [espFormOpen, setEspFormOpen] = useState(false);
+  const [wizardOpen, setWizardOpen] = useState(false);
+  /** The draft the wizard finishes, or null to add a new ESP. */
+  const [wizardEsp, setWizardEsp] = useState<EspConfig | null>(null);
   const [editingEsp, setEditingEsp] = useState<EspConfig | null>(null);
   const [espPendingDelete, setEspPendingDelete] = useState<EspConfig | null>(null);
   const [espPendingRetire, setEspPendingRetire] = useState<EspConfig | null>(null);
@@ -585,8 +588,8 @@ export default function SettingsPage() {
               </p>
               <Button
                 onClick={() => {
-                  setEditingEsp(null);
-                  setEspFormOpen(true);
+                  setWizardEsp(null);
+                  setWizardOpen(true);
                 }}
               >
                 <Plus className="size-4" />
@@ -695,59 +698,78 @@ export default function SettingsPage() {
                           </TableCell>
                           <TableCell>
                             <div className="flex items-center justify-end gap-1">
-                              {esp.status === "draft" && (
-                                <IconButton
-                                  title={
-                                    esp.lastTestStatus === "success"
-                                      ? "Activate ESP"
-                                      : "Send a successful test before activating"
-                                  }
-                                  aria-label={`Activate ${esp.name}`}
-                                  disabled={
-                                    activatingEspId === esp.espId ||
-                                    esp.lastTestStatus !== "success" ||
-                                    !esp.fromEmail
-                                  }
-                                  onClick={() => void handleActivate(esp)}
+                              {/* The wizard tests, activates and sets up the
+                                  domain and bounces, so it stands in for those. */}
+                              {esp.status === "draft" &&
+                              esp.connectionType === "api_key" ? (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  aria-label={`Continue setup of ${esp.name}`}
+                                  onClick={() => {
+                                    setWizardEsp(esp);
+                                    setWizardOpen(true);
+                                  }}
                                 >
-                                  <CheckCircle2 className="size-4" />
-                                </IconButton>
-                              )}
-                              {esp.status === "active" &&
-                                defaultTeamEspId !== esp.espId && (
+                                  Continue setup
+                                </Button>
+                              ) : (
+                                <>
+                                  {esp.status === "draft" && (
+                                    <IconButton
+                                      title={
+                                        esp.lastTestStatus === "success"
+                                          ? "Activate ESP"
+                                          : "Send a successful test before activating"
+                                      }
+                                      aria-label={`Activate ${esp.name}`}
+                                      disabled={
+                                        activatingEspId === esp.espId ||
+                                        esp.lastTestStatus !== "success" ||
+                                        !esp.fromEmail
+                                      }
+                                      onClick={() => void handleActivate(esp)}
+                                    >
+                                      <CheckCircle2 className="size-4" />
+                                    </IconButton>
+                                  )}
+                                  {esp.status === "active" &&
+                                    defaultTeamEspId !== esp.espId && (
+                                      <IconButton
+                                        title="Set as default"
+                                        aria-label={`Set ${esp.name} as default`}
+                                        onClick={() => handleSetDefault(esp.espId)}
+                                      >
+                                        <Star className="size-4" />
+                                      </IconButton>
+                                    )}
                                   <IconButton
-                                    title="Set as default"
-                                    aria-label={`Set ${esp.name} as default`}
-                                    onClick={() => handleSetDefault(esp.espId)}
+                                    title="Send test email"
+                                    aria-label={`Send test email via ${esp.name}`}
+                                    disabled={testingEspId === esp.espId}
+                                    onClick={() => handleTest(esp.espId)}
                                   >
-                                    <Star className="size-4" />
+                                    <Send className="size-4" />
                                   </IconButton>
-                                )}
-                              <IconButton
-                                title="Send test email"
-                                aria-label={`Send test email via ${esp.name}`}
-                                disabled={testingEspId === esp.espId}
-                                onClick={() => handleTest(esp.espId)}
-                              >
-                                <Send className="size-4" />
-                              </IconButton>
-                              {esp.fromEmail && (
-                                <IconButton
-                                  title="Domain authentication (SPF, DKIM, DMARC)"
-                                  aria-label={`Domain authentication for ${esp.name}`}
-                                  onClick={() => setDomainAuthEsp(esp)}
-                                >
-                                  <ShieldCheck className="size-4" />
-                                </IconButton>
-                              )}
-                              {feedbackCapableProviders.includes(esp.provider) && (
-                                <IconButton
-                                  title="Delivery feedback (bounces & complaints)"
-                                  aria-label={`Delivery feedback for ${esp.name}`}
-                                  onClick={() => setFeedbackEsp(esp)}
-                                >
-                                  <Mail className="size-4" />
-                                </IconButton>
+                                  {esp.fromEmail && (
+                                    <IconButton
+                                      title="Domain authentication (SPF, DKIM, DMARC)"
+                                      aria-label={`Domain authentication for ${esp.name}`}
+                                      onClick={() => setDomainAuthEsp(esp)}
+                                    >
+                                      <ShieldCheck className="size-4" />
+                                    </IconButton>
+                                  )}
+                                  {feedbackCapableProviders.includes(esp.provider) && (
+                                    <IconButton
+                                      title="Delivery feedback (bounces & complaints)"
+                                      aria-label={`Delivery feedback for ${esp.name}`}
+                                      onClick={() => setFeedbackEsp(esp)}
+                                    >
+                                      <Mail className="size-4" />
+                                    </IconButton>
+                                  )}
+                                </>
                               )}
                               <IconButton
                                 title="Edit"
@@ -792,15 +814,17 @@ export default function SettingsPage() {
               open={espFormOpen}
               onOpenChange={setEspFormOpen}
               esp={editingEsp}
-              feedbackRequirement={feedbackRequirement}
               onSubmit={async (input) => {
-                if (editingEsp) {
-                  await updateEsp(editingEsp.espId, input);
-                } else {
-                  await createEsp(input);
-                }
+                if (editingEsp) await updateEsp(editingEsp.espId, input);
                 await load();
               }}
+              onChanged={load}
+            />
+            <EspWizard
+              open={wizardOpen}
+              esp={wizardEsp}
+              onOpenChange={setWizardOpen}
+              feedbackRequirement={feedbackRequirement}
               onChanged={load}
             />
             <DomainAuthenticationDialog

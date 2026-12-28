@@ -97,7 +97,7 @@ function explain(name: StepName, step: Step): string {
 const settled = (step: Step) =>
   step.status === "done" || step.code === "configured_manually";
 
-const toAdd = (result: EspSetupResult) =>
+export const recordsToAdd = (result: EspSetupResult) =>
   result.domainAuthentication.records.filter((record) => !record.present).length;
 
 function sectionsToOpen(result: EspSetupResult): Record<Section, boolean> {
@@ -105,8 +105,42 @@ function sectionsToOpen(result: EspSetupResult): Record<Section, boolean> {
     domain: !settled(result.domain),
     bounceDomain: !settled(result.bounceDomain),
     bounceNotifications: !settled(result.bounceNotifications),
-    dns: toAdd(result) > 0,
+    dns: recordsToAdd(result) > 0,
   };
+}
+
+function SetupStep({
+  name,
+  step,
+  open,
+  onOpenChange,
+}: {
+  name: StepName;
+  step: Step;
+  open: boolean;
+  onOpenChange?: (open: boolean) => void;
+}) {
+  const status = STATUS[step.status];
+  return (
+    <DialogSection
+      open={open}
+      onOpenChange={onOpenChange}
+      icon={status.icon}
+      iconClassName={ICON_CLASS[step.status]}
+      name={STEPS[name].name}
+      summary={STEPS[name].summary}
+      badge={<Badge variant={status.badge}>{status.label}</Badge>}
+    >
+      <p className="text-sm">{explain(name, step)}</p>
+    </DialogSection>
+  );
+}
+
+/** Only the steps that still need the user, each with what to do. */
+export function UnsettledSteps({ result }: { result: EspSetupResult }) {
+  return STEP_NAMES.filter((name) => !settled(result[name])).map((name) => (
+    <SetupStep key={name} name={name} step={result[name]} open />
+  ));
 }
 
 /** What SendLit set up at the provider, step by step, and the DNS records
@@ -160,7 +194,7 @@ export function EspSetupDialog({
     else if (setup) void run(setup.esp.espId);
   }, [setup]);
 
-  const missing = result ? toAdd(result) : 0;
+  const missing = result ? recordsToAdd(result) : 0;
   const finished = result
     ? STEP_NAMES.filter((name) => settled(result[name])).length +
       (missing === 0 ? 1 : 0)
@@ -197,23 +231,14 @@ export function EspSetupDialog({
           {error && <Banner>{error}</Banner>}
           {!result && !error && <Loading />}
           {result &&
-            STEP_NAMES.map((name) => {
-              const step = result[name];
-              const status = STATUS[step.status];
-              return (
-                <DialogSection
-                  key={name}
-                  {...section(name)}
-                  icon={status.icon}
-                  iconClassName={ICON_CLASS[step.status]}
-                  name={STEPS[name].name}
-                  summary={STEPS[name].summary}
-                  badge={<Badge variant={status.badge}>{status.label}</Badge>}
-                >
-                  <p className="text-sm">{explain(name, step)}</p>
-                </DialogSection>
-              );
-            })}
+            STEP_NAMES.map((name) => (
+              <SetupStep
+                key={name}
+                name={name}
+                step={result[name]}
+                {...section(name)}
+              />
+            ))}
           {result && (
             <DialogSection
               {...section("dns")}

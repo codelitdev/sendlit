@@ -73,7 +73,7 @@ set it up in SES, and nothing else in your AWS account.
 1. Open [IAM → Create user](https://console.aws.amazon.com/iam/home#/users/create).
    Leave console access off and attach the `sendlit` policy.
 2. Open the user, go to **Security credentials → Create access key** and choose
-   **Third-party service**.
+   **Other**.
 3. Copy the **access key ID** (it starts with `AKIA`) and the **secret access
    key**. AWS shows the secret only once.
 
@@ -83,13 +83,20 @@ sending.
 ### 3. Connect it in SendLit
 
 1. In **Settings → Email service providers**, press **New ESP** and choose
-   **Amazon SES**.
-2. Enter a name, your From address, the two key values and your SES region. The
-   region is in the top bar of the SES console.
-3. Press **Connect and set up**. SendLit checks the key first and saves nothing
+   **Amazon SES**. SendLit asks one thing at a time.
+2. Enter your From address and pick your AWS region. The region is in the top bar
+   of the SES console.
+3. Follow the screens for the policy, the user and the key above. The policy is
+   ready to copy.
+4. Press **Connect and set up**. SendLit checks the key first and saves nothing
    if AWS refuses it.
-4. Add the DNS records it shows at your DNS provider.
-5. Press **Send test email**, then activate the ESP.
+5. Add the DNS records it shows at your DNS provider, then press **Check again**.
+   They can take a few hours. Press **Finish later** to leave, and
+   **Continue setup** in the ESP list to carry on.
+6. Press **Send test email**. When it arrives, press **It arrived, start sending**.
+
+SendLit names the ESP after your domain. To rename it, or to set a reply-to
+address, sending limits or warm-up, edit it from the list.
 
 A new SES account is in the *sandbox*: it can only email addresses you have
 verified in SES. Request production access in the SES console before you send
@@ -180,8 +187,8 @@ permission to remove one. Use this wider policy only for that case:
 ## SMTP
 
 Every other provider connects with the SMTP host, port, username and password
-from its console. For Amazon SES, press **Use SMTP credentials instead** in the
-form.
+from its console. SendLit fills in what it knows. For Amazon SES, press **Already
+have SES SMTP credentials?** on the region screen.
 
 Then set up the rest by hand:
 
