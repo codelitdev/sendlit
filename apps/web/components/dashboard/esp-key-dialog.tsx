@@ -26,6 +26,7 @@ import {
 } from "@/lib/api";
 import { ApiError } from "@/lib/api-client";
 import { presentDeliverySourceError } from "@/lib/delivery-source";
+import { sendingDomainOf } from "@/lib/sending-domain";
 
 /** Replaces an ESP's API key, or moves an SMTP ESP to one. */
 export function EspKeyDialog({
@@ -99,7 +100,7 @@ export function EspKeyDialog({
           <EspKeyFields
             value={form}
             onChange={setForm}
-            domain={esp?.fromEmail?.split("@")[1] || null}
+            domain={sendingDomainOf(esp?.fromEmail)}
             shared={Boolean(organizationId)}
           />
         </div>

@@ -58,6 +58,7 @@ import {
 import { ApiError } from "@/lib/api-client";
 import { presentDeliverySourceError } from "@/lib/delivery-source";
 import { espProviderLabel } from "@/lib/esp-providers";
+import { sendingDomainOf } from "@/lib/sending-domain";
 import { portForTls, tlsPortMismatch } from "@/lib/smtp";
 import { cn } from "@/lib/utils";
 
@@ -185,7 +186,6 @@ const SMTP_PRESETS: Partial<
 };
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const domainOf = (email: string) => email.trim().split("@")[1] || null;
 
 /** How long to wait for a DNS answer that only makes setup more convenient. */
 const DNS_HOST_TIMEOUT_MS = 5_000;
@@ -241,12 +241,15 @@ export function EspWizard({
   const [active, setActive] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Changes each time the wizard opens or closes, so that an answer to an
+   * earlier one isn't shown in it. */
+  const session = useRef(0);
   const heading = useRef<HTMLHeadingElement>(null);
 
   const withKey = !useSmtp && (!provider || connectsWithKey(provider));
   const steps = withKey ? KEY_STEPS : SMTP_STEPS;
   const current = steps.findIndex((step) => step.screens.includes(screen));
-  const domain = domainOf(fromEmail);
+  const domain = sendingDomainOf(fromEmail);
   const missing = setup ? recordsToAdd(setup) : 0;
   const dnsReady = setup !== null && setup.domain.status === "done" && missing === 0;
 
@@ -257,32 +260,48 @@ export function EspWizard({
     requestAnimationFrame(() => heading.current?.focus());
   }
 
-  /** Runs one request with the shared busy and error states. */
-  async function attempt(work: () => Promise<void>, fallback: string) {
+  /** Runs one request with the shared busy and error states. `changes`: the
+   * page behind the wizard has to reload, even if the wizard was closed. */
+  async function attempt<T>(
+    request: () => Promise<T>,
+    show: (result: T) => void,
+    fallback: string,
+    { changes = false } = {},
+  ) {
+    const started = session.current;
+    const current = () => session.current === started;
     setBusy(true);
     setError(null);
     try {
-      await work();
+      const result = await request();
+      if (current()) show(result);
+      if (changes) await onChanged();
     } catch (err) {
-      setError(errorText(err, fallback));
+      if (current()) setError(errorText(err, fallback));
     } finally {
-      setBusy(false);
+      if (current()) setBusy(false);
     }
   }
 
-  const checkSetup = (espId: string, addDnsRecords = false) =>
-    attempt(async () => {
-      const input = { addDnsRecords };
-      const result = await (organizationId
-        ? runOrganizationEspSetup(organizationId, espId, input)
-        : runEspSetup(espId, input));
-      setSetup(result);
-      if (addDnsRecords) setDnsAdded(result.dnsRecords.status === "done");
-    }, "Couldn't check your setup. Try again.");
+  const checkSetup = (espId: string, { again = false, addDnsRecords = false } = {}) =>
+    attempt(
+      () =>
+        organizationId
+          ? runOrganizationEspSetup(organizationId, espId, { addDnsRecords })
+          : runEspSetup(espId, { addDnsRecords }),
+      (result) => {
+        setSetup(result);
+        if (addDnsRecords) setDnsAdded(result.dnsRecords.status === "done");
+        if (again) setCheckedAgain(true);
+      },
+      "Couldn't check your setup. Try again.",
+    );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: start over only when the wizard is opened
   useEffect(() => {
+    session.current += 1;
     if (!open) return;
+    setBusy(false);
     setScreen(resumed ? "dns" : "provider");
     setProvider(resumed?.provider ?? null);
     setUseSmtp(false);
@@ -328,17 +347,21 @@ export function EspWizard({
     if ("error" in parsed) return setError(parsed.error);
     const addDnsRecords = onRoute53 && addDns;
     const input = { ...sender(), credentials: parsed.credentials, addDnsRecords };
-    void attempt(async () => {
-      const connected = await (organizationId
-        ? connectOrganizationEsp(organizationId, input)
-        : connectEsp(input));
-      setEsp(connected.esp);
-      setSetup(connected.setup);
-      setDnsAdded(addDnsRecords && connected.setup.dnsRecords.status === "done");
-      setKeyForm(emptyEspKeyForm);
-      go("dns");
-      await onChanged();
-    }, "Failed to connect Amazon SES");
+    void attempt(
+      () =>
+        organizationId
+          ? connectOrganizationEsp(organizationId, input)
+          : connectEsp(input),
+      (connected) => {
+        setEsp(connected.esp);
+        setSetup(connected.setup);
+        setDnsAdded(addDnsRecords && connected.setup.dnsRecords.status === "done");
+        setKeyForm(emptyEspKeyForm);
+        go("dns");
+      },
+      "Failed to connect Amazon SES",
+      { changes: true },
+    );
   }
 
   function createSmtp() {
@@ -355,37 +378,44 @@ export function EspWizard({
       ...(smtp.username.trim() ? { username: smtp.username.trim() } : {}),
       ...(smtp.password ? { password: smtp.password } : {}),
     };
-    void attempt(async () => {
-      setEsp(
-        await (organizationId
+    void attempt(
+      () =>
+        organizationId
           ? createOrganizationEsp(organizationId, input)
-          : createEsp(input)),
-      );
-      setSmtp(emptySmtp);
-      go("test");
-      await onChanged();
-    }, "Failed to save the mail server");
+          : createEsp(input),
+      (created) => {
+        setEsp(created);
+        setSmtp(emptySmtp);
+        go("test");
+      },
+      "Failed to save the mail server",
+      { changes: true },
+    );
   }
 
   function sendTest(espId: string) {
-    void attempt(async () => {
-      const result = await (organizationId
-        ? testOrganizationEsp(organizationId, espId)
-        : testEsp(espId));
-      if (result.success) setTested(true);
-      else setError(result.error ?? "The test email wasn't sent.");
-      await onChanged();
-    }, "The test email wasn't sent. Try again.");
+    void attempt(
+      () =>
+        organizationId ? testOrganizationEsp(organizationId, espId) : testEsp(espId),
+      (result) => {
+        if (result.success) setTested(true);
+        else setError(result.error ?? "The test email wasn't sent.");
+      },
+      "The test email wasn't sent. Try again.",
+      { changes: true },
+    );
   }
 
   function activate(espId: string) {
-    void attempt(async () => {
-      await (organizationId
-        ? activateOrganizationEsp(organizationId, espId)
-        : activateEsp(espId));
-      setActive(true);
-      await onChanged();
-    }, "Failed to turn on this ESP");
+    void attempt(
+      () =>
+        organizationId
+          ? activateOrganizationEsp(organizationId, espId)
+          : activateEsp(espId),
+      () => setActive(true),
+      "Failed to turn on this ESP",
+      { changes: true },
+    );
   }
 
   const back: Partial<Record<Screen, Screen>> = {
@@ -423,10 +453,14 @@ export function EspWizard({
           disabled: !keyForm.region,
           // Settled before the policy is shown, which depends on it.
           run: () =>
-            void attempt(async () => {
-              setOnRoute53(domain !== null && (await canAddDnsRecords(domain)));
-              go("permission");
-            }, "Something went wrong. Try again."),
+            void attempt(
+              async () => domain !== null && (await canAddDnsRecords(domain)),
+              (route53) => {
+                setOnRoute53(route53);
+                go("permission");
+              },
+              "Something went wrong. Try again.",
+            ),
         };
       case "permission":
         return { label: "I created the policy", run: () => go("user") };
@@ -451,7 +485,7 @@ export function EspWizard({
           label: busy ? "Checking…" : "Check again",
           icon: <RefreshCw className={cn("size-4", busy && "animate-spin")} />,
           run: () => {
-            if (esp) void checkSetup(esp.espId).then(() => setCheckedAgain(true));
+            if (esp) void checkSetup(esp.espId, { again: true });
           },
         };
       case "test":
@@ -669,7 +703,9 @@ export function EspWizard({
                   added={dnsAdded}
                   checkedAgain={checkedAgain && !busy}
                   busy={busy}
-                  onAdd={() => esp && void checkSetup(esp.espId, true)}
+                  onAdd={() =>
+                    esp && void checkSetup(esp.espId, { addDnsRecords: true })
+                  }
                 />
               ) : (
                 !error && <Loading />

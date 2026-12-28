@@ -1,5 +1,5 @@
 import type { DomainAuthentication, EspKeyCredentials } from "@sendlit/api-contract";
-import { and, asc, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, ne, notInArray, sql } from "drizzle-orm";
 import { db } from "../../db/client";
 import {
   espConfigs,
@@ -15,6 +15,7 @@ import {
 import {
   encryptManagementCredentials,
   managementCredentialsOf,
+  type SesManagementCredentials,
 } from "../../delivery/domain-providers";
 import { cancelQueuedWorkForGrantInTransaction } from "../../delivery/queries";
 import { releaseReservedQuotaForGrantInTransaction } from "../../delivery/quota";
@@ -29,7 +30,7 @@ import {
   type ProviderDomainRecords,
   sendingDomainOf,
 } from "./domain-auth";
-import { sesDomainRecords } from "./ses-setup";
+import { isManualSesConnection, sesDomainRecords } from "./ses-setup";
 import { sesSmtpConnection } from "./ses-smtp";
 
 export type EspConfig = typeof espConfigs.$inferSelect;
@@ -293,12 +294,37 @@ export async function replaceOwnedEspKey(
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /** The set may not exist for another key's account or region, and SES refuses
- * mail that names a missing one. Setup saves it again. */
+ * mail that names a missing one. Setup saves it again. Until an event arrives
+ * the new way, bounces aren't known to work, so it isn't `healthy` either. */
 async function forgetSesConfigurationSet(tx: Transaction, espConfigId: string) {
   await tx
     .update(espFeedbackConnections)
-    .set({ sesConfigurationSet: null, updatedAt: new Date() })
-    .where(eq(espFeedbackConnections.espConfigId, espConfigId));
+    .set({ sesConfigurationSet: null, status: "pending", updatedAt: new Date() })
+    .where(
+      and(
+        eq(espFeedbackConnections.espConfigId, espConfigId),
+        isNotNull(espFeedbackConnections.sesConfigurationSet),
+        notInArray(espFeedbackConnections.status, ["retiring", "disabled"]),
+      ),
+    );
+}
+
+/** Without the key, mail no longer names the configuration set, so nothing
+ * reports to the topic SendLit made. One set up by hand carries on. */
+async function retireOwnSesConnection(tx: Transaction, espConfigId: string) {
+  const [connection] = await tx
+    .select()
+    .from(espFeedbackConnections)
+    .where(
+      and(
+        eq(espFeedbackConnections.espConfigId, espConfigId),
+        notInArray(espFeedbackConnections.status, ["retiring", "disabled"]),
+      ),
+    )
+    .limit(1);
+  if (connection && !isManualSesConnection(connection)) {
+    await retireFeedbackConnection(tx, espConfigId);
+  }
 }
 
 async function retireFeedbackConnection(tx: Transaction, espConfigId: string) {
@@ -470,7 +496,7 @@ async function updateOwnedEspConfig(
     if (input.provider !== undefined && input.provider !== existing.provider) {
       await retireFeedbackConnection(tx, existing.id);
     } else if (leavesKey) {
-      await forgetSesConfigurationSet(tx, existing.id);
+      await retireOwnSesConnection(tx, existing.id);
     }
     return updated;
   });
@@ -596,8 +622,24 @@ async function deleteOwnedEspConfig(config: EspConfig): Promise<boolean> {
       .from(transactionalEmails)
       .where(eq(transactionalEmails.outboxId, config.id))
       .limit(1);
-    if (grant || feedback || transactional) {
+    // A draft that was never live has only test events. Setup makes its
+    // connection up front, and a draft can't be retired instead.
+    const neverLive = config.status === "draft" && !config.activatedAt;
+    const [sent] =
+      feedback && neverLive
+        ? await tx
+            .select({ id: outboundMessages.id })
+            .from(outboundMessages)
+            .where(eq(outboundMessages.espConfigId, config.id))
+            .limit(1)
+        : [];
+    if (grant || (feedback && (!neverLive || sent)) || transactional) {
       throw new Error("esp_has_delivery_history");
+    }
+    if (feedback) {
+      await tx
+        .delete(espFeedbackConnections)
+        .where(eq(espFeedbackConnections.espConfigId, config.id));
     }
 
     // Draft and paused sequences resolve a fresh source when started or
@@ -974,14 +1016,13 @@ async function recordsFromProvider(
     return null;
   }
   if (!domain) return null;
+  let credentials: SesManagementCredentials;
   try {
-    return await sesDomainRecords(
-      managementCredentialsOf(config.encryptedManagementSecret),
-      domain,
-    );
+    credentials = managementCredentialsOf(config.encryptedManagementSecret);
   } catch {
     return null;
   }
+  return sesDomainRecords(credentials, domain);
 }
 
 /**

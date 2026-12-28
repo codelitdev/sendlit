@@ -4,7 +4,9 @@ import type { EspConfig } from "@/lib/api";
 
 registerDom();
 
-const { cleanup, fireEvent, render, screen } = await import("@testing-library/react");
+const { act, cleanup, fireEvent, render, screen } = await import(
+  "@testing-library/react"
+);
 const calls = {
   connectEsp: vi.fn(),
   createEsp: vi.fn(),
@@ -78,7 +80,8 @@ async function toPolicy() {
 function toRegion() {
   fireEvent.click(screen.getByRole("radio", { name: "Amazon SES" }));
   press("Continue");
-  type("From email", "news@example.com");
+  // The policy has to name the domain in lowercase, as SendLit does.
+  type("From email", "news@Example.com");
   press("Continue");
   fireEvent.keyDown(screen.getByLabelText("AWS region"), { key: "Enter" });
   fireEvent.keyDown(screen.getByRole("option", { name: /eu-west-1/ }), {
@@ -99,6 +102,10 @@ afterEach(() => {
 });
 
 calls.hasRoute53Dns.mockResolvedValue(false);
+Object.defineProperty(navigator, "clipboard", {
+  value: { writeText: async () => undefined },
+  configurable: true,
+});
 
 describe("EspWizard", () => {
   it("takes a new Amazon SES user from the provider to sending", async () => {
@@ -116,6 +123,9 @@ describe("EspWizard", () => {
     expect(policy).toContain("arn:aws:ses:eu-west-1:*:identity/example.com");
     expect(policy).not.toContain("route53");
     expect(screen.queryByLabelText("Add my DNS records for me")).toBeNull();
+    // Copying isn't done with the step.
+    press("Copy IAM policy");
+    expect(screen.getByTestId("ses-policy")).toBeTruthy();
     press("I created the policy");
     press("I created the user");
 
@@ -126,7 +136,7 @@ describe("EspWizard", () => {
     await screen.findByText("Add these DNS records");
     expect(calls.connectEsp).toHaveBeenCalledWith({
       name: "Amazon SES (example.com)",
-      fromEmail: "news@example.com",
+      fromEmail: "news@Example.com",
       credentials: {
         provider: "ses",
         accessKeyId: "AKIAEXAMPLEEXAMPLE12",
@@ -229,6 +239,25 @@ describe("EspWizard", () => {
     await screen.findByText("Not verified yet");
     // A failed test can't be activated.
     expect(screen.queryByRole("button", { name: /It arrived/ })).toBeNull();
+  });
+
+  it("ignores an answer that belongs to an ESP opened before", async () => {
+    let answerFirst: (value: unknown) => void = () => undefined;
+    calls.runEspSetup.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerFirst = resolve;
+      }),
+    );
+    calls.runEspSetup.mockResolvedValueOnce(setupWith(false));
+    const props = { onOpenChange: vi.fn(), onChanged: vi.fn() };
+    const { rerender } = render(<EspWizard open esp={sesEsp} {...props} />);
+    rerender(<EspWizard open={false} esp={sesEsp} {...props} />);
+    rerender(<EspWizard open esp={{ ...sesEsp, espId: "esp_2" }} {...props} />);
+    await screen.findByText("Add these DNS records");
+    await screen.findByText("tok1.dkim.amazonses.com");
+    await act(async () => answerFirst(setupWith(true)));
+    expect(screen.queryByText("All records are in place.")).toBeNull();
+    expect(screen.getByText("tok1.dkim.amazonses.com")).toBeTruthy();
   });
 
   it("fills in the mail server of a known SMTP provider", async () => {

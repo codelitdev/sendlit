@@ -76,7 +76,6 @@ export async function call<T>(permission: string, run: () => Promise<T>): Promis
   } catch (error) {
     if (
       error instanceof AlreadyExistsException ||
-      error instanceof NotFoundException ||
       error instanceof InvalidChangeBatch
     ) {
       throw error;
@@ -102,14 +101,14 @@ async function getIdentity(
   ses: SESv2Client,
   domain: string,
 ): Promise<GetEmailIdentityCommandOutput | null> {
-  try {
-    return await call("ses:GetEmailIdentity", () =>
-      ses.send(new GetEmailIdentityCommand({ EmailIdentity: domain })),
-    );
-  } catch (error) {
-    if (error instanceof NotFoundException) return null;
-    throw error;
-  }
+  return call("ses:GetEmailIdentity", async () => {
+    try {
+      return await ses.send(new GetEmailIdentityCommand({ EmailIdentity: domain }));
+    } catch (error) {
+      if (error instanceof NotFoundException) return null;
+      throw error;
+    }
+  });
 }
 
 /** Whether AWS accepts the key. One that is real but lacks a permission is
@@ -126,24 +125,21 @@ export async function checkSesKey(
   }
 }
 
-function recordsOf(
-  domain: string,
-  identity: GetEmailIdentityCommandOutput,
-): ProviderDomainRecords {
-  return {
-    dkim: sesDkimRecords(domain, identity.DkimAttributes),
-    mailFromDomain: identity.MailFromAttributes?.MailFromDomain ?? null,
-  };
-}
+/** The bounce (MAIL FROM) domain setup uses when there is none. */
+const sesBounceDomain = (domain: string) => `bounce.${domain}`;
 
-/** The records SES currently expects for the domain, or null when it doesn't
- * know the domain. */
+/** The records SES expects for the domain. What SES doesn't have yet, or won't
+ * tell, is what setup will ask for. */
 export async function sesDomainRecords(
   credentials: SesManagementCredentials,
   domain: string,
-): Promise<ProviderDomainRecords | null> {
-  const identity = await getIdentity(sesClient(credentials), domain);
-  return identity && recordsOf(domain, identity);
+): Promise<ProviderDomainRecords> {
+  const identity = await getIdentity(sesClient(credentials), domain).catch(() => null);
+  return {
+    dkim: sesDkimRecords(domain, identity?.DkimAttributes),
+    mailFromDomain:
+      identity?.MailFromAttributes?.MailFromDomain ?? sesBounceDomain(domain),
+  };
 }
 
 /** Registers the From domain, or uses it as it is if SES already has it. */
@@ -179,7 +175,7 @@ export async function setUpSesBounceDomain(
   domain: string,
   current: { mailFromDomain: string | null; mailFromFailed: boolean },
 ): Promise<void> {
-  const bounceDomain = `bounce.${domain}`;
+  const bounceDomain = sesBounceDomain(domain);
   // SES stops looking for the records after 72 hours; setting the domain
   // again makes it look again. A domain someone else chose is left alone.
   const retry = current.mailFromFailed && current.mailFromDomain === bounceDomain;

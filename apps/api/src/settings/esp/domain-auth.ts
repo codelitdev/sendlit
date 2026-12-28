@@ -444,7 +444,10 @@ export async function checkDomainAuthentication(
           record.type === "MX"
             ? await mxPresent(record)
             : record.type === "TXT"
-              ? spf.status === "pass"
+              ? // Not `spf.status`, which also fails for the root domain's records.
+                returnPathSpf.some(
+                  (value) => !guide.spfInclude || includes(value, guide.spfInclude),
+                )
               : (
                   await resolveCname(record.name).catch(() => [] as string[])
                 ).some(

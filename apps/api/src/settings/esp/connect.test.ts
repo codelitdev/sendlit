@@ -47,6 +47,7 @@ let aws: {
   records: Map<string, string>;
   calls: { name: string; input: any }[];
   denied: Set<string>;
+  notFound: Set<string>;
   failure: Error | null;
 };
 const failure = (name: string, httpStatusCode?: number) =>
@@ -58,12 +59,14 @@ const failure = (name: string, httpStatusCode?: number) =>
 const sesSdk = await import("@aws-sdk/client-sesv2");
 const snsSdk = await import("@aws-sdk/client-sns");
 const route53Sdk = await import("@aws-sdk/client-route-53");
-const missing = () => new sesSdk.NotFoundException({ message: "no", $metadata: {} });
+const missing = () =>
+  new sesSdk.NotFoundException({ message: "no", $metadata: { httpStatusCode: 404 } });
 const exists = () => new sesSdk.AlreadyExistsException({ message: "x", $metadata: {} });
 
 function respond(name: string, input: any) {
   if (aws.failure) throw aws.failure;
   if (aws.denied.has(name)) throw failure("AccessDeniedException", 403);
+  if (aws.notFound.has(name)) throw missing();
   switch (name) {
     case "GetEmailIdentityCommand": {
       const identity = aws.identities.get(input.EmailIdentity);
@@ -139,6 +142,7 @@ const { connectEsp, replaceEspKey, runEspSetup } = await import("./connect");
 const {
   createEspConfig,
   decryptEspCredentials,
+  deleteEspConfig,
   getEspConfigByEspId,
   transitionEspConfig,
   updateEspConfig,
@@ -182,6 +186,7 @@ beforeEach(async () => {
     records: new Map(),
     calls: [],
     denied: new Set(),
+    notFound: new Set(),
     failure: null,
   };
   const { team } = await seedTeamAndContact(tdb);
@@ -314,6 +319,20 @@ describe("connecting SES with a key", () => {
     expect(setup.domainAuthentication.records).toContainEqual(
       expect.objectContaining({ type: "MX", name: `mail.${DOMAIN}` }),
     );
+  });
+
+  it("reports a step SES has no answer for yet instead of failing", async () => {
+    aws.notFound.add("PutEmailIdentityMailFromAttributesCommand");
+    aws.notFound.add("CreateConfigurationSetEventDestinationCommand");
+    const { setup } = await connectEsp(owner, input);
+    const failed = { status: "failed", code: "setup_failed" };
+    expect(setup).toMatchObject({
+      domain: { status: "done" },
+      bounceDomain: failed,
+      bounceNotifications: failed,
+    });
+    // The records listed are the ones setup will ask for once it works.
+    expect(setup.domainAuthentication.records[0].name).toBe(`bounce.${DOMAIN}`);
   });
 
   it("asks SES to look for its bounce domain again once it gave up", async () => {
@@ -536,6 +555,7 @@ describe("changing how an ESP connects", () => {
       .update(espConfigs)
       .set({ status: "active", lastTestStatus: "success" })
       .where(eq(espConfigs.id, esp.id));
+    await db.update(espFeedbackConnections).set({ status: "healthy" });
     aws.denied.add("SubscribeCommand");
 
     const replaced = await replaceEspKey(owner, esp.espId, {
@@ -551,7 +571,9 @@ describe("changing how an ESP connects", () => {
     expect(replaced!.esp.encryptedManagementSecret).not.toBe(
       esp.encryptedManagementSecret,
     );
-    // The old region's set doesn't exist in the new one.
+    // The old region's set doesn't exist in the new one, so bounces aren't
+    // known to work until one arrives.
+    expect((await connection(esp.id)).status).toBe("pending");
     expect(await withSesConfigurationSet(esp.id)).toBeUndefined();
   });
 
@@ -608,7 +630,8 @@ describe("changing how an ESP connects", () => {
       encryptedManagementSecret: null,
       status: "draft",
     });
-    expect((await connection(esp.id)).sesConfigurationSet).toBeNull();
+    // Nothing reports to SendLit's topic any more, so it can't look healthy.
+    expect((await connection(esp.id)).status).toBe("retiring");
   });
 
   it("drops both secrets when retired", async () => {
@@ -625,6 +648,21 @@ describe("changing how an ESP connects", () => {
       "invalid_lifecycle_transition",
     );
     await expect(runEspSetup(retired)).rejects.toThrow("invalid_lifecycle_transition");
+  });
+
+  it("deletes a draft that was never live, with the connection setup made", async () => {
+    const { esp } = await connectEsp(owner, input);
+    expect(await deleteEspConfig(owner.teamId, esp.espId)).toBe(true);
+    expect(await db.select().from(espFeedbackConnections)).toEqual([]);
+
+    const live = (await connectEsp(owner, input)).esp;
+    await db
+      .update(espConfigs)
+      .set({ activatedAt: new Date() })
+      .where(eq(espConfigs.id, live.id));
+    await expect(deleteEspConfig(owner.teamId, live.espId)).rejects.toThrow(
+      "esp_has_delivery_history",
+    );
   });
 
   it("can't touch another team's ESP", async () => {

@@ -34,6 +34,7 @@ import type { EspConfig, EspConnectionInput, EspProvider } from "@/lib/api";
 import { ApiError } from "@/lib/api-client";
 import { presentDeliverySourceError } from "@/lib/delivery-source";
 import { ESP_PROVIDERS, espProviderLabel } from "@/lib/esp-providers";
+import { sendingDomainOf } from "@/lib/sending-domain";
 import { portForTls, tlsPortMismatch } from "@/lib/smtp";
 
 type FormState = {
@@ -89,8 +90,6 @@ function formFor(esp: EspConfig | null): FormState {
     warmupTarget: String(esp.warmup?.targetDailyVolume ?? 10_000),
   };
 }
-
-const domainOf = (email: string | null) => email?.trim().split("@")[1] || null;
 
 /** Edits an ESP. A key-connected one hides the SMTP settings SendLit manages.
  * New ESPs go through `EspWizard`. */
@@ -224,7 +223,11 @@ export function EspConfigurationDialog({
       });
       onOpenChange(false);
       // Another From domain has to be registered with the provider too.
-      if (managed && esp && domainOf(fromEmail) !== domainOf(esp.fromEmail)) {
+      if (
+        managed &&
+        esp &&
+        sendingDomainOf(fromEmail) !== sendingDomainOf(esp.fromEmail)
+      ) {
         setSetup({ esp, result: null });
       }
     } catch (err) {

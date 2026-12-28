@@ -124,6 +124,8 @@ export function CopyButton({ value, label }: { value: string; label: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <IconButton
+      // Not a submit button: the ESP wizard shows this inside its form.
+      type="button"
       title={copied ? "Copied" : "Copy"}
       aria-label={label}
       className="-mt-0.5 shrink-0"

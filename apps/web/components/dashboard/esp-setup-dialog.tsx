@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, Minus, RefreshCw } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Banner } from "@/components/dashboard/banner";
 import { DialogSection } from "@/components/dashboard/dialog-section";
 import { DnsRecordsTable } from "@/components/dashboard/dns-records-table";
@@ -166,6 +166,8 @@ export function EspSetupDialog({
   const [open, setOpen] = useState<Partial<Record<Section, boolean>>>({});
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Changes with each ESP, so a late answer isn't shown for another one. */
+  const session = useRef(0);
 
   function show(next: EspSetupResult) {
     setResult(next);
@@ -173,27 +175,31 @@ export function EspSetupDialog({
   }
 
   async function run(espId: string) {
+    const started = session.current;
+    const current = () => session.current === started;
     setRunning(true);
     setError(null);
     try {
-      show(
-        await (organizationId
-          ? runOrganizationEspSetup(organizationId, espId)
-          : runEspSetup(espId)),
-      );
+      const next = await (organizationId
+        ? runOrganizationEspSetup(organizationId, espId)
+        : runEspSetup(espId));
+      if (current()) show(next);
     } catch (err) {
+      if (!current()) return;
       setError(
         err instanceof ApiError
           ? presentDeliverySourceError(err.message)
           : "Failed to run setup",
       );
     } finally {
-      setRunning(false);
+      if (current()) setRunning(false);
     }
   }
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: start over only when another setup is opened
   useEffect(() => {
+    session.current += 1;
+    setRunning(false);
     setResult(null);
     setError(null);
     if (setup?.result) show(setup.result);

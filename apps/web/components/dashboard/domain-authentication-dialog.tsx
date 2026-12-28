@@ -35,6 +35,7 @@ import {
 } from "@/lib/api";
 import { ApiError } from "@/lib/api-client";
 import { espProviderLabel } from "@/lib/esp-providers";
+import { sendingDomainOf } from "@/lib/sending-domain";
 import { relativeTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
@@ -157,7 +158,7 @@ export function DomainAuthenticationDialog({
     return () => clearInterval(timer);
   }, [result]);
 
-  const domain = result?.domain ?? esp?.fromEmail?.split("@")[1] ?? "your domain";
+  const domain = result?.domain ?? sendingDomainOf(esp?.fromEmail) ?? "your domain";
   const provider = result ? espProviderLabel(result.provider) : "";
   const sections: Array<{ name: Section; check: CheckSummary }> = result
     ? [

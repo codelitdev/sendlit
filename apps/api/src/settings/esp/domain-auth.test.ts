@@ -48,6 +48,24 @@ describe("checkDomainAuthentication", () => {
     expect(looked[0]).toBe(`_dmarc.${domain}`);
   });
 
+  it("finds the bounce domain's SPF whatever the root domain has", async () => {
+    const result = await checkDomainAuthentication(esp("ses"), {
+      ...dns({
+        "example.com": ["v=spf1 a ~all", "v=spf1 mx ~all"],
+        "bounce.example.com": ["v=spf1 include:amazonses.com ~all"],
+      }),
+      fromProvider: { dkim: [], mailFromDomain: "bounce.example.com" },
+    });
+    expect(result?.spf.status).toBe("fail");
+    expect(result?.records).toContainEqual(
+      expect.objectContaining({
+        type: "TXT",
+        name: "bounce.example.com",
+        present: true,
+      }),
+    );
+  });
+
   it("fails every check for a domain with no records and lists what to add", async () => {
     const result = await checkDomainAuthentication(esp("sendgrid"), dns({}));
     expect(result).toMatchObject({
