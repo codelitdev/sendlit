@@ -9,7 +9,9 @@ mock.module("../../db/client", async () => {
 const nothing = async () => {
   throw new Error("ENOTFOUND");
 };
+const dns = await import("../../utils/dns");
 mock.module("../../utils/dns", () => ({
+  ...dns,
   freshDnsLookups: () => ({
     resolveTxt: nothing,
     resolveMx: nothing,

@@ -53,7 +53,11 @@ const mocks = {
   reloadPage: mock(),
 };
 
+// Start from the real modules, so a new export doesn't break this file.
+const tokens = await import("@/lib/tokens");
+const api = await import("@/lib/api");
 mock.module("@/lib/tokens", () => ({
+  ...tokens,
   getOrganizationIdFromCookie: mocks.getOrganizationIdFromCookie,
   selectOrganizationContext: mocks.selectOrganizationContext,
   notifyTeamsChanged: mocks.notifyTeamsChanged,
@@ -63,6 +67,7 @@ mock.module("@/lib/tokens", () => ({
 }));
 
 mock.module("@/lib/api", () => ({
+  ...api,
   ApiError: class ApiError extends Error {
     status: number;
     constructor(status: number, message: string) {
