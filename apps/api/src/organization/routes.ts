@@ -1096,7 +1096,7 @@ const impl = s.router(contract.organizations, {
       throw error;
     }
   },
-  setupEsp: async ({ req, params }) => {
+  setupEsp: async ({ req, params, body }) => {
     const authorization = await resolveAuthorization(req, params.organizationId);
     if (!authorization) {
       return { status: 404, body: { error: "organization_not_found" } };
@@ -1115,7 +1115,7 @@ const impl = s.router(contract.organizations, {
         params.espId,
       );
       if (!config) return { status: 404, body: { error: "esp_not_found" } };
-      return { status: 200, body: await runEspSetup(config) };
+      return { status: 200, body: await runEspSetup(config, body) };
     } catch (error) {
       const mapped = espConnectErrorHttp(error);
       if (mapped) return mapped as any;

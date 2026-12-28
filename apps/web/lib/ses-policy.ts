@@ -5,11 +5,14 @@ export function sesPolicy({
   region,
   domain,
   teamDomains = false,
+  dnsRecords = false,
 }: {
   region: string;
   domain: string;
   /** For a shared mailbox whose teams register their own sending domains. */
   teamDomains?: boolean;
+  /** Let SendLit create the domain's DNS records in Route 53. */
+  dnsRecords?: boolean;
 }): string {
   const identity = teamDomains ? "*" : domain;
   return JSON.stringify(
@@ -41,6 +44,39 @@ export function sesPolicy({
           Action: ["sns:CreateTopic", "sns:SetTopicAttributes", "sns:Subscribe"],
           Resource: `arn:aws:sns:${region}:*:sendlit-*`,
         },
+        ...(dnsRecords
+          ? [
+              {
+                Effect: "Allow",
+                // To find the domain's zone. AWS can't limit this one.
+                Action: "route53:ListHostedZonesByName",
+                Resource: "*",
+              },
+              {
+                Effect: "Allow",
+                Action: "route53:ChangeResourceRecordSets",
+                Resource: "arn:aws:route53:::hostedzone/*",
+                Condition: {
+                  "ForAllValues:StringLike": {
+                    "route53:ChangeResourceRecordSetsNormalizedRecordNames": [
+                      `*._domainkey.${domain}`,
+                      `bounce.${domain}`,
+                      `_dmarc.${domain}`,
+                    ],
+                  },
+                  "ForAllValues:StringEquals": {
+                    "route53:ChangeResourceRecordSetsRecordTypes": [
+                      "CNAME",
+                      "MX",
+                      "TXT",
+                    ],
+                    // Not UPSERT or DELETE: existing records stay as they are.
+                    "route53:ChangeResourceRecordSetsActions": ["CREATE"],
+                  },
+                },
+              },
+            ]
+          : []),
       ],
     },
     null,

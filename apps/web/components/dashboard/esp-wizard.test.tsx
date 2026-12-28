@@ -8,6 +8,7 @@ const { cleanup, fireEvent, render, screen } = await import("@testing-library/re
 const calls = {
   connectEsp: vi.fn(),
   createEsp: vi.fn(),
+  hasRoute53Dns: vi.fn(),
   runEspSetup: vi.fn(),
   testEsp: vi.fn(),
   activateEsp: vi.fn(),
@@ -29,10 +30,15 @@ const sesEsp = {
   status: "draft",
 } as EspConfig;
 
-const setupWith = (present: boolean, notifications: object = { status: "done" }) => ({
+const setupWith = (
+  present: boolean,
+  notifications: object = { status: "done" },
+  dnsRecords: object = { status: "skipped", code: "dns_hosted_elsewhere" },
+) => ({
   domain: { status: "done" },
   bounceDomain: { status: "done" },
   bounceNotifications: notifications,
+  dnsRecords,
   domainAuthentication: {
     domain: "example.com",
     provider: "ses",
@@ -62,6 +68,12 @@ const press = (name: string | RegExp) =>
 const type = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
+/** Goes on to the policy, once it's known who hosts the domain's DNS. */
+async function toPolicy() {
+  press("Continue");
+  await screen.findByTestId("ses-policy");
+}
+
 /** Goes from the first screen to a chosen AWS region. */
 function toRegion() {
   fireEvent.click(screen.getByRole("radio", { name: "Amazon SES" }));
@@ -83,7 +95,10 @@ function pasteKey(accessKeyId: string) {
 afterEach(() => {
   cleanup();
   for (const call of Object.values(calls)) call.mockReset();
+  calls.hasRoute53Dns.mockResolvedValue(false);
 });
+
+calls.hasRoute53Dns.mockResolvedValue(false);
 
 describe("EspWizard", () => {
   it("takes a new Amazon SES user from the provider to sending", async () => {
@@ -96,10 +111,11 @@ describe("EspWizard", () => {
     // One question at a time: no key fields before their turn.
     expect(screen.queryByLabelText("Access key ID")).toBeNull();
     toRegion();
-    press("Continue");
-    expect(screen.getByTestId("ses-policy").textContent).toContain(
-      "arn:aws:ses:eu-west-1:*:identity/example.com",
-    );
+    await toPolicy();
+    const policy = screen.getByTestId("ses-policy").textContent;
+    expect(policy).toContain("arn:aws:ses:eu-west-1:*:identity/example.com");
+    expect(policy).not.toContain("route53");
+    expect(screen.queryByLabelText("Add my DNS records for me")).toBeNull();
     press("I created the policy");
     press("I created the user");
 
@@ -117,6 +133,7 @@ describe("EspWizard", () => {
         secretAccessKey: "s".repeat(40),
         region: "eu-west-1",
       },
+      addDnsRecords: false,
     });
 
     press("Check again");
@@ -134,12 +151,65 @@ describe("EspWizard", () => {
     calls.connectEsp.mockRejectedValue(new ApiError(422, "esp_key_invalid"));
     renderWizard();
     toRegion();
-    press("Continue");
+    await toPolicy();
     press("I created the policy");
     press("I created the user");
     pasteKey("AKIAEXAMPLEEXAMPLE12");
     await screen.findByText(/doesn't accept this key/);
     expect(screen.getByLabelText("Access key ID")).toBeTruthy();
+  });
+
+  it.each([true, false])(
+    "adds the records of a domain on Route 53 if the user wants that (%p)",
+    async (wanted) => {
+      calls.hasRoute53Dns.mockResolvedValue(true);
+      calls.connectEsp.mockResolvedValue({
+        esp: sesEsp,
+        setup: setupWith(
+          false,
+          undefined,
+          wanted ? { status: "done" } : { status: "skipped", code: "not_requested" },
+        ),
+      });
+      renderWizard();
+      toRegion();
+      await toPolicy();
+      const choice = screen.getByLabelText("Add my DNS records for me");
+      if (!wanted) fireEvent.click(choice);
+      const policy = screen.getByTestId("ses-policy").textContent;
+      expect(policy?.includes("route53:ChangeResourceRecordSets")).toBe(wanted);
+      press("I created the policy");
+      press("I created the user");
+      pasteKey("AKIAEXAMPLEEXAMPLE12");
+      if (wanted) {
+        await screen.findByText(/SendLit added these records/);
+        expect(screen.queryByText(/Sign in where you manage/)).toBeNull();
+      } else {
+        await screen.findByText(/Sign in where you manage/);
+      }
+      expect(calls.connectEsp.mock.calls[0][0].addDnsRecords).toBe(wanted);
+    },
+  );
+
+  it("adds the records later, and says when the key may not", async () => {
+    const skipped = { status: "skipped", code: "not_requested" };
+    calls.runEspSetup.mockResolvedValueOnce(setupWith(false, undefined, skipped));
+    calls.runEspSetup.mockResolvedValueOnce(
+      setupWith(false, undefined, {
+        status: "failed",
+        code: "permission_missing",
+        permission: "route53:ListHostedZonesByName",
+      }),
+    );
+    renderWizard({ esp: sesEsp });
+    fireEvent.click(await screen.findByRole("button", { name: "Add them for me" }));
+    await screen.findByText(/isn't allowed to use route53:ListHostedZonesByName/);
+    expect(calls.runEspSetup).toHaveBeenLastCalledWith("esp_1", {
+      addDnsRecords: true,
+    });
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    // The manual way is still there.
+    expect(screen.getByText(/Sign in where you manage/)).toBeTruthy();
   });
 
   it("carries on with an unfinished ESP and says what setup still needs", async () => {
@@ -153,7 +223,7 @@ describe("EspWizard", () => {
     calls.testEsp.mockResolvedValue({ success: false, error: "Not verified yet" });
     renderWizard({ esp: sesEsp });
     await screen.findByText(/isn't allowed to use sns:CreateTopic/);
-    expect(calls.runEspSetup).toHaveBeenCalledWith("esp_1");
+    expect(calls.runEspSetup).toHaveBeenCalledWith("esp_1", { addDnsRecords: false });
     press("Skip");
     press("Send test email");
     await screen.findByText("Not verified yet");

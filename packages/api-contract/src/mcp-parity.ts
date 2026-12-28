@@ -207,6 +207,10 @@ export const mcpParityManifest: readonly McpParityManifestEntry[] = [
   // User-managed ESPs
   required("settings.esps.list", "list_esps", "read"),
   required("settings.esps.create", "create_esp", "write"),
+  restOnly(
+    "settings.esps.dnsHost",
+    "Tells the dashboard which IAM policy to show before a key exists; run_esp_setup reports the same in dnsRecords.",
+  ),
   restOnly("settings.esps.connect", ESP_KEYS),
   restOnly("settings.esps.replaceKey", ESP_KEYS),
   required("settings.esps.setup", "run_esp_setup", "write"),

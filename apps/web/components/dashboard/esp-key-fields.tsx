@@ -149,16 +149,23 @@ export function SesPolicyGuide({
   domain,
   region,
   shared,
+  dnsRecords,
+  onDnsRecordsChange,
 }: {
   domain: string | null;
   region: string;
   shared: boolean;
+  /** Whether SendLit may add the DNS records. */
+  dnsRecords?: boolean;
+  /** Set to offer it, for a domain on Route 53. */
+  onDnsRecordsChange?: (value: boolean) => void;
 }) {
   const [teamDomains, setTeamDomains] = useState(false);
   const policy = sesPolicy({
     region: region || "REGION",
     domain: domain ?? "example.com",
     teamDomains,
+    dnsRecords,
   });
   return (
     <div className="space-y-3 text-sm">
@@ -172,6 +179,24 @@ export function SesPolicyGuide({
           <Label htmlFor="esp-policy-team-domains">
             Teams will send from their own domains
           </Label>
+        </div>
+      )}
+      {onDnsRecordsChange && (
+        <div className="flex items-start gap-3 rounded-lg border bg-muted/40 px-4 py-3">
+          <Switch
+            id="esp-policy-dns"
+            checked={dnsRecords}
+            onCheckedChange={onDnsRecordsChange}
+            aria-describedby="esp-policy-dns-help"
+          />
+          <div className="space-y-1">
+            <Label htmlFor="esp-policy-dns">Add my DNS records for me</Label>
+            <p id="esp-policy-dns-help" className="text-muted-foreground">
+              Your domain uses Amazon Route 53, so SendLit can add the email records it
+              needs. It can&apos;t change or delete the ones you have. It can see the
+              names of your other domains there, but not their records.
+            </p>
+          </div>
         </div>
       )}
       <ol className="list-decimal space-y-3 pl-5">

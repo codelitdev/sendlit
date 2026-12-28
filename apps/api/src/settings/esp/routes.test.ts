@@ -163,6 +163,17 @@ describe("ESP settings routes", () => {
     const setup = await request("POST", `/settings/esps/${config.espId}/setup`);
     expect(setup.status).toBe(409);
     expect(setup.json()).toEqual({ error: "esp_not_connected_with_key" });
+    const invalid = await request("POST", `/settings/esps/${config.espId}/setup`, {
+      addDnsRecords: "yes",
+    });
+    expect(invalid.status).toBe(400);
+    // Becomes a DNS query, so it has to be a plain domain.
+    expect((await request("GET", "/settings/dns-host?domain=localhost")).status).toBe(
+      400,
+    );
+    expect((await request("GET", "/settings/dns-host?domain=a.com%2Fx")).status).toBe(
+      400,
+    );
     const noSender = await request("PUT", `/settings/esps/${config.espId}/key`, {
       credentials,
     });

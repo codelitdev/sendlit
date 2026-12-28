@@ -24,6 +24,7 @@ import {
   type PublishScope,
   type RenameTagResult,
   type Reputation,
+  type RunEspSetupInput,
   type SequenceDeletionPreview,
   type SequenceDeliveriesPage,
   type SequenceDeliveryOutcomeFilter,
@@ -979,8 +980,18 @@ export function replaceEspKey(espId: string, credentials: EspKeyCredentials) {
   );
 }
 
-export function runEspSetup(espId: string) {
-  return unwrap<EspSetupResult>(client.settings.esps.setup({ params: { espId } }));
+/** Whether SendLit could add the domain's DNS records itself. */
+export async function hasRoute53Dns(domain: string): Promise<boolean> {
+  const { host } = await unwrap<{ host: "route53" | null }>(
+    client.settings.esps.dnsHost({ query: { domain } }),
+  );
+  return host === "route53";
+}
+
+export function runEspSetup(espId: string, input: RunEspSetupInput = {}) {
+  return unwrap<EspSetupResult>(
+    client.settings.esps.setup({ params: { espId }, body: input }),
+  );
 }
 
 export function getTeamDeliverySettings() {
@@ -1649,10 +1660,14 @@ export function replaceOrganizationEspKey(
   );
 }
 
-export function runOrganizationEspSetup(organizationId: string, espId: string) {
+export function runOrganizationEspSetup(
+  organizationId: string,
+  espId: string,
+  input: RunEspSetupInput = {},
+) {
   return organizationRequest<EspSetupResult>(
     `/organizations/${organizationId}/esps/${espId}/setup`,
-    { method: "POST" },
+    { method: "POST", body: JSON.stringify(input) },
   );
 }
 

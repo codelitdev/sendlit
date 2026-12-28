@@ -59,6 +59,8 @@ import {
 import {
   connectEspBodySchema,
   createEspConfigBodySchema,
+  dnsHostQuerySchema,
+  dnsHostSchema,
   domainAuthenticationQuerySchema,
   domainAuthenticationSchema,
   espConfigSchema,
@@ -67,6 +69,7 @@ import {
   espSetupResultSchema,
   replaceEspKeyBodySchema,
   retireEspConfigBodySchema,
+  runEspSetupBodySchema,
   testEspConfigBodySchema,
   testEspConfigResponseSchema,
   updateEspConfigBodySchema,
@@ -1056,7 +1059,7 @@ const espCollectionContract = c.router(
     setup: {
       method: "POST",
       path: "/settings/esps/:espId/setup",
-      body: c.noBody(),
+      body: runEspSetupBodySchema,
       responses: {
         200: espSetupResultSchema,
         403: errorSchema,
@@ -1066,7 +1069,7 @@ const espCollectionContract = c.router(
       },
       summary: "Run provider setup again for a user-managed ESP",
       description:
-        "Safe to repeat: it creates what is missing and leaves the rest alone. Use it after fixing a permission or changing the From domain. 409 `esp_not_connected_with_key` for an ESP that uses SMTP credentials.",
+        "Safe to repeat: it creates what is missing and leaves the rest alone. Use it after fixing a permission or changing the From domain. With `addDnsRecords`, it also creates the missing DNS records when Route 53 in the same AWS account hosts the domain; the key needs the Route 53 permissions in the guide. 409 `esp_not_connected_with_key` for an ESP that uses SMTP credentials.",
     },
     get: {
       method: "GET",
@@ -1106,6 +1109,15 @@ const espCollectionContract = c.router(
       summary: "Remove a user-managed ESP configuration",
       description:
         "Deletes an ESP that has never carried delivery history; delivery history is never deleted. Draft, paused, and completed sequences are detached first. 409 explains a blocked delete: `esp_is_default` (the team's live default; pick another default or retire it first), `delivery_source_in_use` (a sending sequence or broadcast, or queued email, needs it), or `esp_has_delivery_history` (transactional email, delivery feedback, or grants point at it; retire it instead).",
+    },
+    dnsHost: {
+      method: "GET",
+      path: "/settings/dns-host",
+      query: dnsHostQuerySchema,
+      responses: { 200: dnsHostSchema },
+      summary: "Check whether SendLit can add a domain's DNS records",
+      description:
+        "Looks up who hosts the domain's DNS. `route53` means SendLit can add the records itself, given a key of the same AWS account with the Route 53 permissions in the guide.",
     },
     domainAuthentication: {
       method: "GET",
@@ -1811,7 +1823,7 @@ const organizationsContract = c.router(
     setupEsp: {
       method: "POST",
       path: "/organizations/:organizationId/esps/:espId/setup",
-      body: c.noBody(),
+      body: runEspSetupBodySchema,
       responses: {
         200: espSetupResultSchema,
         403: errorSchema,
@@ -1821,7 +1833,7 @@ const organizationsContract = c.router(
       },
       summary: "Run provider setup again for an organization-owned ESP",
       description:
-        "Safe to repeat: it creates what is missing and leaves the rest alone. Use it after fixing a permission or changing the From domain. 409 `esp_not_connected_with_key` for an ESP that uses SMTP credentials.",
+        "Safe to repeat: it creates what is missing and leaves the rest alone. Use it after fixing a permission or changing the From domain. With `addDnsRecords`, it also creates the missing DNS records when Route 53 in the same AWS account hosts the domain; the key needs the Route 53 permissions in the guide. 409 `esp_not_connected_with_key` for an ESP that uses SMTP credentials.",
     },
     getEsp: {
       method: "GET",

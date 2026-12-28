@@ -54,6 +54,9 @@ const STEPS: Record<StepName, { name: string; summary: string; done: string }> =
 };
 const STEP_NAMES = Object.keys(STEPS) as StepName[];
 
+const explain = (name: StepName, step: Step) =>
+  step.code ? explainProblem(step) : STEPS[name].done;
+
 const STATUS = {
   done: { badge: "success", label: "Done", icon: <Check className="size-4" /> },
   skipped: { badge: "warning", label: "Skipped", icon: <Minus className="size-4" /> },
@@ -66,13 +69,12 @@ const ICON_CLASS = {
   failed: "bg-[var(--destructive-soft)] text-destructive",
 };
 
-function explain(name: StepName, step: Step): string {
+/** What a step that isn't done needs. */
+export function explainProblem(step: Step): string {
   switch (step.code) {
-    case undefined:
-      return STEPS[name].done;
     case "permission_missing":
       return step.permission
-        ? `Your key isn't allowed to use ${step.permission}. Add it to the key's IAM policy, then run setup again.`
+        ? `Your key isn't allowed to use ${step.permission}. Add it to the key's IAM policy, then try again.`
         : "Your key lacks a permission for this step. Compare its IAM policy with the guide, then run setup again.";
     case "key_invalid":
       return "Amazon SES no longer accepts this key. Replace it from the ESP's edit dialog.";
@@ -86,6 +88,10 @@ function explain(name: StepName, step: Step): string {
       return "You already set up bounce notifications by hand, so SendLit left them alone.";
     case "public_url_required":
       return "AWS can only report bounces to a public HTTPS address, and this SendLit doesn't have one.";
+    case "dns_zone_not_found":
+      return "This key's AWS account doesn't hold your domain's DNS zone. Add the records below by hand.";
+    case "dns_records_incomplete":
+      return "SendLit couldn't add every record, because some names already have one. If SendLit added them a moment ago, just wait. Otherwise compare them with the values below in Route 53.";
     case "setup_failed":
       return "AWS refused this step. Run setup again; if it keeps failing, set this part up by hand.";
     default:

@@ -13,8 +13,9 @@ depends on the provider:
 | Resend, SendGrid, Postmark, Mailgun | [SMTP](#smtp) | Nothing yet: follow the manual guides |
 | Any other server | [SMTP](#smtp) | Nothing |
 
-You always add the DNS records yourself, because your email provider can't
-change your DNS. SendLit shows the exact records to copy.
+If Amazon Route 53 hosts your domain's DNS, SendLit can also
+[add the DNS records](#dns-records-in-route-53) for you. Otherwise you add them
+yourself: SendLit shows the exact records to copy.
 
 Connecting a provider needs a team admin. For a mailbox shared by several teams,
 use **Organizations → Shared mailboxes** instead; the steps are the same.
@@ -68,6 +69,51 @@ set it up in SES, and nothing else in your AWS account.
 }
 ```
 
+#### DNS records in Route 53
+
+If your domain's DNS is in Route 53 in the same AWS account, the wizard offers
+**Add my DNS records for me**. The policy then also has these two statements:
+
+```json
+[
+  {
+    "Effect": "Allow",
+    "Action": "route53:ListHostedZonesByName",
+    "Resource": "*"
+  },
+  {
+    "Effect": "Allow",
+    "Action": "route53:ChangeResourceRecordSets",
+    "Resource": "arn:aws:route53:::hostedzone/*",
+    "Condition": {
+      "ForAllValues:StringLike": {
+        "route53:ChangeResourceRecordSetsNormalizedRecordNames": [
+          "*._domainkey.example.com",
+          "bounce.example.com",
+          "_dmarc.example.com"
+        ]
+      },
+      "ForAllValues:StringEquals": {
+        "route53:ChangeResourceRecordSetsRecordTypes": ["CNAME", "MX", "TXT"],
+        "route53:ChangeResourceRecordSetsActions": ["CREATE"]
+      }
+    }
+  }
+]
+```
+
+- **It can only add records.** The key can't change or delete the ones you have,
+  and it can only add the DKIM, bounce and DMARC records of this domain.
+- **It can list your hosted zones**, to find the right one. That shows the names
+  of all zones in the account, not their records. AWS can't limit this further.
+
+To allow it later, add both statements to the `sendlit` policy in AWS. Then press
+**Continue setup** on the ESP and **Add them for me**.
+
+If a name already has a record, SendLit leaves it alone and says so. The DMARC
+record it adds is `v=DMARC1; p=none;`, which only monitors, and only when neither
+your domain nor its parent has one.
+
 ### 2. Create the user and its key
 
 1. Open [IAM → Create user](https://console.aws.amazon.com/iam/home#/users/create).
@@ -90,8 +136,8 @@ sending.
    ready to copy.
 4. Press **Connect and set up**. SendLit checks the key first and saves nothing
    if AWS refuses it.
-5. Add the DNS records it shows at your DNS provider, then press **Check again**.
-   They can take a few hours. Press **Finish later** to leave, and
+5. Add the DNS records it shows at your DNS provider, unless SendLit added them to
+   Route 53 for you. Then press **Check again**. They can take a few hours. Press **Finish later** to leave, and
    **Continue setup** in the ESP list to carry on.
 6. Press **Send test email**. When it arrives, press **It arrived, start sending**.
 
@@ -108,6 +154,7 @@ to your contacts.
 | --- | --- | --- |
 | Sending domain | An SES identity for your From domain, with Easy DKIM. A domain you already have is reused, and its DKIM settings stay as they are. | Signs your email |
 | Bounce domain | `bounce.<your domain>` as the identity's custom MAIL FROM domain, unless it already has one. Until its DNS records are found, SES uses its own domain, so email is never held up. | Lines SPF up with your domain |
+| DNS records | Only if you allow it: the domain's DKIM, bounce and DMARC records in Route 53. | [Saves you copying them](#dns-records-in-route-53) |
 | Bounce notifications | An SNS topic and an SES configuration set, both named `sendlit-…`, that report bounces and complaints to SendLit. | [Suppresses bad addresses](/docs/email-marketing/delivery-feedback) |
 
 Each step shows **Done**, **Skipped** or **Failed**. When the key lacks a
@@ -143,7 +190,8 @@ Retiring or removing the ESP deletes the key from SendLit. In AWS, delete:
 
 - the access key and the `sendlit` user and policy;
 - the SNS topic and the SES configuration set named `sendlit-…`;
-- the SES identity, only if nothing else sends from that domain.
+- the SES identity and its DNS records, only if nothing else sends from that
+  domain.
 
 ### Shared mailboxes whose teams use their own domains
 
@@ -202,7 +250,8 @@ Then set up the rest by hand:
 
 `POST /settings/esps/connect` creates an ESP from a key,
 `PUT /settings/esps/{espId}/key` replaces the key and
-`POST /settings/esps/{espId}/setup` runs setup again. Organizations have the same
+`POST /settings/esps/{espId}/setup` runs setup again. Pass `addDnsRecords: true` to
+the first or last to add the DNS records in Route 53 too. Organizations have the same
 three under `/organizations/{organizationId}/esps`. See the
 [API reference](/docs/api-reference).
 

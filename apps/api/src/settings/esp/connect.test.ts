@@ -6,17 +6,27 @@ mock.module("../../db/client", async () => {
   const { makeTestDb } = await import("../../test/db");
   return { db: await makeTestDb() };
 });
-const nothing = async () => {
-  throw new Error("ENOTFOUND");
+/** Public DNS: who serves each zone, and TXT records. */
+let publicDns: { ns: Record<string, string[]>; txt: Record<string, string> };
+const answer = async (value: unknown) => {
+  if (!value) throw Object.assign(new Error("no record"), { code: "ENOTFOUND" });
+  return value;
+};
+const nothing = () => answer(null);
+const lookups = {
+  resolveTxt: (name: string) =>
+    answer(publicDns.txt[name] && [[publicDns.txt[name]]]) as Promise<string[][]>,
+  resolveMx: nothing,
+  resolveCname: nothing,
+  resolveNs: (name: string) => answer(publicDns.ns[name]) as Promise<string[]>,
 };
 const dns = await import("../../utils/dns");
+// Taken now: mocking the module also changes `dns`.
+const { findDnsZone } = dns;
 mock.module("../../utils/dns", () => ({
   ...dns,
-  freshDnsLookups: () => ({
-    resolveTxt: nothing,
-    resolveMx: nothing,
-    resolveCname: nothing,
-  }),
+  freshDnsLookups: () => lookups,
+  findDnsZone: (domain: string) => findDnsZone(domain, lookups),
 }));
 const events: any[] = [];
 mock.module("../../observability", () => ({
@@ -32,6 +42,9 @@ let aws: {
   identities: Map<string, Identity>;
   configurationSets: Set<string>;
   destinations: Set<string>;
+  zones: { Id: string; Name: string; Config?: { PrivateZone: boolean } }[];
+  /** Records in the zones, as `TYPE name`. */
+  records: Map<string, string>;
   calls: { name: string; input: any }[];
   denied: Set<string>;
   failure: Error | null;
@@ -44,6 +57,7 @@ const failure = (name: string, httpStatusCode?: number) =>
 
 const sesSdk = await import("@aws-sdk/client-sesv2");
 const snsSdk = await import("@aws-sdk/client-sns");
+const route53Sdk = await import("@aws-sdk/client-route-53");
 const missing = () => new sesSdk.NotFoundException({ message: "no", $metadata: {} });
 const exists = () => new sesSdk.AlreadyExistsException({ message: "x", $metadata: {} });
 
@@ -79,6 +93,17 @@ function respond(name: string, input: any) {
       if (aws.destinations.has(input.ConfigurationSetName)) throw exists();
       aws.destinations.add(input.ConfigurationSetName);
       return {};
+    case "ListHostedZonesByNameCommand":
+      return { HostedZones: aws.zones };
+    case "ChangeResourceRecordSetsCommand":
+      for (const { ResourceRecordSet: set } of input.ChangeBatch.Changes) {
+        const key = `${set.Type} ${set.Name}`;
+        if (aws.records.has(key)) {
+          throw new route53Sdk.InvalidChangeBatch({ message: "exists", $metadata: {} });
+        }
+        aws.records.set(key, set.ResourceRecords[0].Value);
+      }
+      return {};
     default:
       return {};
   }
@@ -92,6 +117,10 @@ class FakeClient {
 }
 mock.module("@aws-sdk/client-sesv2", () => ({ ...sesSdk, SESv2Client: FakeClient }));
 mock.module("@aws-sdk/client-sns", () => ({ ...snsSdk, SNSClient: FakeClient }));
+mock.module("@aws-sdk/client-route-53", () => ({
+  ...route53Sdk,
+  Route53Client: FakeClient,
+}));
 
 const { db } = await import("../../db/client");
 const { espConfigs, espFeedbackConnections, organizations } = await import(
@@ -144,10 +173,13 @@ beforeEach(async () => {
   process.env.PROTOCOL = "https";
   process.env.DOMAIN = "api.sendlit.test";
   events.length = 0;
+  publicDns = { ns: {}, txt: {} };
   aws = {
     identities: new Map(),
     configurationSets: new Set(),
     destinations: new Set(),
+    zones: [],
+    records: new Map(),
     calls: [],
     denied: new Set(),
     failure: null,
@@ -379,6 +411,121 @@ describe("connecting SES with a key", () => {
       code: "public_url_required",
     });
     expect(called("CreateTopicCommand")).toEqual([]);
+  });
+});
+
+describe("DNS records in Route 53", () => {
+  const ZONE = "test-domain.com";
+  const added = { ...input, addDnsRecords: true };
+  beforeEach(() => {
+    publicDns.ns[ZONE] = ["ns-1.awsdns-01.co.uk", "ns-2.awsdns-02.com"];
+    aws.zones = [
+      { Id: "ZPRIVATE", Name: `${ZONE}.`, Config: { PrivateZone: true } },
+      { Id: "ZPUBLIC", Name: `${ZONE}.` },
+      { Id: "ZOTHER", Name: "test-domain.net." },
+    ];
+  });
+
+  it("adds what is missing to the public zone, and only creates", async () => {
+    const { setup } = await connectEsp(owner, added);
+    expect(setup.dnsRecords).toEqual({ status: "done" });
+    expect(Object.fromEntries(aws.records)).toEqual({
+      [`CNAME t1._domainkey.${DOMAIN}`]: "t1.dkim.amazonses.com",
+      [`CNAME t2._domainkey.${DOMAIN}`]: "t2.dkim.amazonses.com",
+      [`CNAME t3._domainkey.${DOMAIN}`]: "t3.dkim.amazonses.com",
+      [`MX bounce.${DOMAIN}`]: "10 feedback-smtp.eu-west-1.amazonses.com",
+      [`TXT bounce.${DOMAIN}`]: '"v=spf1 include:amazonses.com ~all"',
+      [`TXT _dmarc.${DOMAIN}`]: '"v=DMARC1; p=none;"',
+    });
+    for (const { input } of called("ChangeResourceRecordSetsCommand")) {
+      expect(input.HostedZoneId).toBe("ZPUBLIC");
+      expect(input.ChangeBatch.Changes[0].Action).toBe("CREATE");
+    }
+  });
+
+  it("doesn't touch DNS unless asked", async () => {
+    const { setup } = await connectEsp(owner, input);
+    expect(setup.dnsRecords).toEqual({ status: "skipped", code: "not_requested" });
+    expect(called("ListHostedZonesByNameCommand")).toEqual([]);
+  });
+
+  it.each([
+    ["another host", { [ZONE]: ["ns1.example-dns.com"] }],
+    ["a lookalike", { [ZONE]: ["ns-1.awsdns-01.com.evil.net"] }],
+    // The subdomain has its own zone, so Route 53 doesn't answer for it.
+    ["a delegated subdomain", { [DOMAIN]: ["ns1.example-dns.com"] }],
+  ])("leaves a domain at %s alone", async (_, ns) => {
+    Object.assign(publicDns.ns, ns);
+    const { setup } = await connectEsp(owner, added);
+    expect(setup.dnsRecords).toEqual({
+      status: "skipped",
+      code: "dns_hosted_elsewhere",
+    });
+    expect(aws.records.size).toBe(0);
+  });
+
+  it("doesn't guess between zones", async () => {
+    aws.zones.push({ Id: "ZTWIN", Name: `${ZONE}.` });
+    const failed = { status: "failed", code: "dns_zone_not_found" };
+    const { esp, setup } = await connectEsp(owner, added);
+    expect(setup.dnsRecords).toEqual(failed as any);
+    aws.zones = [];
+    const again = await runEspSetup(esp, { addDnsRecords: true });
+    expect(again.dnsRecords).toEqual(failed as any);
+    expect(aws.records.size).toBe(0);
+  });
+
+  it("keeps a record that exists and adds the rest", async () => {
+    aws.records.set(`MX bounce.${DOMAIN}`, "10 theirs");
+    const { setup } = await connectEsp(owner, added);
+    expect(setup.dnsRecords).toEqual({
+      status: "failed",
+      code: "dns_records_incomplete",
+    });
+    expect(aws.records.get(`MX bounce.${DOMAIN}`)).toBe("10 theirs");
+    expect(aws.records.size).toBe(6);
+  });
+
+  it("doesn't add a bounce domain outside the key's policy", async () => {
+    aws.identities.set(DOMAIN, { mailFrom: `mail.${DOMAIN}` });
+    const { setup } = await connectEsp(owner, added);
+    expect(setup.dnsRecords.code).toBe("dns_records_incomplete");
+    expect([...aws.records.keys()].some((key) => key.includes(" mail."))).toBe(false);
+  });
+
+  it("never overrides a parent's DMARC policy", async () => {
+    publicDns.txt[`_dmarc.${ZONE}`] = "v=DMARC1; p=reject;";
+    await connectEsp(owner, added);
+    expect(aws.records.has(`TXT _dmarc.${DOMAIN}`)).toBe(false);
+  });
+
+  it("doesn't take a failed DMARC lookup for a missing record", async () => {
+    const { resolveTxt } = lookups;
+    lookups.resolveTxt = async (name) => {
+      if (name === `_dmarc.${ZONE}`) throw new Error("dns_timeout");
+      return resolveTxt(name);
+    };
+    try {
+      const { setup } = await connectEsp(owner, added);
+      expect(setup.dnsRecords.code).toBe("dns_records_incomplete");
+      expect(aws.records.has(`TXT _dmarc.${DOMAIN}`)).toBe(false);
+    } finally {
+      lookups.resolveTxt = resolveTxt;
+    }
+  });
+
+  it.each([
+    ["ListHostedZonesByNameCommand", "route53:ListHostedZonesByName"],
+    ["ChangeResourceRecordSetsCommand", "route53:ChangeResourceRecordSets"],
+  ])("names the permission %s needs", async (command, permission) => {
+    aws.denied.add(command);
+    const { setup } = await connectEsp(owner, added);
+    expect(setup.dnsRecords).toEqual({
+      status: "failed",
+      code: "permission_missing",
+      permission,
+    });
+    expect(setup.domain.status).toBe("done");
   });
 });
 

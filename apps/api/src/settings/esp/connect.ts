@@ -4,6 +4,7 @@ import type {
   EspKeyCredentials,
   EspSetupResult,
   EspSetupStep,
+  RunEspSetupInput,
 } from "@sendlit/api-contract";
 import { managementCredentialsOf } from "../../delivery/domain-providers";
 import {
@@ -22,6 +23,7 @@ import {
   insertKeyEspConfig,
   replaceOwnedEspKey,
 } from "./queries";
+import { addRoute53Records, route53ZoneOf } from "./route53";
 import {
   checkSesKey,
   EspSetupError,
@@ -55,13 +57,13 @@ async function checkKey(credentials: EspKeyCredentials, domain: string) {
 
 export async function connectEsp(
   owner: EspOwner,
-  { credentials, ...input }: ConnectEspInput,
+  { credentials, addDnsRecords, ...input }: ConnectEspInput,
 ): Promise<ConnectedEsp> {
   const domain = sendingDomainOf(input.fromEmail);
   if (!domain) throw new Error("from_email_missing");
   await checkKey(credentials, domain);
   const esp = await insertKeyEspConfig(owner, input, credentials);
-  return { esp, setup: await runEspSetup(esp) };
+  return { esp, setup: await runEspSetup(esp, { addDnsRecords }) };
 }
 
 /** Replaces the key, or moves an SMTP ESP to one. Null when the owner has no
@@ -112,13 +114,43 @@ function upsertConnection(esp: EspConfig, expectedTopicArn: string | null) {
     : upsertFeedbackConnection({ ...input, teamId: esp.teamId! });
 }
 
+/** Adds the records still missing, if asked to and the domain's DNS is with the
+ * provider too. */
+function setUpDnsRecords(
+  esp: EspConfig,
+  domainStep: EspSetupStep,
+  authentication: DomainAuthentication,
+  requested: boolean,
+): Promise<EspSetupStep> {
+  return step(async () => {
+    if (authentication.records.every((record) => record.present)) return DONE;
+    const zone = await route53ZoneOf(authentication.domain);
+    if (!zone) return { status: "skipped", code: "dns_hosted_elsewhere" };
+    if (!requested) return { status: "skipped", code: "not_requested" };
+    if (domainStep.status !== "done") {
+      return { status: "skipped", code: "domain_not_ready" };
+    }
+    const credentials = managementCredentialsOf(esp.encryptedManagementSecret!);
+    await addRoute53Records(
+      { ...credentials, region: credentials.region! },
+      zone,
+      authentication,
+    );
+    return DONE;
+  });
+}
+
 /**
- * Sets the ESP's domain and bounce notifications up at the provider. Safe to
+ * Sets the ESP's domain and bounce notifications up at the provider, and with
+ * `addDnsRecords` the domain's DNS records in Route 53. Safe to
  * repeat, and one step failing doesn't stop those that don't need it. Throws
  * `esp_not_connected_with_key`, `invalid_lifecycle_transition` (retired) or
  * `from_email_missing`.
  */
-export async function runEspSetup(esp: EspConfig): Promise<EspSetupResult> {
+export async function runEspSetup(
+  esp: EspConfig,
+  { addDnsRecords = false }: RunEspSetupInput = {},
+): Promise<EspSetupResult> {
   if (esp.status === "retired") throw new Error("invalid_lifecycle_transition");
   if (esp.connectionType !== "api_key" || !esp.encryptedManagementSecret) {
     throw new Error("esp_not_connected_with_key");
@@ -160,7 +192,17 @@ export async function runEspSetup(esp: EspConfig): Promise<EspSetupResult> {
     setUpDomain(),
     setUpFeedback(),
   ]);
-  const steps = { ...domainSteps, bounceNotifications };
+  // Not null: the From domain was checked above.
+  const domainAuthentication = (await checkAndRememberDomainAuthentication(
+    esp,
+  )) as DomainAuthentication;
+  const dnsRecords = await setUpDnsRecords(
+    esp,
+    domainSteps.domain,
+    domainAuthentication,
+    addDnsRecords,
+  );
+  const steps = { ...domainSteps, bounceNotifications, dnsRecords };
   const failed = Object.entries(steps).filter(([, { status }]) => status === "failed");
   captureEvent({
     event: "esp_setup_finished",
@@ -174,13 +216,7 @@ export async function runEspSetup(esp: EspConfig): Promise<EspSetupResult> {
         failed.map(([name, { code }]) => `${name}:${code}`).join(",") || undefined,
     },
   });
-  return {
-    ...steps,
-    // Not null: the From domain was checked above.
-    domainAuthentication: (await checkAndRememberDomainAuthentication(
-      esp,
-    )) as DomainAuthentication,
-  };
+  return { ...steps, domainAuthentication };
 }
 
 /** HTTP status for the codes above, or null for an unexpected error. */

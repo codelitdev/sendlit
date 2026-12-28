@@ -10,7 +10,8 @@ of their provider's console and wire up bounce notifications by hand. On Amazon
 SES the last step alone takes an SNS topic, a subscription and a configuration
 set. Many never finished.
 
-An API key lets SendLit do all of that except add DNS records.
+An API key lets SendLit do all of that. DNS records are the exception, unless the
+domain's DNS is in Route 53, which the same AWS key can reach.
 
 ## Decision
 
@@ -30,6 +31,11 @@ An API key lets SendLit do all of that except add DNS records.
   SendLit names the set on every message, overriding any value the caller sends.
 - **Only the ESP's own From domain is reused** if it already exists at the
   provider. Team domains keep ADR 0013's rule: never adopt one.
+- **DNS records are added only in Route 53, and only when the user asks.** The
+  request says so each time; a key that could do it is not consent. SendLit only
+  creates records and never replaces one, and the policy enforces that together
+  with the exact names and types. Other DNS hosts would need a second key, so
+  their users copy the records.
 - **Keys don't go through MCP**, so they never reach an AI model. `run_esp_setup`
   does.
 - **Errors carry our own codes and the missing permission**, never the provider's

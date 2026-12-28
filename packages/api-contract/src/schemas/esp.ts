@@ -217,6 +217,19 @@ export const espKeyCredentialsSchema = z.discriminatedUnion("provider", [
 
 export type EspKeyCredentials = z.infer<typeof espKeyCredentialsSchema>;
 
+const addDnsRecordsSchema = z
+  .boolean()
+  .optional()
+  .describe(
+    "Also create the missing DNS records, when Route 53 in the same AWS account hosts the domain. Existing records are never changed.",
+  );
+
+export const runEspSetupBodySchema = z
+  .object({ addDnsRecords: addDnsRecordsSchema })
+  .optional();
+
+export type RunEspSetupInput = NonNullable<z.infer<typeof runEspSetupBodySchema>>;
+
 export const connectEspBodySchema = z.object({
   name: z.string().trim().min(1).max(100),
   fromName: z.string().optional(),
@@ -224,6 +237,7 @@ export const connectEspBodySchema = z.object({
   fromEmail: z.string().email().max(MAX_EMAIL_LENGTH),
   replyTo: z.string().email().optional(),
   credentials: espKeyCredentialsSchema,
+  addDnsRecords: addDnsRecordsSchema,
 });
 
 export type ConnectEspInput = z.infer<typeof connectEspBodySchema>;
@@ -238,20 +252,25 @@ export const espSetupErrorCodes = [
   "provider_limit",
   "provider_unavailable",
   "setup_failed",
+  "dns_zone_not_found",
+  "dns_records_incomplete",
 ] as const;
 
 const espSetupStepSchema = z.object({
   status: z.enum(["done", "skipped", "failed"]),
   /** Failed: one of `espSetupErrorCodes`. Skipped: `domain_not_ready` (the
    * domain step failed), `configured_manually` (bounce notifications were
-   * already set up by hand) or `public_url_required` (SendLit has no public
-   * HTTPS address). */
+   * already set up by hand), `public_url_required` (SendLit has no public
+   * HTTPS address), `not_requested` (SendLit can add the DNS records, but
+   * wasn't asked to) or `dns_hosted_elsewhere` (it can't). */
   code: z
     .enum([
       ...espSetupErrorCodes,
       "domain_not_ready",
       "configured_manually",
       "public_url_required",
+      "not_requested",
+      "dns_hosted_elsewhere",
     ])
     .optional(),
   /** The provider permission the key lacks, with `permission_missing`. */
@@ -315,6 +334,8 @@ export const espSetupResultSchema = z.object({
   domain: espSetupStepSchema,
   bounceDomain: espSetupStepSchema,
   bounceNotifications: espSetupStepSchema,
+  /** `done`: all found, or just added; new ones take a while to be found. */
+  dnsRecords: espSetupStepSchema,
   domainAuthentication: domainAuthenticationSchema,
 });
 
@@ -323,6 +344,21 @@ export type EspSetupResult = z.infer<typeof espSetupResultSchema>;
 export const espConnectionResultSchema = z.object({
   esp: espConfigSchema,
   setup: espSetupResultSchema,
+});
+
+export const dnsHostQuerySchema = z.object({
+  domain: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .max(253)
+    .regex(/^[a-z0-9_-]+(\.[a-z0-9_-]+)+$/),
+});
+
+export const dnsHostSchema = z.object({
+  domain: z.string(),
+  /** `null` when it is another host, or unknown. */
+  host: z.enum(["route53"]).nullable(),
 });
 
 export const domainAuthenticationQuerySchema = z.object({

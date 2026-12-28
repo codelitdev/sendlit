@@ -18946,6 +18946,10 @@
                         ]
                       }
                     ]
+                  },
+                  "addDnsRecords": {
+                    "type": "boolean",
+                    "description": "Also create the missing DNS records, when Route 53 in the same AWS account hosts the domain. Existing records are never changed."
                   }
                 },
                 "required": [
@@ -19141,9 +19145,13 @@
                                 "provider_limit",
                                 "provider_unavailable",
                                 "setup_failed",
+                                "dns_zone_not_found",
+                                "dns_records_incomplete",
                                 "domain_not_ready",
                                 "configured_manually",
-                                "public_url_required"
+                                "public_url_required",
+                                "not_requested",
+                                "dns_hosted_elsewhere"
                               ]
                             },
                             "permission": {
@@ -19173,9 +19181,13 @@
                                 "provider_limit",
                                 "provider_unavailable",
                                 "setup_failed",
+                                "dns_zone_not_found",
+                                "dns_records_incomplete",
                                 "domain_not_ready",
                                 "configured_manually",
-                                "public_url_required"
+                                "public_url_required",
+                                "not_requested",
+                                "dns_hosted_elsewhere"
                               ]
                             },
                             "permission": {
@@ -19205,9 +19217,49 @@
                                 "provider_limit",
                                 "provider_unavailable",
                                 "setup_failed",
+                                "dns_zone_not_found",
+                                "dns_records_incomplete",
                                 "domain_not_ready",
                                 "configured_manually",
-                                "public_url_required"
+                                "public_url_required",
+                                "not_requested",
+                                "dns_hosted_elsewhere"
+                              ]
+                            },
+                            "permission": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status"
+                          ]
+                        },
+                        "dnsRecords": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "done",
+                                "skipped",
+                                "failed"
+                              ]
+                            },
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "key_invalid",
+                                "permission_missing",
+                                "provider_limit",
+                                "provider_unavailable",
+                                "setup_failed",
+                                "dns_zone_not_found",
+                                "dns_records_incomplete",
+                                "domain_not_ready",
+                                "configured_manually",
+                                "public_url_required",
+                                "not_requested",
+                                "dns_hosted_elsewhere"
                               ]
                             },
                             "permission": {
@@ -19384,6 +19436,7 @@
                         "domain",
                         "bounceDomain",
                         "bounceNotifications",
+                        "dnsRecords",
                         "domainAuthentication"
                       ]
                     }
@@ -19730,9 +19783,13 @@
                                 "provider_limit",
                                 "provider_unavailable",
                                 "setup_failed",
+                                "dns_zone_not_found",
+                                "dns_records_incomplete",
                                 "domain_not_ready",
                                 "configured_manually",
-                                "public_url_required"
+                                "public_url_required",
+                                "not_requested",
+                                "dns_hosted_elsewhere"
                               ]
                             },
                             "permission": {
@@ -19762,9 +19819,13 @@
                                 "provider_limit",
                                 "provider_unavailable",
                                 "setup_failed",
+                                "dns_zone_not_found",
+                                "dns_records_incomplete",
                                 "domain_not_ready",
                                 "configured_manually",
-                                "public_url_required"
+                                "public_url_required",
+                                "not_requested",
+                                "dns_hosted_elsewhere"
                               ]
                             },
                             "permission": {
@@ -19794,9 +19855,49 @@
                                 "provider_limit",
                                 "provider_unavailable",
                                 "setup_failed",
+                                "dns_zone_not_found",
+                                "dns_records_incomplete",
                                 "domain_not_ready",
                                 "configured_manually",
-                                "public_url_required"
+                                "public_url_required",
+                                "not_requested",
+                                "dns_hosted_elsewhere"
+                              ]
+                            },
+                            "permission": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status"
+                          ]
+                        },
+                        "dnsRecords": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "done",
+                                "skipped",
+                                "failed"
+                              ]
+                            },
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "key_invalid",
+                                "permission_missing",
+                                "provider_limit",
+                                "provider_unavailable",
+                                "setup_failed",
+                                "dns_zone_not_found",
+                                "dns_records_incomplete",
+                                "domain_not_ready",
+                                "configured_manually",
+                                "public_url_required",
+                                "not_requested",
+                                "dns_hosted_elsewhere"
                               ]
                             },
                             "permission": {
@@ -19973,6 +20074,7 @@
                         "domain",
                         "bounceDomain",
                         "bounceNotifications",
+                        "dnsRecords",
                         "domainAuthentication"
                       ]
                     }
@@ -20103,7 +20205,7 @@
     },
     "/settings/esps/{espId}/setup": {
       "post": {
-        "description": "Safe to repeat: it creates what is missing and leaves the rest alone. Use it after fixing a permission or changing the From domain. 409 `esp_not_connected_with_key` for an ESP that uses SMTP credentials.\n\n**Authentication:** Requires a team API key or a user OAuth access token. Dashboard session cookies are also accepted.",
+        "description": "Safe to repeat: it creates what is missing and leaves the rest alone. Use it after fixing a permission or changing the From domain. With `addDnsRecords`, it also creates the missing DNS records when Route 53 in the same AWS account hosts the domain; the key needs the Route 53 permissions in the guide. 409 `esp_not_connected_with_key` for an ESP that uses SMTP credentials.\n\n**Authentication:** Requires a team API key or a user OAuth access token. Dashboard session cookies are also accepted.",
         "summary": "Run provider setup again for a user-managed ESP",
         "tags": [
           "Settings"
@@ -20118,6 +20220,22 @@
             }
           }
         ],
+        "requestBody": {
+          "description": "Body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "addDnsRecords": {
+                    "type": "boolean",
+                    "description": "Also create the missing DNS records, when Route 53 in the same AWS account hosts the domain. Existing records are never changed."
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "200",
@@ -20145,9 +20263,13 @@
                             "provider_limit",
                             "provider_unavailable",
                             "setup_failed",
+                            "dns_zone_not_found",
+                            "dns_records_incomplete",
                             "domain_not_ready",
                             "configured_manually",
-                            "public_url_required"
+                            "public_url_required",
+                            "not_requested",
+                            "dns_hosted_elsewhere"
                           ]
                         },
                         "permission": {
@@ -20177,9 +20299,13 @@
                             "provider_limit",
                             "provider_unavailable",
                             "setup_failed",
+                            "dns_zone_not_found",
+                            "dns_records_incomplete",
                             "domain_not_ready",
                             "configured_manually",
-                            "public_url_required"
+                            "public_url_required",
+                            "not_requested",
+                            "dns_hosted_elsewhere"
                           ]
                         },
                         "permission": {
@@ -20209,9 +20335,49 @@
                             "provider_limit",
                             "provider_unavailable",
                             "setup_failed",
+                            "dns_zone_not_found",
+                            "dns_records_incomplete",
                             "domain_not_ready",
                             "configured_manually",
-                            "public_url_required"
+                            "public_url_required",
+                            "not_requested",
+                            "dns_hosted_elsewhere"
+                          ]
+                        },
+                        "permission": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status"
+                      ]
+                    },
+                    "dnsRecords": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "done",
+                            "skipped",
+                            "failed"
+                          ]
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "key_invalid",
+                            "permission_missing",
+                            "provider_limit",
+                            "provider_unavailable",
+                            "setup_failed",
+                            "dns_zone_not_found",
+                            "dns_records_incomplete",
+                            "domain_not_ready",
+                            "configured_manually",
+                            "public_url_required",
+                            "not_requested",
+                            "dns_hosted_elsewhere"
                           ]
                         },
                         "permission": {
@@ -20388,6 +20554,7 @@
                     "domain",
                     "bounceDomain",
                     "bounceNotifications",
+                    "dnsRecords",
                     "domainAuthentication"
                   ]
                 }
@@ -21201,6 +21368,78 @@
                 }
               }
             }
+          }
+        },
+        "security": [
+          {
+            "teamApiKey": []
+          },
+          {
+            "teamApiKeyStandardHeader": []
+          },
+          {
+            "userAccessToken": []
+          },
+          {
+            "dashboardSession": []
+          },
+          {
+            "dashboardSecureSession": []
+          },
+          {
+            "dashboardHostSession": []
+          }
+        ]
+      }
+    },
+    "/settings/dns-host": {
+      "get": {
+        "description": "Looks up who hosts the domain's DNS. `route53` means SendLit can add the records itself, given a key of the same AWS account with the Route 53 permissions in the guide.\n\n**Authentication:** Requires a team API key or a user OAuth access token. Dashboard session cookies are also accepted.",
+        "summary": "Check whether SendLit can add a domain's DNS records",
+        "tags": [
+          "Settings"
+        ],
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 253,
+              "pattern": "^[a-z0-9_-]+(\\.[a-z0-9_-]+)+$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "domain": {
+                      "type": "string"
+                    },
+                    "host": {
+                      "type": "string",
+                      "enum": [
+                        "route53"
+                      ],
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "domain",
+                    "host"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`credential_ambiguous`: the request sent more than one credential (for example an API key and a bearer token). Send exactly one."
           }
         },
         "security": [
@@ -27351,6 +27590,10 @@
                         ]
                       }
                     ]
+                  },
+                  "addDnsRecords": {
+                    "type": "boolean",
+                    "description": "Also create the missing DNS records, when Route 53 in the same AWS account hosts the domain. Existing records are never changed."
                   }
                 },
                 "required": [
@@ -27546,9 +27789,13 @@
                                 "provider_limit",
                                 "provider_unavailable",
                                 "setup_failed",
+                                "dns_zone_not_found",
+                                "dns_records_incomplete",
                                 "domain_not_ready",
                                 "configured_manually",
-                                "public_url_required"
+                                "public_url_required",
+                                "not_requested",
+                                "dns_hosted_elsewhere"
                               ]
                             },
                             "permission": {
@@ -27578,9 +27825,13 @@
                                 "provider_limit",
                                 "provider_unavailable",
                                 "setup_failed",
+                                "dns_zone_not_found",
+                                "dns_records_incomplete",
                                 "domain_not_ready",
                                 "configured_manually",
-                                "public_url_required"
+                                "public_url_required",
+                                "not_requested",
+                                "dns_hosted_elsewhere"
                               ]
                             },
                             "permission": {
@@ -27610,9 +27861,49 @@
                                 "provider_limit",
                                 "provider_unavailable",
                                 "setup_failed",
+                                "dns_zone_not_found",
+                                "dns_records_incomplete",
                                 "domain_not_ready",
                                 "configured_manually",
-                                "public_url_required"
+                                "public_url_required",
+                                "not_requested",
+                                "dns_hosted_elsewhere"
+                              ]
+                            },
+                            "permission": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status"
+                          ]
+                        },
+                        "dnsRecords": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "done",
+                                "skipped",
+                                "failed"
+                              ]
+                            },
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "key_invalid",
+                                "permission_missing",
+                                "provider_limit",
+                                "provider_unavailable",
+                                "setup_failed",
+                                "dns_zone_not_found",
+                                "dns_records_incomplete",
+                                "domain_not_ready",
+                                "configured_manually",
+                                "public_url_required",
+                                "not_requested",
+                                "dns_hosted_elsewhere"
                               ]
                             },
                             "permission": {
@@ -27789,6 +28080,7 @@
                         "domain",
                         "bounceDomain",
                         "bounceNotifications",
+                        "dnsRecords",
                         "domainAuthentication"
                       ]
                     }
@@ -28158,9 +28450,13 @@
                                 "provider_limit",
                                 "provider_unavailable",
                                 "setup_failed",
+                                "dns_zone_not_found",
+                                "dns_records_incomplete",
                                 "domain_not_ready",
                                 "configured_manually",
-                                "public_url_required"
+                                "public_url_required",
+                                "not_requested",
+                                "dns_hosted_elsewhere"
                               ]
                             },
                             "permission": {
@@ -28190,9 +28486,13 @@
                                 "provider_limit",
                                 "provider_unavailable",
                                 "setup_failed",
+                                "dns_zone_not_found",
+                                "dns_records_incomplete",
                                 "domain_not_ready",
                                 "configured_manually",
-                                "public_url_required"
+                                "public_url_required",
+                                "not_requested",
+                                "dns_hosted_elsewhere"
                               ]
                             },
                             "permission": {
@@ -28222,9 +28522,49 @@
                                 "provider_limit",
                                 "provider_unavailable",
                                 "setup_failed",
+                                "dns_zone_not_found",
+                                "dns_records_incomplete",
                                 "domain_not_ready",
                                 "configured_manually",
-                                "public_url_required"
+                                "public_url_required",
+                                "not_requested",
+                                "dns_hosted_elsewhere"
+                              ]
+                            },
+                            "permission": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status"
+                          ]
+                        },
+                        "dnsRecords": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "done",
+                                "skipped",
+                                "failed"
+                              ]
+                            },
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "key_invalid",
+                                "permission_missing",
+                                "provider_limit",
+                                "provider_unavailable",
+                                "setup_failed",
+                                "dns_zone_not_found",
+                                "dns_records_incomplete",
+                                "domain_not_ready",
+                                "configured_manually",
+                                "public_url_required",
+                                "not_requested",
+                                "dns_hosted_elsewhere"
                               ]
                             },
                             "permission": {
@@ -28401,6 +28741,7 @@
                         "domain",
                         "bounceDomain",
                         "bounceNotifications",
+                        "dnsRecords",
                         "domainAuthentication"
                       ]
                     }
@@ -28528,7 +28869,7 @@
     },
     "/organizations/{organizationId}/esps/{espId}/setup": {
       "post": {
-        "description": "Safe to repeat: it creates what is missing and leaves the rest alone. Use it after fixing a permission or changing the From domain. 409 `esp_not_connected_with_key` for an ESP that uses SMTP credentials.\n\n**Authentication:** Requires a user OAuth access token or dashboard session, or a scoped organization API key. The caller must also have the required organization role or key scope.",
+        "description": "Safe to repeat: it creates what is missing and leaves the rest alone. Use it after fixing a permission or changing the From domain. With `addDnsRecords`, it also creates the missing DNS records when Route 53 in the same AWS account hosts the domain; the key needs the Route 53 permissions in the guide. 409 `esp_not_connected_with_key` for an ESP that uses SMTP credentials.\n\n**Authentication:** Requires a user OAuth access token or dashboard session, or a scoped organization API key. The caller must also have the required organization role or key scope.",
         "summary": "Run provider setup again for an organization-owned ESP",
         "tags": [
           "Organizations"
@@ -28551,6 +28892,22 @@
             }
           }
         ],
+        "requestBody": {
+          "description": "Body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "addDnsRecords": {
+                    "type": "boolean",
+                    "description": "Also create the missing DNS records, when Route 53 in the same AWS account hosts the domain. Existing records are never changed."
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "200",
@@ -28578,9 +28935,13 @@
                             "provider_limit",
                             "provider_unavailable",
                             "setup_failed",
+                            "dns_zone_not_found",
+                            "dns_records_incomplete",
                             "domain_not_ready",
                             "configured_manually",
-                            "public_url_required"
+                            "public_url_required",
+                            "not_requested",
+                            "dns_hosted_elsewhere"
                           ]
                         },
                         "permission": {
@@ -28610,9 +28971,13 @@
                             "provider_limit",
                             "provider_unavailable",
                             "setup_failed",
+                            "dns_zone_not_found",
+                            "dns_records_incomplete",
                             "domain_not_ready",
                             "configured_manually",
-                            "public_url_required"
+                            "public_url_required",
+                            "not_requested",
+                            "dns_hosted_elsewhere"
                           ]
                         },
                         "permission": {
@@ -28642,9 +29007,49 @@
                             "provider_limit",
                             "provider_unavailable",
                             "setup_failed",
+                            "dns_zone_not_found",
+                            "dns_records_incomplete",
                             "domain_not_ready",
                             "configured_manually",
-                            "public_url_required"
+                            "public_url_required",
+                            "not_requested",
+                            "dns_hosted_elsewhere"
+                          ]
+                        },
+                        "permission": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status"
+                      ]
+                    },
+                    "dnsRecords": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "done",
+                            "skipped",
+                            "failed"
+                          ]
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "key_invalid",
+                            "permission_missing",
+                            "provider_limit",
+                            "provider_unavailable",
+                            "setup_failed",
+                            "dns_zone_not_found",
+                            "dns_records_incomplete",
+                            "domain_not_ready",
+                            "configured_manually",
+                            "public_url_required",
+                            "not_requested",
+                            "dns_hosted_elsewhere"
                           ]
                         },
                         "permission": {
@@ -28821,6 +29226,7 @@
                     "domain",
                     "bounceDomain",
                     "bounceNotifications",
+                    "dnsRecords",
                     "domainAuthentication"
                   ]
                 }

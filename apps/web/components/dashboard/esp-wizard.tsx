@@ -17,7 +17,11 @@ import {
   SesRegionField,
   SesUserGuide,
 } from "@/components/dashboard/esp-key-fields";
-import { recordsToAdd, UnsettledSteps } from "@/components/dashboard/esp-setup-dialog";
+import {
+  explainProblem,
+  recordsToAdd,
+  UnsettledSteps,
+} from "@/components/dashboard/esp-setup-dialog";
 import { FeedbackRequirementNotice } from "@/components/dashboard/feedback-requirement-notice";
 import { Loading } from "@/components/dashboard/loading";
 import { Badge } from "@/components/ui/codelit/badge";
@@ -45,6 +49,7 @@ import {
   type EspProvider,
   type EspSetupResult,
   type FeedbackRequirement,
+  hasRoute53Dns,
   runEspSetup,
   runOrganizationEspSetup,
   testEsp,
@@ -101,7 +106,7 @@ const TITLES: Record<Screen, { title: string; intro: string }> = {
   permission: {
     title: "Choose what SendLit may do",
     intro:
-      "AWS calls this a policy. You'll create one that covers your domain and nothing else in your account.",
+      "AWS calls this a policy. You'll create one that allows only what SendLit needs.",
   },
   user: {
     title: "Create a user for SendLit",
@@ -182,6 +187,17 @@ const SMTP_PRESETS: Partial<
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const domainOf = (email: string) => email.trim().split("@")[1] || null;
 
+/** How long to wait for a DNS answer that only makes setup more convenient. */
+const DNS_HOST_TIMEOUT_MS = 5_000;
+
+const canAddDnsRecords = (domain: string) =>
+  Promise.race([
+    hasRoute53Dns(domain).catch(() => false),
+    new Promise<boolean>((resolve) =>
+      setTimeout(() => resolve(false), DNS_HOST_TIMEOUT_MS),
+    ),
+  ]);
+
 function errorText(err: unknown, fallback: string): string {
   return err instanceof ApiError ? presentDeliverySourceError(err.message) : fallback;
 }
@@ -216,6 +232,10 @@ export function EspWizard({
   const [smtp, setSmtp] = useState<SmtpForm>(emptySmtp);
   const [esp, setEsp] = useState<EspConfig | null>(null);
   const [setup, setSetup] = useState<EspSetupResult | null>(null);
+  /** The domain's DNS is in Route 53, so SendLit can offer to add the records. */
+  const [onRoute53, setOnRoute53] = useState(false);
+  const [addDns, setAddDns] = useState(true);
+  const [dnsAdded, setDnsAdded] = useState(false);
   const [checkedAgain, setCheckedAgain] = useState(false);
   const [tested, setTested] = useState(false);
   const [active, setActive] = useState(false);
@@ -250,13 +270,14 @@ export function EspWizard({
     }
   }
 
-  const checkSetup = (espId: string) =>
+  const checkSetup = (espId: string, addDnsRecords = false) =>
     attempt(async () => {
-      setSetup(
-        await (organizationId
-          ? runOrganizationEspSetup(organizationId, espId)
-          : runEspSetup(espId)),
-      );
+      const input = { addDnsRecords };
+      const result = await (organizationId
+        ? runOrganizationEspSetup(organizationId, espId, input)
+        : runEspSetup(espId, input));
+      setSetup(result);
+      if (addDnsRecords) setDnsAdded(result.dnsRecords.status === "done");
     }, "Couldn't check your setup. Try again.");
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: start over only when the wizard is opened
@@ -271,6 +292,9 @@ export function EspWizard({
     setSmtp(emptySmtp);
     setEsp(resumed);
     setSetup(null);
+    setOnRoute53(false);
+    setAddDns(true);
+    setDnsAdded(false);
     setCheckedAgain(false);
     setTested(false);
     setActive(false);
@@ -302,13 +326,15 @@ export function EspWizard({
   function connectKey() {
     const parsed = parseEspKeyForm(keyForm);
     if ("error" in parsed) return setError(parsed.error);
-    const input = { ...sender(), credentials: parsed.credentials };
+    const addDnsRecords = onRoute53 && addDns;
+    const input = { ...sender(), credentials: parsed.credentials, addDnsRecords };
     void attempt(async () => {
       const connected = await (organizationId
         ? connectOrganizationEsp(organizationId, input)
         : connectEsp(input));
       setEsp(connected.esp);
       setSetup(connected.setup);
+      setDnsAdded(addDnsRecords && connected.setup.dnsRecords.status === "done");
       setKeyForm(emptyEspKeyForm);
       go("dns");
       await onChanged();
@@ -393,9 +419,14 @@ export function EspWizard({
         };
       case "region":
         return {
-          label: "Continue",
+          label: busy ? "Checking…" : "Continue",
           disabled: !keyForm.region,
-          run: () => go("permission"),
+          // Settled before the policy is shown, which depends on it.
+          run: () =>
+            void attempt(async () => {
+              setOnRoute53(domain !== null && (await canAddDnsRecords(domain)));
+              go("permission");
+            }, "Something went wrong. Try again."),
         };
       case "permission":
         return { label: "I created the policy", run: () => go("user") };
@@ -450,7 +481,9 @@ export function EspWizard({
           ? "Assign this ESP to a team so that team can send with it."
           : "Your broadcasts, sequences and transactional email can use this ESP now.",
       }
-    : TITLES[screen];
+    : screen === "dns" && dnsAdded
+      ? { title: "Your DNS records", intro: TITLES.dns.intro }
+      : TITLES[screen];
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -579,6 +612,8 @@ export function EspWizard({
                 domain={domain}
                 region={keyForm.region}
                 shared={Boolean(organizationId)}
+                dnsRecords={onRoute53 && addDns}
+                onDnsRecordsChange={onRoute53 ? setAddDns : undefined}
               />
             )}
 
@@ -629,7 +664,13 @@ export function EspWizard({
 
             {screen === "dns" &&
               (setup ? (
-                <DnsStep setup={setup} checkedAgain={checkedAgain && !busy} />
+                <DnsStep
+                  setup={setup}
+                  added={dnsAdded}
+                  checkedAgain={checkedAgain && !busy}
+                  busy={busy}
+                  onAdd={() => esp && void checkSetup(esp.espId, true)}
+                />
               ) : (
                 !error && <Loading />
               ))}
@@ -667,7 +708,9 @@ export function EspWizard({
               </Button>
             ) : (
               <span className="text-sm text-muted-foreground">
-                {screen === "dns" && "New records can take a few hours to show up."}
+                {screen === "dns" &&
+                  !dnsAdded &&
+                  "New records can take a few hours to show up."}
               </span>
             )}
             <div className="flex gap-2.5">
@@ -753,37 +796,79 @@ function Stepper({
 
 function DnsStep({
   setup,
+  added,
   checkedAgain,
+  busy,
+  onAdd,
 }: {
   setup: EspSetupResult;
+  /** SendLit added the records, so there is nothing to do but wait. */
+  added: boolean;
   checkedAgain: boolean;
+  busy: boolean;
+  onAdd: () => void;
 }) {
   const { domain, records } = setup.domainAuthentication;
   const missing = recordsToAdd(setup);
+  const failed = setup.dnsRecords.status === "failed";
+  const onRoute53 = setup.dnsRecords.code === "not_requested";
   return (
     <>
       <UnsettledSteps result={setup} />
       {missing === 0 && records.length > 0 && (
         <Banner variant="success">All records are in place.</Banner>
       )}
-      {missing > 0 && checkedAgain && (
+      {missing > 0 && added && (
+        <Banner variant="success">
+          SendLit added these records to Route 53. They usually show up within 15
+          minutes, so you can close this and come back later.
+        </Banner>
+      )}
+      {missing > 0 && !added && (failed || onRoute53) && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/40 px-4 py-3 text-sm">
+          <p className="min-w-0 flex-1 basis-64">
+            {failed
+              ? explainProblem(setup.dnsRecords)
+              : "Your domain uses Amazon Route 53, so SendLit can add these for you if your key allows it."}{" "}
+            <GuideLink href={`${CONNECT_DOCS_URL}#dns-records-in-route-53`}>
+              What the key needs
+            </GuideLink>
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            onClick={onAdd}
+          >
+            {failed ? "Try again" : "Add them for me"}
+          </Button>
+        </div>
+      )}
+      {missing > 0 && !added && checkedAgain && (
         <Banner variant="info">
           {missing} of {records.length} records not found yet. If you&apos;ve added
           them, that&apos;s normal: give it some time. You can close this and carry on
           later.
         </Banner>
       )}
-      {missing > 0 && (
+      {missing > 0 && !added && (
         <ol className="list-decimal space-y-1.5 pl-5 text-sm">
           <li>
-            Sign in where you manage <span className="font-mono">{domain}</span>, such
-            as GoDaddy, Namecheap or Cloudflare.
+            Sign in where you manage <span className="font-mono">{domain}</span>
+            {failed || onRoute53
+              ? ": Amazon Route 53."
+              : ", such as GoDaddy, Namecheap or Cloudflare."}
           </li>
           <li>Open its DNS settings.</li>
           <li>Add each record below. Copy the type, host and value exactly.</li>
         </ol>
       )}
-      <DnsRecordsTable records={records} domain={domain} />
+      <DnsRecordsTable
+        records={records}
+        domain={domain}
+        missingLabel={added ? "Waiting" : undefined}
+      />
     </>
   );
 }

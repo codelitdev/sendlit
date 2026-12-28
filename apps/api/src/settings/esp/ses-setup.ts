@@ -1,3 +1,4 @@
+import { InvalidChangeBatch } from "@aws-sdk/client-route-53";
 import {
   AlreadyExistsException,
   CreateConfigurationSetCommand,
@@ -61,7 +62,7 @@ function setupErrorCode(error: unknown): NonNullable<EspSetupStep["code"]> {
     !status ||
     status === 429 ||
     status >= 500 ||
-    /Thrott|TooManyRequests/i.test(name)
+    /Thrott|TooManyRequests|PriorRequestNotComplete/i.test(name)
   ) {
     return "provider_unavailable";
   }
@@ -69,11 +70,15 @@ function setupErrorCode(error: unknown): NonNullable<EspSetupStep["code"]> {
 }
 
 /** Runs one provider call, naming the permission it needs if it's refused. */
-async function call<T>(permission: string, run: () => Promise<T>): Promise<T> {
+export async function call<T>(permission: string, run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (error) {
-    if (error instanceof AlreadyExistsException || error instanceof NotFoundException) {
+    if (
+      error instanceof AlreadyExistsException ||
+      error instanceof NotFoundException ||
+      error instanceof InvalidChangeBatch
+    ) {
       throw error;
     }
     const code = setupErrorCode(error);

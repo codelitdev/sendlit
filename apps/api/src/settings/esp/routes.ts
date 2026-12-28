@@ -26,10 +26,13 @@ import {
   transitionEspConfig,
   updateEspConfig,
 } from "./queries";
+import { route53ZoneOf } from "./route53";
 import { testEspConfig } from "./test";
 
 const router = Router();
 router.use(["/settings/esp", "/settings/esps"], requireAuth, requireTeam);
+// No team: the organization's form uses it too.
+router.use("/settings/dns-host", requireAuth);
 
 const s = initServer();
 
@@ -179,14 +182,21 @@ const collectionImpl = s.router(contract.settings.esps, {
       body: { esp: toPublicShape(connected.esp), setup: connected.setup },
     };
   },
-  setup: async ({ params, req }) => {
+  dnsHost: async ({ query }) => ({
+    status: 200,
+    body: {
+      domain: query.domain,
+      host: (await route53ZoneOf(query.domain)) ? "route53" : null,
+    },
+  }),
+  setup: async ({ params, body, req }) => {
     if (!(await canManageTeamEsp(req))) {
       return { status: 403, body: { error: "team_esp_disabled" } };
     }
     const config = await getEspConfigByEspId((req as any).teamId, params.espId);
     if (!config) return { status: 404, body: { error: "ESP not found" } };
     try {
-      return { status: 200, body: await runEspSetup(config) };
+      return { status: 200, body: await runEspSetup(config, body) };
     } catch (error) {
       const mapped = espConnectErrorHttp(error);
       if (mapped) return mapped as any;

@@ -13,9 +13,10 @@ a configuration set.
 ## Goal
 
 The user picks a provider, pastes its API key and enters a From address.
-SendLit does the rest, except adding DNS records, which an ESP key can't do.
+SendLit does the rest. That includes the DNS records when Route 53 in the same
+AWS account hosts the domain; otherwise the user copies them.
 
-**Not in scope:** editing the user's DNS, sending through provider APIs instead
+**Not in scope:** other DNS hosts, which would need a second key, sending through provider APIs instead
 of SMTP, and changes to how SendLit Cloud verifies an organization's domains.
 Setting up a domain at the ESP doesn't mark it verified in SendLit.
 
@@ -32,7 +33,8 @@ at a time. Everything below is about SES unless it says otherwise.
 3. **Result:** one line each for the domain, bounce domain and bounce
    notifications: done, skipped, or failed with the missing permission named.
    **Run setup again** retries. The manual steps stay available.
-4. **DNS records** with their real values and copy buttons, checked until they
+4. **DNS records:** added by SendLit when the domain is on Route 53 and the user
+   allowed it. Otherwise listed with their real values and copy buttons, checked until they
    pass.
 
 The user then sends a test email and activates the ESP, as today.
@@ -75,6 +77,16 @@ safely, and one failing doesn't stop the steps that don't depend on it.
       rendering failures. Save its name.
    5. Subscribe SendLit's webhook URL. The existing webhook code confirms it.
 
+4. **DNS records**, only when the request asks for it with `addDnsRecords`:
+   1. Find who answers for the domain, from its public NS records. If that isn't
+      Route 53, stop.
+   2. Find the one public hosted zone with that name in the account. With none or
+      several, stop rather than guess.
+   3. Create each missing record. A name that already has one is left alone and
+      reported.
+   4. Add DMARC (`p=none`) only when neither the domain nor a parent has a record,
+      and every lookup got an answer.
+
 Step 3 is skipped when a feedback connection set up by hand already exists, or
 when SendLit has no public HTTPS URL, as in local development.
 
@@ -100,6 +112,9 @@ Two additive columns, so the previous release keeps working:
 | `POST /settings/esps/connect` | Creates an ESP from a key, runs setup |
 | `PUT /settings/esps/{espId}/key` | Replaces the key, or moves an SMTP ESP to one |
 | `POST /settings/esps/{espId}/setup` | Runs setup again |
+
+`GET /settings/dns-host` says whether a domain is on Route 53, so the dashboard
+can offer the right policy before there is a key.
 
 Setup results are returned, not stored. DNS and webhook state are read live
 from the provider and the feedback connection. No jobs or new tables.
@@ -158,6 +173,36 @@ SendLit fills in `REGION` and `example.com` from the form.
 }
 ```
 
+When the user lets SendLit add the DNS records, the policy also has:
+
+```json
+[
+  {
+    "Effect": "Allow",
+    "Action": "route53:ListHostedZonesByName",
+    "Resource": "*"
+  },
+  {
+    "Effect": "Allow",
+    "Action": "route53:ChangeResourceRecordSets",
+    "Resource": "arn:aws:route53:::hostedzone/*",
+    "Condition": {
+      "ForAllValues:StringLike": {
+        "route53:ChangeResourceRecordSetsNormalizedRecordNames": [
+          "*._domainkey.example.com",
+          "bounce.example.com",
+          "_dmarc.example.com"
+        ]
+      },
+      "ForAllValues:StringEquals": {
+        "route53:ChangeResourceRecordSetsRecordTypes": ["CNAME", "MX", "TXT"],
+        "route53:ChangeResourceRecordSetsActions": ["CREATE"]
+      }
+    }
+  }
+]
+```
+
 A shared organization ESP whose teams use their own domains needs `identity/*`
 and `ses:DeleteEmailIdentity` as well. Only that form shows the wider policy.
 
@@ -186,6 +231,9 @@ a shared ESP, anyone who can reach the public webhook, and callers' input.
 | 8 | Another AWS account could publish fake bounces to the topic | The topic policy allows only SES, with `aws:SourceAccount` and `aws:SourceArn` set to this configuration set |
 | 9 | A team on a shared ESP could send its own `X-SES-CONFIGURATION-SET` header and hide its bounces from the shared-ESP guard | SendLit's value always wins. On shared ESPs set up by hand, where SendLit has no value of its own, the caller's header is dropped |
 | 10 | AWS error text contains account IDs and user names | Return and log only our own error code and the name of the permission |
+| 11 | DNS access could redirect the customer's website or email | The key can only create records, only MX, TXT and CNAME, and only the bounce, DKIM and DMARC names of this domain. It can't change or delete any |
+| 12 | A broad key could let SendLit edit DNS nobody asked it to | Each request must ask for it. Nothing is inferred from the key or remembered |
+| 13 | A new DMARC record could weaken a stricter one on a parent domain | Added only when none exists, and never after a failed lookup |
 
 ### Fixed first, in v0.0.3
 
@@ -211,6 +259,11 @@ A stored key relies on these, so they shipped before it (#265):
   policy limits the damage, and temporary keys are refused.
 - **A compromised SendLit server** holding both the database and the encryption
   key can use customers' keys, as it can use their SMTP passwords today.
+- **The key can list all hosted zones in the account**, by name. AWS can't limit
+  that action, and it is only in the policy when the user wants the records added.
+- **A leaked key could add its own DKIM key for the domain.** It could already send
+  as that domain through SES, so this adds a way that outlives the key. Removing a
+  leaked key includes checking the zone for unknown `_domainkey` records.
 - **Other providers' keys are broader.** Resend setup needs a full-access key,
   for example. Each guide must say what its key can do, and SMTP stays
   available.
@@ -236,6 +289,8 @@ A stored key relies on these, so they shipped before it (#265):
 - A real SES account on QA, including a sandbox account: a delivery and a
   simulator bounce both arrive. **Check here that the policy is sufficient.**
   SES may also check the recipient's identity while an account is in sandbox.
+- The Route 53 statements against real AWS: the records are created, and changing
+  or deleting one with the same key is refused.
 
 ## Docs
 

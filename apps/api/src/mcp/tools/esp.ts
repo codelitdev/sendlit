@@ -427,15 +427,18 @@ export const espTools = (): SendLitMcpTool[] => [
     operationId: "settings.esps.setup",
     risk: "write",
     description:
-      "For an ESP connected with an API key (connectionType api_key, Amazon SES only for now): registers the From domain with the provider, sets its bounce domain and connects bounce notifications, then returns each step's result and the DNS records to add. Safe to repeat, e.g. after a missing permission was granted. A failed step names the missing permission. API keys themselves are only entered in the dashboard.",
-    inputSchema: z.object({ espId: z.string().min(1) }),
+      "For an ESP connected with an API key (connectionType api_key, Amazon SES only for now): registers the From domain with the provider, sets its bounce domain and connects bounce notifications, then returns each step's result and the DNS records to add. When Route 53 in the same AWS account hosts the domain (dnsRecords says not_requested), addDnsRecords also creates the missing records; ask the user first, since it changes their DNS. It never changes existing records. Safe to repeat, e.g. after a missing permission was granted. A failed step names the missing permission. API keys themselves are only entered in the dashboard.",
+    inputSchema: z.object({
+      espId: z.string().min(1),
+      addDnsRecords: z.boolean().optional(),
+    }),
     outputSchema: espSetupResultSchema,
     annotations: { idempotentHint: true, openWorldHint: true },
     async handler({ context, args }) {
       const config = await getEspConfigByEspId(context.teamId, args.espId);
       if (!config) return notFound();
       try {
-        return await runEspSetup(config);
+        return await runEspSetup(config, { addDnsRecords: args.addDnsRecords });
       } catch (err) {
         const mapped = espConnectErrorHttp(err);
         if (!mapped) throw err;
