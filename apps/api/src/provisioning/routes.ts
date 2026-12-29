@@ -26,6 +26,7 @@ import {
   normalizePostalAddress,
   POSTAL_COUNTRY_INVALID,
 } from "../settings/general/address";
+import { getTeamPurge, requestTeamPurge, type TeamPurge } from "../team/purge";
 import {
   archiveTeam,
   findOrCreateTeamByExternalId,
@@ -100,6 +101,16 @@ async function serializeProvisionedView(
     createdAt: view.team.createdAt?.toISOString() ?? null,
     updatedAt: view.team.updatedAt?.toISOString() ?? null,
     health: await getTeamHealth(view.team.id),
+  };
+}
+
+function serializeTeamPurge(teamId: string, purge: TeamPurge) {
+  return {
+    teamId,
+    externalId: purge.externalId,
+    status: purge.completedAt ? ("completed" as const) : ("in_progress" as const),
+    requestedAt: purge.requestedAt.toISOString(),
+    completedAt: purge.completedAt?.toISOString() ?? null,
   };
 }
 
@@ -342,10 +353,11 @@ const impl = s.router(contract.provisioning, {
         body: { error: "invalid_lifecycle_transition" },
       };
     const updated = await setTeamSendingStatus(team.id, "sending_suspended");
+    if (!updated) return { status: 404, body: { error: "team_not_found" } };
     await auditProvisioningAction(authReq, team, "team.suspended");
     return {
       status: 200,
-      body: await serializeProvisionedView(await getProvisionedTeamView(updated!)),
+      body: await serializeProvisionedView(await getProvisionedTeamView(updated)),
     };
   },
   resumeTeam: async ({ params, req }) => {
@@ -365,10 +377,11 @@ const impl = s.router(contract.provisioning, {
         body: { error: "invalid_lifecycle_transition" },
       };
     const updated = await setTeamSendingStatus(team.id, "active");
+    if (!updated) return { status: 404, body: { error: "team_not_found" } };
     await auditProvisioningAction(authReq, team, "team.resumed");
     return {
       status: 200,
-      body: await serializeProvisionedView(await getProvisionedTeamView(updated!)),
+      body: await serializeProvisionedView(await getProvisionedTeamView(updated)),
     };
   },
   archiveTeam: async ({ params, req }) => {
@@ -385,6 +398,39 @@ const impl = s.router(contract.provisioning, {
     await archiveTeam(team.id);
     await auditProvisioningAction(authReq, team, "team.archived");
     return { status: 204, body: undefined };
+  },
+  // Not behind the plan's provisioning capability: an organization can always
+  // delete the personal data it holds here.
+  purgeTeam: async ({ params, body, req }) => {
+    const authReq = req as any;
+    if (!hasScope(authReq, "teams:purge"))
+      return { status: 403, body: { error: "organization_scope_required" } };
+    try {
+      const purge = await requestTeamPurge({
+        organizationId: authReq.organizationId,
+        publicTeamId: params.teamId,
+        externalId: body.externalId,
+        organizationApiKeyId: authReq.organizationApiKeyId,
+      });
+      return {
+        status: purge.completedAt ? 200 : 202,
+        body: serializeTeamPurge(params.teamId, purge),
+      };
+    } catch (error: any) {
+      if (error.message === "team_not_found")
+        return { status: 404, body: { error: "team_not_found" } };
+      if (["team_not_provisioned", "external_id_mismatch"].includes(error.message))
+        return { status: 409, body: { error: error.message } };
+      throw error;
+    }
+  },
+  getTeamPurge: async ({ params, req }) => {
+    const authReq = req as any;
+    if (!hasScope(authReq, "teams:purge"))
+      return { status: 403, body: { error: "organization_scope_required" } };
+    const purge = await getTeamPurge(authReq.organizationId, params.teamId);
+    if (!purge) return { status: 404, body: { error: "team_purge_not_found" } };
+    return { status: 200, body: serializeTeamPurge(params.teamId, purge) };
   },
   getTeamSendingDomain: async ({ params, req }) => {
     const authReq = req as any;

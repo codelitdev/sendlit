@@ -30,3 +30,9 @@ export async function addTransactionalMailJob({
     },
   );
 }
+
+/** Forgets transactional jobs, waiting or finished, by dispatch or email id.
+ * A job being run right now is left to finish. */
+export async function removeTransactionalMailJobs(jobIds: string[]): Promise<void> {
+  await Promise.all(jobIds.map((jobId) => mailQueue.remove(jobId)));
+}

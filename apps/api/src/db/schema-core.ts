@@ -376,6 +376,45 @@ export const teams = pgTable(
   }),
 );
 
+/**
+ * A provisioned team whose data an integrating service asked to erase
+ * (`team/purge.ts`, ADR 0016). A row means the team is gone for every caller:
+ * the `teams` row stays only as an anonymous tombstone for the ledger, quota
+ * and audit rows that point at it. The row is also the durable job.
+ */
+export const teamPurges = pgTable(
+  "team_purges",
+  {
+    id: uuid("id").$defaultFn(genId).primaryKey(),
+    teamId: uuid("team_id")
+      .notNull()
+      .unique()
+      .references(() => teams.id, { onDelete: "cascade" }),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    /** What the team was provisioned under; the team itself releases it. */
+    externalId: text("external_id").notNull(),
+    requestedAt: timestamp("requested_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull(),
+    /** Held by the process working on it, and renewed as it goes. */
+    leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
+    attempts: integer("attempts").notNull().default(0),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    /** When the keyed recipient hashes kept for late webhooks were cleared. */
+    recipientHashesClearedAt: timestamp("recipient_hashes_cleared_at", {
+      withTimezone: true,
+    }),
+  },
+  (table) => ({
+    dueIdx: index("team_purges_due_idx")
+      .on(table.nextAttemptAt)
+      .where(sql`${table.completedAt} IS NULL`),
+  }),
+);
+
 /** Team membership is independent from organization membership. */
 export const teamMembers = pgTable(
   "team_members",
@@ -929,6 +968,8 @@ export const contactCustomFieldValues = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
   },
   (table) => ({
+    // Deleting a contact cascades here.
+    contactIdx: index("contact_custom_field_values_contact_id_idx").on(table.contactId),
     contactKeyIdx: index("contact_custom_field_values_contact_key_idx").on(
       table.teamId,
       table.contactId,
@@ -1711,6 +1752,7 @@ export const ongoingSequences = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
   },
   (table) => ({
+    contactIdx: index("ongoing_sequences_contact_id_idx").on(table.contactId),
     sequenceContactIdx: uniqueIndex("ongoing_sequences_sequence_id_contact_id_idx").on(
       table.sequenceId,
       table.contactId,
@@ -1861,53 +1903,66 @@ export const sequenceEntries = pgTable(
     entryCount: integer("entry_count").notNull().default(1),
   },
   (table) => ({
+    contactIdx: index("sequence_entries_contact_id_idx").on(table.contactId),
     pk: primaryKey({ columns: [table.sequenceId, table.contactId] }),
   }),
 );
 
-export const emailDeliveries = pgTable("email_deliveries", {
-  id: uuid("id").$defaultFn(genId).primaryKey(),
-  teamId: uuid("team_id")
-    .notNull()
-    .references(() => teams.id, { onDelete: "cascade" }),
-  sequenceId: uuid("sequence_id")
-    .notNull()
-    .references(() => sequences.id, { onDelete: "cascade" }),
-  contactId: uuid("contact_id")
-    .notNull()
-    .references(() => contacts.id, { onDelete: "cascade" }),
-  emailId: uuid("email_id")
-    .notNull()
-    .references(() => sequenceEmails.id, { onDelete: "cascade" }),
-  /** The content this contact received; null for sends before versions. */
-  contentVersionId: uuid("content_version_id").references(
-    () => emailContentVersions.id,
-    { onDelete: "set null" },
-  ),
-  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
-});
+export const emailDeliveries = pgTable(
+  "email_deliveries",
+  {
+    id: uuid("id").$defaultFn(genId).primaryKey(),
+    teamId: uuid("team_id")
+      .notNull()
+      .references(() => teams.id, { onDelete: "cascade" }),
+    sequenceId: uuid("sequence_id")
+      .notNull()
+      .references(() => sequences.id, { onDelete: "cascade" }),
+    contactId: uuid("contact_id")
+      .notNull()
+      .references(() => contacts.id, { onDelete: "cascade" }),
+    emailId: uuid("email_id")
+      .notNull()
+      .references(() => sequenceEmails.id, { onDelete: "cascade" }),
+    /** The content this contact received; null for sends before versions. */
+    contentVersionId: uuid("content_version_id").references(
+      () => emailContentVersions.id,
+      { onDelete: "set null" },
+    ),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
+  },
+  (table) => ({
+    contactIdx: index("email_deliveries_contact_id_idx").on(table.contactId),
+  }),
+);
 
-export const emailEvents = pgTable("email_events", {
-  id: uuid("id").$defaultFn(genId).primaryKey(),
-  teamId: uuid("team_id")
-    .notNull()
-    .references(() => teams.id, { onDelete: "cascade" }),
-  sequenceId: uuid("sequence_id")
-    .notNull()
-    .references(() => sequences.id, { onDelete: "cascade" }),
-  contactId: uuid("contact_id")
-    .notNull()
-    .references(() => contacts.id, { onDelete: "cascade" }),
-  emailId: uuid("email_id")
-    .notNull()
-    .references(() => sequenceEmails.id, { onDelete: "cascade" }),
-  action: text("action").notNull(), // open | click | bounce
-  link: text("link"),
-  linkIndex: integer("link_index"),
-  bounceType: text("bounce_type"), // hard | soft
-  bounceReason: text("bounce_reason"),
-  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
-});
+export const emailEvents = pgTable(
+  "email_events",
+  {
+    id: uuid("id").$defaultFn(genId).primaryKey(),
+    teamId: uuid("team_id")
+      .notNull()
+      .references(() => teams.id, { onDelete: "cascade" }),
+    sequenceId: uuid("sequence_id")
+      .notNull()
+      .references(() => sequences.id, { onDelete: "cascade" }),
+    contactId: uuid("contact_id")
+      .notNull()
+      .references(() => contacts.id, { onDelete: "cascade" }),
+    emailId: uuid("email_id")
+      .notNull()
+      .references(() => sequenceEmails.id, { onDelete: "cascade" }),
+    action: text("action").notNull(), // open | click | bounce
+    link: text("link"),
+    linkIndex: integer("link_index"),
+    bounceType: text("bounce_type"), // hard | soft
+    bounceReason: text("bounce_reason"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
+  },
+  (table) => ({
+    contactIdx: index("email_events_contact_id_idx").on(table.contactId),
+  }),
+);
 
 /** A single API-triggered send — the transactional counterpart of
  * `sequences`/`sequence_emails`, deliberately not modeled as either (see
@@ -1977,6 +2032,9 @@ export const transactionalEmails = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
   },
   (table) => ({
+    contactIdx: index("transactional_emails_contact_id_idx")
+      .on(table.contactId)
+      .where(sql`${table.contactId} IS NOT NULL`),
     txeIdCheck: publicIdCheck("transactional_emails_txe_id_check", table.txeId, "txe"),
     // Idempotency-key replay lookup — partial, since most sends won't
     // supply one and NULL is never unique-constrained.
@@ -2150,6 +2208,9 @@ export const outboundMessages = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
   },
   (table) => ({
+    transactionalEmailIdx: index("outbound_messages_transactional_email_id_idx")
+      .on(table.transactionalEmailId)
+      .where(sql`${table.transactionalEmailId} IS NOT NULL`),
     messageIdCheck: publicIdCheck(
       "outbound_messages_message_id_check",
       table.messageId,
@@ -2504,6 +2565,7 @@ export const emailDeliveryEvents = pgTable(
     metadata: jsonb("metadata").notNull().default({}),
   },
   (table) => ({
+    receiptIdx: index("email_delivery_events_receipt_id_idx").on(table.receiptId),
     // Delivery events moved from `evt_` to `dev_` (custom events took
     // `evt_`). Both are allowed for one release so pods still on the old
     // code can insert during the rollout; the next migration tightens it
@@ -2574,6 +2636,9 @@ export const emailSuppressions = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
   },
   (table) => ({
+    sourceEventIdx: index("email_suppressions_source_event_id_idx")
+      .on(table.sourceEventId)
+      .where(sql`${table.sourceEventId} IS NOT NULL`),
     suppressionIdCheck: publicIdCheck(
       "email_suppressions_suppression_id_check",
       table.suppressionId,
@@ -2616,6 +2681,9 @@ export const emailSuppressionActions = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => ({
+    sourceEventIdx: index("email_suppression_actions_source_event_id_idx")
+      .on(table.sourceEventId)
+      .where(sql`${table.sourceEventId} IS NOT NULL`),
     suppressionActionsIdx: index(
       "email_suppression_actions_suppression_id_created_at_idx",
     ).on(table.suppressionId, table.createdAt),

@@ -22,7 +22,9 @@ const engine = {
   getBillableEntityBillingBlockers: vi.fn(async () => []),
 };
 
+const realEngine = await import("./engine");
 mock.module("./engine", () => ({
+  ...realEngine,
   getBillingEngine: () => engine,
   billingWorkerId: () => "test-billing",
   resetBillingEngine: () => undefined,

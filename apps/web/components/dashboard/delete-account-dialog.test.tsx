@@ -9,7 +9,9 @@ const getAccountDeletion = mock(async () => preview);
 const sendAccountDeletionCode = mock(async () => undefined);
 const deleteAccount = mock(async (_email: string, _code: string) => undefined);
 
+const realApi = await import("@/lib/api");
 mock.module("@/lib/api", () => ({
+  ...realApi,
   getAccountDeletion,
   sendAccountDeletionCode,
   deleteAccount,

@@ -292,15 +292,15 @@
     {
       "idx": 41,
       "version": "7",
-      "when": 1798535449687,
-      "tag": "0041_team_sending_control_released_at",
+      "when": 1798543719140,
+      "tag": "0041_team_purges",
       "breakpoints": true
     },
     {
       "idx": 42,
       "version": "7",
-      "when": 1798538220970,
-      "tag": "0042_drop_redundant_indexes",
+      "when": 1798563893196,
+      "tag": "0042_team_release_and_redundant_indexes",
       "breakpoints": true
     }
   ]

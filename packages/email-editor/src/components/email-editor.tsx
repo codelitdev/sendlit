@@ -464,7 +464,10 @@ export function EmailEditor({
       const block: EmailBlock = {
         id: generateId(),
         blockType,
-        settings: { ...getDefaultBlockSettings(blockType, blockRegistry), ...settings },
+        settings: {
+          ...getDefaultBlockSettings(blockType, blockRegistry, emailRef.current.style),
+          ...settings,
+        },
       };
       commitContent([
         ...content.slice(0, insertionIndex),

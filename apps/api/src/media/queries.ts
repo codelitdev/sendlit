@@ -390,24 +390,32 @@ export async function deleteUnusedMedia(
 }
 
 /** Deletes every `media` row of a team (their references cascade) and
- * its MediaLit files, for team purges (organization and account deletion).
- * Files another team also uses are kept. A file MediaLit fails to delete is
- * queued for retry (`failed` counts them) and the error goes to
- * `captureError`, so the database never points at a missing file. */
-export async function deleteTeamMediaFiles(teamId: string): Promise<MediaPurgeResult> {
-  const rows = await db
-    .delete(media)
-    .where(eq(media.teamId, teamId))
-    .returning({ mediaLitId: media.mediaLitId });
-
-  const result: MediaPurgeResult = { deleted: rows.length, failed: 0 };
-  for (const row of rows) {
+ * its MediaLit files, for team purges (organization, account and provisioned
+ * team deletion). Files another team also uses are kept. A file MediaLit fails
+ * to delete is queued for retry (`failed` counts them) and the error goes to
+ * `captureError`, so the database never points at a missing file. Rows go one
+ * by one, each just before its file, so stopping part-way loses no file; a
+ * rerun continues. `beforeEach` runs before every file. */
+export async function deleteTeamMediaFiles(
+  teamId: string,
+  beforeEach?: () => Promise<void>,
+): Promise<MediaPurgeResult> {
+  const result: MediaPurgeResult = { deleted: 0, failed: 0 };
+  for (;;) {
+    await beforeEach?.();
+    const [next] = await db
+      .select({ id: media.id, mediaLitId: media.mediaLitId })
+      .from(media)
+      .where(eq(media.teamId, teamId))
+      .limit(1);
+    if (!next) return result;
+    await db.delete(media).where(eq(media.id, next.id));
+    result.deleted += 1;
     const outcome = await deleteMediaLitFile(
       teamId,
-      row.mediaLitId,
+      next.mediaLitId,
       "media.delete_team_files",
     );
     if (outcome === "queued") result.failed += 1;
   }
-  return result;
 }

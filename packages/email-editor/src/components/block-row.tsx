@@ -4,11 +4,19 @@ import {
   ArrowUp,
   Copy,
   GripVertical,
+  LoaderCircle,
   Lock,
   Plus,
   Trash2,
 } from "lucide-react";
-import type { CSSProperties, DragEvent, KeyboardEvent, ReactNode } from "react";
+import {
+  type CSSProperties,
+  type DragEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  useRef,
+} from "react";
+import { useImageLoading } from "../lib/use-image-loading";
 import type { BlockRegistry } from "../types/block-registry";
 import type { EmailBlock, EmailStyle } from "../types/email-editor";
 
@@ -186,6 +194,11 @@ export function BlockRow(props: BlockRowProps) {
   const component = blockRegistry[block.blockType];
   const label = props.label;
   const Block = component?.block;
+  const renderRef = useRef<HTMLDivElement>(null);
+  const imageLoading = useImageLoading(
+    renderRef,
+    block.blockType === "image" ? block.settings.src : undefined,
+  );
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: drop target for reordering
@@ -196,6 +209,7 @@ export function BlockRow(props: BlockRowProps) {
         selected && "on",
         props.dragging && "dragged",
         props.dropEdge && `drop-${props.dropEdge}`,
+        imageLoading && "img-loading",
       )}
       data-block-id={block.id}
       {...dropHandlers(block.id, events)}
@@ -210,7 +224,7 @@ export function BlockRow(props: BlockRowProps) {
       )}
       {/* A preview: its links and buttons can't be focused or followed, so
           Enter can't leave the editor. The button below selects the block. */}
-      <div className="sle-render" inert>
+      <div className="sle-render" ref={renderRef} inert>
         {Block ? (
           <Block
             block={block}
@@ -223,6 +237,12 @@ export function BlockRow(props: BlockRowProps) {
           <div>Unknown block type: {block.blockType}</div>
         )}
       </div>
+      {imageLoading && (
+        <div className="sle-img-loading" role="status">
+          <LoaderCircle className="size-4" aria-hidden="true" />
+          Loading image…
+        </div>
+      )}
       <button
         type="button"
         className="sle-hit"

@@ -516,3 +516,42 @@ describe("moving around with the keyboard", () => {
     expect(document.querySelector(".it.on")).toBeNull();
   });
 });
+
+describe("images on the canvas", () => {
+  const src = "https://x.test/a.png";
+
+  it("adds an image indented like the email's text", () => {
+    const { last } = mount({
+      email: email([{ blockType: "separator", settings: {} }]),
+    });
+    fireEvent.click(within(openInsertMenu()).getByRole("menuitem", { name: "Image" }));
+    const padding = defaultEmail.style.structure.section.padding;
+    expect(last().content[1].settings).toMatchObject({
+      paddingX: padding?.x,
+      paddingTop: padding?.y,
+      paddingBottom: padding?.y,
+    });
+  });
+
+  for (const outcome of ["load", "error"] as const) {
+    it(`says an image is loading until its ${outcome} event`, () => {
+      const complete = Object.getOwnPropertyDescriptor(
+        HTMLImageElement.prototype,
+        "complete",
+      );
+      Object.defineProperty(HTMLImageElement.prototype, "complete", {
+        configurable: true,
+        get: () => false,
+      });
+      try {
+        mount({ email: email([{ blockType: "image", settings: { src, alt: "A" } }]) });
+        expect(screen.getByText("Loading image…")).toBeTruthy();
+        fireEvent(document.querySelector(`img[src="${src}"]`)!, new Event(outcome));
+        expect(screen.queryByText("Loading image…")).toBeNull();
+      } finally {
+        if (complete)
+          Object.defineProperty(HTMLImageElement.prototype, "complete", complete);
+      }
+    });
+  }
+});

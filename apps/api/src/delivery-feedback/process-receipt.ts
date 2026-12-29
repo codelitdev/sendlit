@@ -7,6 +7,7 @@ import {
 import { evaluateSharedEspSoon } from "../delivery/shared-esp-guard";
 import { captureError } from "../observability";
 import logger from "../services/log";
+import { isTeamPurged } from "../team/purge";
 import { normalizeEmail } from "../utils/email";
 import { getProviderAdapter } from "./adapters/registry";
 import type { NormalizedCanonicalEvent } from "./adapters/types";
@@ -16,6 +17,7 @@ import {
   linkEventToOutboundMessage,
 } from "./delivery-event-queries";
 import { recordFeedbackConnectionVerified } from "./feedback-connection-queries";
+import type { OutboundMessage } from "./outbound-queries";
 import { applyEventToProjection } from "./projection";
 import { computeFinalSoftBounceStreak } from "./soft-bounce-streak";
 import { addOrStrengthenSuppression } from "./suppression-queries";
@@ -73,9 +75,10 @@ export async function processWebhookReceipt(receiptId: string): Promise<void> {
   }
 
   let anyFailed = false;
+  let anyPurged = false;
   for (const event of events) {
     try {
-      await processOneEvent(receipt, event);
+      if ((await processOneEvent(receipt, event)) === "team_purged") anyPurged = true;
     } catch (err: any) {
       anyFailed = true;
       logger.error(
@@ -99,10 +102,11 @@ export async function processWebhookReceipt(receiptId: string): Promise<void> {
   }
 
   if (anyFailed) {
-    await markReceiptPartial(receiptId);
+    await markReceiptPartial(receiptId, { dropPayload: anyPurged });
   } else {
     await markReceiptProcessed(receiptId, {
-      dropPayload: adapter.retainPayloadAfterProcessing?.(rawBody) === false,
+      dropPayload:
+        anyPurged || adapter.retainPayloadAfterProcessing?.(rawBody) === false,
     });
     // A fully-processed authenticated receipt is the PRD's definition
     // of a healthy connection — not just the manual "test" action.
@@ -113,7 +117,33 @@ export async function processWebhookReceipt(receiptId: string): Promise<void> {
 async function processOneEvent(
   receipt: WebhookReceipt,
   event: NormalizedCanonicalEvent,
-): Promise<void> {
+): Promise<"team_purged" | undefined> {
+  const outbound = await correlateOutboundMessage({
+    connectionId: receipt.connectionId,
+    sendlitMessageId: event.sendlitMessageId,
+    providerMessageId: event.providerMessageId,
+    recipientEmail: event.recipientEmail,
+  });
+  // A custom connection's receipts always carry `teamId` already (assigned
+  // from the connection at receipt time); this only matters for a shared
+  // connection, whose receipts are teamless until a uniquely matched
+  // outbound message assigns one — see
+  // docs/bounces-and-complaints.md#6-correlation.
+  const teamId = receipt.teamId ?? outbound?.teamId ?? null;
+
+  // Late news about a purged team's mail still counts towards the shared
+  // mailbox's bounce rate, but nothing about the recipient is stored again.
+  if (teamId && (await isTeamPurged(teamId))) {
+    if (outbound) await applyOutcome(outbound, event);
+    return "team_purged";
+  }
+
+  // An event no team owns can never be read or erased through one, so it is
+  // stored without the address (the reason often quotes it).
+  const owned = Boolean(
+    receipt.teamId ?? (event.eventType !== "unknown" && outbound?.teamId),
+  );
+  const recipientEmail = owned ? (event.recipientEmail ?? null) : null;
   const inserted = await insertCanonicalEventIfNew({
     connectionId: receipt.connectionId,
     receiptId: receipt.id,
@@ -121,15 +151,13 @@ async function processOneEvent(
     provider: receipt.provider,
     providerEventKey: event.providerEventKey,
     providerMessageId: event.providerMessageId ?? null,
-    recipientEmail: event.recipientEmail ?? null,
-    normalizedRecipient: event.recipientEmail
-      ? normalizeEmail(event.recipientEmail)
-      : null,
+    recipientEmail,
+    normalizedRecipient: recipientEmail ? normalizeEmail(recipientEmail) : null,
     eventType: event.eventType,
     bounceClass: event.bounceClass ?? null,
     smtpCode: event.smtpCode ?? null,
     enhancedStatusCode: event.enhancedStatusCode ?? null,
-    reason: event.reason ?? null,
+    reason: owned ? (event.reason ?? null) : null,
     remoteMta: event.remoteMta ?? null,
     occurredAt: event.occurredAt,
     receivedAt: receipt.receivedAt,
@@ -141,33 +169,9 @@ async function processOneEvent(
 
   if (event.eventType === "unknown") return;
 
-  const outbound = await correlateOutboundMessage({
-    connectionId: receipt.connectionId,
-    sendlitMessageId: event.sendlitMessageId,
-    providerMessageId: event.providerMessageId,
-    recipientEmail: event.recipientEmail,
-  });
-
-  // A team connection's receipts already carry `teamId`. An organization
-  // connection serves several teams, so its receipts have none until a
-  // uniquely matched outbound message supplies one — see
-  // docs/bounces-and-complaints.md#6-correlation.
-  const teamId = receipt.teamId ?? outbound?.teamId ?? null;
-
   if (outbound && teamId) {
     await linkEventToOutboundMessage(inserted.id, outbound.id, teamId);
-    await applyEventToProjection(outbound.id, event.eventType, event.occurredAt);
-    if (
-      event.eventType === "hard_bounce" ||
-      event.eventType === "soft_bounce" ||
-      event.eventType === "rejected" ||
-      event.eventType === "complaint"
-    ) {
-      // A reputation calculation must never make an authenticated
-      // provider receipt retry; the hourly sweep is the durable backup.
-      await evaluateTeamReputation(teamId).catch(() => undefined);
-      await evaluateSharedEspSoon(outbound).catch(() => undefined);
-    }
+    await applyOutcome(outbound, event);
   }
 
   await applySuppressionSideEffect({
@@ -176,6 +180,25 @@ async function processOneEvent(
     eventType: event.eventType,
     sourceEventId: inserted.id,
   });
+}
+
+/** Records the outcome on the send ledger and re-checks sending health. */
+async function applyOutcome(
+  outbound: OutboundMessage,
+  event: NormalizedCanonicalEvent,
+): Promise<void> {
+  await applyEventToProjection(outbound.id, event.eventType, event.occurredAt);
+  if (
+    event.eventType === "hard_bounce" ||
+    event.eventType === "soft_bounce" ||
+    event.eventType === "rejected" ||
+    event.eventType === "complaint"
+  ) {
+    // A reputation calculation must never make an authenticated
+    // provider receipt retry; the hourly sweep is the durable backup.
+    await evaluateTeamReputation(outbound.teamId).catch(() => undefined);
+    await evaluateSharedEspSoon(outbound).catch(() => undefined);
+  }
 }
 
 /** The event types that suppress a recipient, and why. A soft bounce only does

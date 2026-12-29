@@ -492,7 +492,8 @@ must not be interpreted more broadly than these actions.
 | Read organization delivery policy                      | Yes   | Yes   | No     | `delivery:read`                        |
 | Change organization delivery/quota policy              | Yes   | Yes   | No     | `delivery:manage`                      |
 | Create/update/archive teams                            | Yes   | Yes   | No     | `teams:provision` / `teams:manage`     |
-| Physically purge organization/team                     | No    | No    | No     | No; operator retention workflow only   |
+| Purge a provisioned team                               | No    | No    | No     | `teams:purge`                          |
+| Physically purge organization                          | No    | No    | No     | No; operator retention workflow only   |
 | Create/suspend/resume/revoke an ESP grant              | Yes   | Yes   | No     | `grants:manage`                        |
 | Create/rotate/revoke a team key                        | Yes   | Yes   | No     | `teams:keys`                           |
 | Read organization-wide usage/reputation                | Yes   | Yes   | No     | `usage:read`                           |
@@ -737,13 +738,14 @@ Supported Phase 1 scopes:
 - `teams:read`
 - `teams:manage`
 - `teams:keys`
+- `teams:purge`
 - `esps:read`
 - `esps:manage`
 - `grants:manage`
 - `usage:read`
 
 The CourseLit runtime key should use only `organization:read`,
-`teams:provision`, `teams:read`, `teams:manage`, `teams:keys`, and `usage:read`. A one-time delivery setup key may use
+`teams:provision`, `teams:read`, `teams:manage`, `teams:keys`, `teams:purge`, and `usage:read`. A one-time delivery setup key may use
 `organization:read`, `esps:read`, `esps:manage`, `delivery:read`, and
 `delivery:manage`. The last scope authorizes every field in the delivery
 policy schema, including quota and team-delivery controls, so revoke that key
@@ -1809,12 +1811,14 @@ POST   /provisioning/teams/:teamId/keys
 POST   /provisioning/teams/:teamId/suspend
 POST   /provisioning/teams/:teamId/resume
 DELETE /provisioning/teams/:teamId
+POST   /provisioning/teams/:teamId/purge
+GET    /provisioning/teams/:teamId/purge
 GET    /provisioning/teams/:teamId/usage
 ```
 
 All routes derive organization from the key and verify the team belongs to it.
-Soft archive/deprovision is the default delete behavior. Hard deletion is an
-operator-only retention/privacy workflow.
+`DELETE` archives. `POST .../purge` deletes the team and its data for good; see
+[ADR 0016](../../../docs/decisions/0016-purge-provisioned-teams.md).
 
 ## Authentication middleware and context
 

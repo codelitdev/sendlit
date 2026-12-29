@@ -14,7 +14,9 @@ const baseImageBlock: BlockComponent<ImageBlockSettings> = {
   settings,
   metadata,
   quickEdit: ImageQuickEdit,
-  defaultSettings: () => ({
+  // Saved on the block rather than assumed when rendering, so images in emails
+  // written before this, such as full-width banners, stay as they are.
+  defaultSettings: (style) => ({
     src: "",
     alt: "Image",
     alignment: "left",
@@ -22,6 +24,9 @@ const baseImageBlock: BlockComponent<ImageBlockSettings> = {
     height: "auto",
     maxWidth: "100%",
     borderRadius: "0px",
+    paddingTop: style?.structure.section.padding?.y ?? "16px",
+    paddingBottom: style?.structure.section.padding?.y ?? "16px",
+    paddingX: style?.structure.section.padding?.x ?? "16px",
   }),
 };
 

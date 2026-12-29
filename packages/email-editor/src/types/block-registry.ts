@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import type { BlockRenderProps, BlockSettingsProps } from "./email-editor";
+import type { BlockRenderProps, BlockSettingsProps, EmailStyle } from "./email-editor";
 
 export type BlockPlacement = "any" | "first" | "last";
 
@@ -25,7 +25,9 @@ export interface BlockComponent<TSettings = any, TRenderContext = any> {
   block: ComponentType<BlockRenderProps<TSettings, TRenderContext>>;
   settings: ComponentType<BlockSettingsProps<TSettings>>;
   metadata: BlockMetadata;
-  defaultSettings?: () => TSettings;
+  /** What a newly added block starts with. `style` is the email's, for defaults
+   * that follow it, such as an image indented like the text. */
+  defaultSettings?: (style?: EmailStyle) => TSettings;
   /** The few fields worth editing in place while writing (a button's label and
    * link, an image's alt text). The full form stays in Style mode. */
   quickEdit?: ComponentType<BlockSettingsProps<TSettings>>;

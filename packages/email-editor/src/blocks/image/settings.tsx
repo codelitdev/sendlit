@@ -1,5 +1,4 @@
 import { Upload } from "lucide-react";
-import { BlockSettingsSection } from "@/components/settings/block-settings-section";
 import { SettingsColorPicker } from "@/components/settings/settings-color-picker";
 import { SettingsInput } from "@/components/settings/settings-input";
 import { SettingsSection } from "@/components/settings/settings-section";
@@ -32,13 +31,6 @@ export function ImageSettings({
     });
   };
 
-  const handleImageUpload = () => {
-    const url = window.prompt("Enter image URL:", block.settings.src || "");
-    if (url !== null) {
-      handleSettingChange("src", url);
-    }
-  };
-
   const handleUploadedImageChange = (image: UploadedImage) => {
     updateBlock(block.id, {
       settings: {
@@ -50,40 +42,6 @@ export function ImageSettings({
 
   const borderRadius = pxToNumber(block.settings.borderRadius, 0);
   const borderWidth = pxToNumber(block.settings.borderWidth, 0);
-
-  const uploadButton = (
-    <Button
-      type="button"
-      variant="outline"
-      size="icon"
-      onClick={
-        UploaderComponent
-          ? undefined
-          : (event) => {
-              event.preventDefault();
-              handleImageUpload();
-            }
-      }
-      title="Browse for image"
-    >
-      <Upload className="h-4 w-4" />
-    </Button>
-  );
-
-  let uploadControl = uploadButton;
-  if (UploaderComponent) {
-    uploadControl = (
-      <UploaderComponent
-        value={{
-          ...block.settings,
-          src: block.settings.src || "",
-        }}
-        onChange={handleUploadedImageChange}
-      >
-        {uploadButton}
-      </UploaderComponent>
-    );
-  }
 
   const sampleImages = [
     "https://images.unsplash.com/photo-1557804506-669a67965ba0?w=400&h=300&fit=crop",
@@ -141,7 +99,24 @@ export function ImageSettings({
             placeholder="https://example.com/image.jpg"
             className="flex-1"
           />
-          {uploadControl}
+          {UploaderComponent && (
+            <UploaderComponent
+              value={{
+                ...block.settings,
+                src: block.settings.src || "",
+              }}
+              onChange={handleUploadedImageChange}
+            >
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                title="Browse for image"
+              >
+                <Upload className="h-4 w-4" />
+              </Button>
+            </UploaderComponent>
+          )}
         </div>
       </div>
 
@@ -245,11 +220,42 @@ export function ImageSettings({
         />
       </SettingsSection>
 
-      <BlockSettingsSection
-        settings={block.settings}
-        style={style}
-        onChange={handleSettingChange}
-      />
+      <SettingsSection title="Block Settings">
+        <SettingsColorPicker
+          label="Background Color"
+          value={block.settings.backgroundColor || "transparent"}
+          onChange={(value) => handleSettingChange("backgroundColor", value)}
+          defaultValue="transparent"
+        />
+
+        {/* Unset is 0, as the block renders it. */}
+        <SettingsSlider
+          label="Padding Top"
+          value={pxToNumber(block.settings.paddingTop, 0)}
+          onChange={(value) => handleSettingChange("paddingTop", `${value}px`)}
+          min={0}
+          max={100}
+          defaultValue={pxToNumber(style?.structure.section.padding?.y, 16)}
+        />
+
+        <SettingsSlider
+          label="Padding Bottom"
+          value={pxToNumber(block.settings.paddingBottom, 0)}
+          onChange={(value) => handleSettingChange("paddingBottom", `${value}px`)}
+          min={0}
+          max={100}
+          defaultValue={pxToNumber(style?.structure.section.padding?.y, 16)}
+        />
+
+        <SettingsSlider
+          label="Side Padding"
+          value={pxToNumber(block.settings.paddingX, 0)}
+          onChange={(value) => handleSettingChange("paddingX", `${value}px`)}
+          min={0}
+          max={100}
+          defaultValue={pxToNumber(style?.structure.section.padding?.x, 16)}
+        />
+      </SettingsSection>
     </div>
   );
 }

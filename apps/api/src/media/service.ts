@@ -21,8 +21,11 @@ export async function getMediaUploadSignature(group: string): Promise<{
 }
 
 /** The group a file was uploaded under (the team's id, see
- * `getMediaUploadSignature`), or null when MediaLit has no such file. */
+ * `getMediaUploadSignature`), or null when MediaLit has no such file. Without a
+ * MediaLit key this install takes no uploads, so every file is someone else's,
+ * for example an image an app that sends through SendLit hosts itself. */
 export async function getMediaGroup(mediaId: string): Promise<string | null> {
+  if (!process.env.MEDIALIT_APIKEY) return null;
   const medialit = await getMediaLitClient();
   try {
     return (await medialit.get(mediaId)).group ?? null;

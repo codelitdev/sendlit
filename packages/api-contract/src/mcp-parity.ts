@@ -311,6 +311,8 @@ export const mcpParityManifest: readonly McpParityManifestEntry[] = [
   restOnly("provisioning.suspendTeam", PROVISIONING),
   restOnly("provisioning.resumeTeam", PROVISIONING),
   restOnly("provisioning.archiveTeam", PROVISIONING),
+  restOnly("provisioning.purgeTeam", PROVISIONING),
+  restOnly("provisioning.getTeamPurge", PROVISIONING),
   restOnly("provisioning.getTeamUsage", PROVISIONING),
   restOnly("provisioning.getTeamSendingDomain", PROVISIONING),
   restOnly("provisioning.setTeamSendingDomain", PROVISIONING),

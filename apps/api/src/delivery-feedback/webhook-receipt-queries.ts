@@ -124,10 +124,17 @@ export async function markReceiptProcessed(
  * others didn't) — still terminal, since retrying would re-emit the events
  * that already succeeded and idempotency absorbs that, but the PRD models
  * `partial` as its own status for operator visibility. */
-export async function markReceiptPartial(id: string): Promise<void> {
+export async function markReceiptPartial(
+  id: string,
+  { dropPayload = false }: { dropPayload?: boolean } = {},
+): Promise<void> {
   await db
     .update(espWebhookReceipts)
-    .set({ status: "partial", processedAt: new Date() })
+    .set({
+      status: "partial",
+      processedAt: new Date(),
+      ...(dropPayload ? { encryptedPayload: null, safeHeaders: {} } : {}),
+    })
     .where(eq(espWebhookReceipts.id, id));
 }
 

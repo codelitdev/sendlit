@@ -5,7 +5,9 @@ registerDom();
 
 const notifyTeamsChanged = mock();
 
+const realTokens = await import("@/lib/tokens");
 mock.module("@/lib/tokens", () => ({
+  ...realTokens,
   clearOrganizationIdCookie: mock(),
   clearTeamIdCookie: mock(),
   notifyTeamsChanged,

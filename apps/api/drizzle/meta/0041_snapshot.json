@@ -1,5 +1,5 @@
 {
-  "id": "20e54afb-15f1-43a2-97db-e5eb619b99e7",
+  "id": "18bc2850-d1c5-4117-9f72-12236eba9bc1",
   "prevId": "4e4e0ea3-bd06-4090-9dbd-d3deca6d139e",
   "version": "7",
   "dialect": "postgresql",
@@ -691,6 +691,21 @@
         }
       },
       "indexes": {
+        "contact_custom_field_values_contact_id_idx": {
+          "name": "contact_custom_field_values_contact_id_idx",
+          "columns": [
+            {
+              "expression": "contact_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "contact_custom_field_values_contact_key_idx": {
           "name": "contact_custom_field_values_contact_key_idx",
           "columns": [
@@ -1453,7 +1468,23 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "email_deliveries_contact_id_idx": {
+          "name": "email_deliveries_contact_id_idx",
+          "columns": [
+            {
+              "expression": "contact_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "email_deliveries_team_id_teams_id_fk": {
           "name": "email_deliveries_team_id_teams_id_fk",
@@ -1654,6 +1685,21 @@
         }
       },
       "indexes": {
+        "email_delivery_events_receipt_id_idx": {
+          "name": "email_delivery_events_receipt_id_idx",
+          "columns": [
+            {
+              "expression": "receipt_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "email_delivery_events_connection_id_provider_event_key_idx": {
           "name": "email_delivery_events_connection_id_provider_event_key_idx",
           "columns": [
@@ -1857,7 +1903,23 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "email_events_contact_id_idx": {
+          "name": "email_events_contact_id_idx",
+          "columns": [
+            {
+              "expression": "contact_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "email_events_team_id_teams_id_fk": {
           "name": "email_events_team_id_teams_id_fk",
@@ -1979,6 +2041,22 @@
         }
       },
       "indexes": {
+        "email_suppression_actions_source_event_id_idx": {
+          "name": "email_suppression_actions_source_event_id_idx",
+          "columns": [
+            {
+              "expression": "source_event_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"email_suppression_actions\".\"source_event_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "email_suppression_actions_suppression_id_created_at_idx": {
           "name": "email_suppression_actions_suppression_id_created_at_idx",
           "columns": [
@@ -2174,6 +2252,22 @@
         }
       },
       "indexes": {
+        "email_suppressions_source_event_id_idx": {
+          "name": "email_suppressions_source_event_id_idx",
+          "columns": [
+            {
+              "expression": "source_event_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"email_suppressions\".\"source_event_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "email_suppressions_team_id_recipient_hash_idx": {
           "name": "email_suppressions_team_id_recipient_hash_idx",
           "columns": [
@@ -5286,6 +5380,21 @@
         }
       },
       "indexes": {
+        "ongoing_sequences_contact_id_idx": {
+          "name": "ongoing_sequences_contact_id_idx",
+          "columns": [
+            {
+              "expression": "contact_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "ongoing_sequences_sequence_id_contact_id_idx": {
           "name": "ongoing_sequences_sequence_id_contact_id_idx",
           "columns": [
@@ -6648,6 +6757,22 @@
         }
       },
       "indexes": {
+        "outbound_messages_transactional_email_id_idx": {
+          "name": "outbound_messages_transactional_email_id_idx",
+          "columns": [
+            {
+              "expression": "transactional_email_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"outbound_messages\".\"transactional_email_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "outbound_messages_team_id_created_at_idx": {
           "name": "outbound_messages_team_id_created_at_idx",
           "columns": [
@@ -8071,7 +8196,23 @@
           "default": 1
         }
       },
-      "indexes": {},
+      "indexes": {
+        "sequence_entries_contact_id_idx": {
+          "name": "sequence_entries_contact_id_idx",
+          "columns": [
+            {
+              "expression": "contact_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "sequence_entries_sequence_id_sequences_id_fk": {
           "name": "sequence_entries_sequence_id_sequences_id_fk",
@@ -9477,6 +9618,133 @@
       },
       "isRLSEnabled": false
     },
+    "public.team_purges": {
+      "name": "team_purges",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "team_id": {
+          "name": "team_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "organization_id": {
+          "name": "organization_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "external_id": {
+          "name": "external_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "requested_at": {
+          "name": "requested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "next_attempt_at": {
+          "name": "next_attempt_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "lease_expires_at": {
+          "name": "lease_expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "completed_at": {
+          "name": "completed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "recipient_hashes_cleared_at": {
+          "name": "recipient_hashes_cleared_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "team_purges_due_idx": {
+          "name": "team_purges_due_idx",
+          "columns": [
+            {
+              "expression": "next_attempt_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"team_purges\".\"completed_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "team_purges_team_id_teams_id_fk": {
+          "name": "team_purges_team_id_teams_id_fk",
+          "tableFrom": "team_purges",
+          "tableTo": "teams",
+          "columnsFrom": [
+            "team_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "team_purges_organization_id_organizations_id_fk": {
+          "name": "team_purges_organization_id_organizations_id_fk",
+          "tableFrom": "team_purges",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "organization_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "team_purges_team_id_unique": {
+          "name": "team_purges_team_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "team_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.team_sending_controls": {
       "name": "team_sending_controls",
       "schema": "",
@@ -9545,12 +9813,6 @@
         },
         "overridden_at": {
           "name": "overridden_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "released_at": {
-          "name": "released_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -9941,6 +10203,22 @@
         }
       },
       "indexes": {
+        "transactional_emails_contact_id_idx": {
+          "name": "transactional_emails_contact_id_idx",
+          "columns": [
+            {
+              "expression": "contact_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"transactional_emails\".\"contact_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "transactional_emails_team_id_idempotency_key_idx": {
           "name": "transactional_emails_team_id_idempotency_key_idx",
           "columns": [
