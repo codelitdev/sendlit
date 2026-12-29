@@ -174,7 +174,9 @@ import {
   provisionedTeamUsageSchema,
   provisionTeamBodySchema,
   provisionTeamResponseSchema,
+  purgeTeamBodySchema,
   renameTeamBodySchema,
+  teamPurgeSchema,
   teamSchema,
   updateProvisionedTeamBodySchema,
 } from "./schemas/teams";
@@ -1464,6 +1466,31 @@ const provisioningContract = c.router(
       path: "/provisioning/teams/:teamId",
       responses: { 204: c.noBody(), 403: errorSchema, 404: errorSchema },
       summary: "Archive a provisioned team",
+      description:
+        "Requires `teams:manage`. Stops sending and keeps the team's data. To delete the data, use `POST /provisioning/teams/{teamId}/purge`.",
+    },
+    purgeTeam: {
+      method: "POST",
+      path: "/provisioning/teams/:teamId/purge",
+      body: purgeTeamBodySchema,
+      responses: {
+        200: teamPurgeSchema,
+        202: teamPurgeSchema,
+        403: errorSchema,
+        404: errorSchema,
+        409: errorSchema,
+      },
+      summary: "Permanently delete a provisioned team and its data",
+      description:
+        "Requires `teams:purge`. Irreversible, and works on active, suspended and archived teams. The team stops sending and every other route answers 404 for it at once; its data is then deleted in the background, starting two minutes later. Returns 202 while that runs and 200 once it is done, so repeating the call is safe and also reports progress. 404 `team_not_found`: no such team in this organization. 409 `external_id_mismatch`: `externalId` is not this team's. 409 `team_not_provisioned`: the team was not created through provisioning. The external ID is free again right away; provisioning it creates a new, empty team.",
+    },
+    getTeamPurge: {
+      method: "GET",
+      path: "/provisioning/teams/:teamId/purge",
+      responses: { 200: teamPurgeSchema, 403: errorSchema, 404: errorSchema },
+      summary: "Check a provisioned team's deletion",
+      description:
+        "Requires `teams:purge`. `status` is `in_progress` until everything is deleted, then `completed`; it stays readable afterwards. 404 `team_purge_not_found` when no deletion was requested, which does not mean the team is gone.",
     },
     getTeamSendingDomain: {
       method: "GET",

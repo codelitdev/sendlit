@@ -34,6 +34,15 @@ export function currentHashKeyVersion(): number {
   return CURRENT_HASH_KEY_VERSION;
 }
 
+/** Marks a ledger recipient that was replaced by its hash when its team was
+ * purged (`team/purge-worker.ts`). */
+export const PURGED_RECIPIENT_PREFIX = "purged:";
+
+/** What a purged team's ledger row holds in place of `normalizedRecipient`. */
+export function purgedRecipientMarker(normalizedRecipient: string): string {
+  return `${PURGED_RECIPIENT_PREFIX}${hashRecipient(normalizedRecipient)}`;
+}
+
 /** `normalizedRecipient` must already be normalized (see `utils/email.ts`) —
  * this function never normalizes on its own so callers can't accidentally
  * hash a raw, differently-cased address. */

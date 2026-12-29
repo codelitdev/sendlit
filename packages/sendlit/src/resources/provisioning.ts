@@ -10,6 +10,8 @@ export type ProvisionedTeam = Ok<typeof routes.getTeam>;
 export type UpdateProvisionedTeamInput = Body<typeof routes.updateTeam>;
 export type CreateTeamKeyInput = Body<typeof routes.createTeamKey>;
 export type CreatedTeamKey = Ok<typeof routes.createTeamKey>;
+export type PurgeTeamInput = Body<typeof routes.purgeTeam>;
+export type TeamPurge = Ok<typeof routes.getTeamPurge>;
 export type ProvisionedTeamUsage = Ok<typeof routes.getTeamUsage>;
 
 /**
@@ -78,6 +80,26 @@ export class Provisioning {
   /** Soft-deprovisions the team (`teams:manage`). There is no unarchive. */
   async archiveTeam(teamId: string): Promise<void> {
     await this.http.request(routes.archiveTeam, {
+      params: { teamId: assertId(teamId, "teamId") },
+    });
+  }
+
+  /**
+   * Permanently deletes the team and its data (`teams:purge`), in the
+   * background. `externalId` must be the one it was provisioned with. Safe to
+   * repeat; done when `status` is `completed`.
+   */
+  async purgeTeam(teamId: string, input: PurgeTeamInput): Promise<TeamPurge> {
+    return this.http.request(routes.purgeTeam, {
+      params: { teamId: assertId(teamId, "teamId") },
+      body: input,
+      retrySafe: true,
+    });
+  }
+
+  /** Progress of `purgeTeam` (`teams:purge`). */
+  async getTeamPurge(teamId: string): Promise<TeamPurge> {
+    return this.http.request(routes.getTeamPurge, {
       params: { teamId: assertId(teamId, "teamId") },
     });
   }

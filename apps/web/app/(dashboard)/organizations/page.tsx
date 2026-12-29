@@ -194,6 +194,7 @@ const KEY_SCOPES: Array<{ value: OrganizationApiKeyScope; label: string }> = [
   { value: "teams:provision", label: "Provision teams" },
   { value: "teams:read", label: "Read teams" },
   { value: "teams:manage", label: "Manage teams" },
+  { value: "teams:purge", label: "Permanently delete provisioned teams" },
   { value: "teams:keys", label: "Manage team keys" },
   { value: "esps:read", label: "Read shared ESPs" },
   { value: "esps:manage", label: "Manage shared ESPs" },
@@ -4676,7 +4677,8 @@ function CreateOrganizationKeyDialog({
 }) {
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState<OrganizationApiKeyScope[]>(
-    KEY_SCOPES.map((scope) => scope.value),
+    // Purging can't be undone, so a key only gets it when someone ticks it.
+    KEY_SCOPES.map((scope) => scope.value).filter((scope) => scope !== "teams:purge"),
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);

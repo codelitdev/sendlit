@@ -902,7 +902,12 @@ organization ESP that many teams send through; its rules are in
 - Active suppression remains until released or the workspace is deleted.
   Release audit is retained for 24 months.
 - User-facing APIs never expose raw provider payloads.
-- Team deletion cascades recipient-level records and encrypted receipts.
+- Purging a provisioned team deletes its recipient-level records and encrypted
+  receipts, and takes the addresses out of `outbound_messages`. Events that
+  arrive later only update the ledger row's outcome
+  ([ADR 0016](../../../docs/decisions/0016-purge-provisioned-teams.md)).
+- An event matched to no team is stored without the address or the provider's
+  reason.
 - A recipient privacy deletion anonymizes the outbound/event email after the
   legal/product retention decision, but must not accidentally reactivate a
   still-required suppression. It removes the presented/normalized address

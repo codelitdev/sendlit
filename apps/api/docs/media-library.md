@@ -311,7 +311,7 @@ On purging a team (organization deletion, and account deletion under #134):
 1. Delete every `media` row of the team (references cascade).
 2. Delete each MediaLit file no other team holds a row for; failures are queued as above.
 
-Archiving a team does not delete its media: an archived team can be restored. Its files go when its organization is deleted.
+Archiving a team does not delete its media: an archived team can be restored. Its files go when its organization is deleted or the team is purged ([ADR 0016](../../../docs/decisions/0016-purge-provisioned-teams.md)).
 
 ## Package Boundaries
 

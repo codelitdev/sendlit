@@ -109,6 +109,23 @@ export const provisionedTeamSchema = provisionedTeamBaseSchema.extend({
   health: teamHealthSchema,
 });
 
+export const purgeTeamBodySchema = z.object({
+  externalId: z
+    .string()
+    .min(1)
+    .describe(
+      "The external ID the team was provisioned with. Must match, so a wrong team ID can't delete another tenant.",
+    ),
+});
+
+export const teamPurgeSchema = z.object({
+  teamId: z.string(),
+  externalId: z.string(),
+  status: z.enum(["in_progress", "completed"]),
+  requestedAt: z.string(),
+  completedAt: z.string().nullable(),
+});
+
 export const updateProvisionedTeamBodySchema = z
   .object({
     name: z.string().min(1).optional(),

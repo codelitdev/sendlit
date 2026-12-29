@@ -20,6 +20,7 @@ import {
 } from "../db/schema";
 import { transitionEspGrant } from "../delivery/queries";
 import { normalizePostalAddress } from "../settings/general/address";
+import { notPurged } from "./purge";
 
 export type Team = typeof teams.$inferSelect;
 export type TeamMember = typeof teamMembers.$inferSelect;
@@ -40,9 +41,13 @@ export async function getTeam(id: string): Promise<Team | null> {
 
 /** Public-id lookup — used at the outermost edges (auth header, route
  * params, provisioning) that speak the public `teamId`, never the internal
- * `id`. See `apps/api/AGENTS.md`/`SCHEMA_ID_REFACTOR_PLAN.md` Task B. */
+ * `id`. A purged team is not found. See `apps/api/AGENTS.md`/`SCHEMA_ID_REFACTOR_PLAN.md` Task B. */
 export async function getTeamByTeamId(teamId: string): Promise<Team | null> {
-  const [row] = await db.select().from(teams).where(eq(teams.teamId, teamId)).limit(1);
+  const [row] = await db
+    .select()
+    .from(teams)
+    .where(and(eq(teams.teamId, teamId), notPurged()))
+    .limit(1);
   return row ?? null;
 }
 
@@ -68,7 +73,11 @@ export async function getTeamForOrganization(
     .select()
     .from(teams)
     .where(
-      and(eq(teams.organizationId, organizationId), eq(teams.teamId, publicTeamId)),
+      and(
+        eq(teams.organizationId, organizationId),
+        eq(teams.teamId, publicTeamId),
+        notPurged(),
+      ),
     )
     .limit(1);
   return row ?? null;
@@ -77,7 +86,10 @@ export async function getTeamForOrganization(
 export async function listTeamsForOrganization(
   organizationId: string,
 ): Promise<Team[]> {
-  return db.select().from(teams).where(eq(teams.organizationId, organizationId));
+  return db
+    .select()
+    .from(teams)
+    .where(and(eq(teams.organizationId, organizationId), notPurged()));
 }
 
 export async function setTeamSendingStatus(
@@ -87,7 +99,7 @@ export async function setTeamSendingStatus(
   const [row] = await db
     .update(teams)
     .set({ status, updatedAt: new Date() })
-    .where(eq(teams.id, teamId))
+    .where(and(eq(teams.id, teamId), notPurged()))
     .returning();
   return row ?? null;
 }

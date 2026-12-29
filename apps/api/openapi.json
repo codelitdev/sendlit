@@ -24640,6 +24640,7 @@
                                 "teams:provision",
                                 "teams:read",
                                 "teams:manage",
+                                "teams:purge",
                                 "teams:keys",
                                 "esps:read",
                                 "esps:manage",
@@ -24777,6 +24778,7 @@
                         "teams:provision",
                         "teams:read",
                         "teams:manage",
+                        "teams:purge",
                         "teams:keys",
                         "esps:read",
                         "esps:manage",
@@ -24828,6 +24830,7 @@
                           "teams:provision",
                           "teams:read",
                           "teams:manage",
+                          "teams:purge",
                           "teams:keys",
                           "esps:read",
                           "esps:manage",
@@ -33312,7 +33315,7 @@
         ]
       },
       "delete": {
-        "description": "**Authentication:** Requires a scoped organization API key sent as a Bearer token.",
+        "description": "Requires `teams:manage`. Stops sending and keeps the team's data. To delete the data, use `POST /provisioning/teams/{teamId}/purge`.\n\n**Authentication:** Requires a scoped organization API key sent as a Bearer token.",
         "summary": "Archive a provisioned team",
         "tags": [
           "Teams"
@@ -33976,6 +33979,289 @@
           },
           "409": {
             "description": "409",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "organizationApiKey": []
+          }
+        ]
+      }
+    },
+    "/provisioning/teams/{teamId}/purge": {
+      "post": {
+        "description": "Requires `teams:purge`. Irreversible, and works on active, suspended and archived teams. The team stops sending and every other route answers 404 for it at once; its data is then deleted in the background, starting two minutes later. Returns 202 while that runs and 200 once it is done, so repeating the call is safe and also reports progress. 404 `team_not_found`: no such team in this organization. 409 `external_id_mismatch`: `externalId` is not this team's. 409 `team_not_provisioned`: the team was not created through provisioning. The external ID is free again right away; provisioning it creates a new, empty team.\n\n**Authentication:** Requires a scoped organization API key sent as a Bearer token.",
+        "summary": "Permanently delete a provisioned team and its data",
+        "tags": [
+          "Teams"
+        ],
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "externalId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The external ID the team was provisioned with. Must match, so a wrong team ID can't delete another tenant."
+                  }
+                },
+                "required": [
+                  "externalId"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "teamId": {
+                      "type": "string"
+                    },
+                    "externalId": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "in_progress",
+                        "completed"
+                      ]
+                    },
+                    "requestedAt": {
+                      "type": "string"
+                    },
+                    "completedAt": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "teamId",
+                    "externalId",
+                    "status",
+                    "requestedAt",
+                    "completedAt"
+                  ]
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "202",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "teamId": {
+                      "type": "string"
+                    },
+                    "externalId": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "in_progress",
+                        "completed"
+                      ]
+                    },
+                    "requestedAt": {
+                      "type": "string"
+                    },
+                    "completedAt": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "teamId",
+                    "externalId",
+                    "status",
+                    "requestedAt",
+                    "completedAt"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`credential_ambiguous`: the request sent more than one credential (for example an API key and a bearer token). Send exactly one."
+          },
+          "403": {
+            "description": "403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "409",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "organizationApiKey": []
+          }
+        ]
+      },
+      "get": {
+        "description": "Requires `teams:purge`. `status` is `in_progress` until everything is deleted, then `completed`; it stays readable afterwards. 404 `team_purge_not_found` when no deletion was requested, which does not mean the team is gone.\n\n**Authentication:** Requires a scoped organization API key sent as a Bearer token.",
+        "summary": "Check a provisioned team's deletion",
+        "tags": [
+          "Teams"
+        ],
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "teamId": {
+                      "type": "string"
+                    },
+                    "externalId": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "in_progress",
+                        "completed"
+                      ]
+                    },
+                    "requestedAt": {
+                      "type": "string"
+                    },
+                    "completedAt": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "teamId",
+                    "externalId",
+                    "status",
+                    "requestedAt",
+                    "completedAt"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`credential_ambiguous`: the request sent more than one credential (for example an API key and a bearer token). Send exactly one."
+          },
+          "403": {
+            "description": "403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "404",
             "content": {
               "application/json": {
                 "schema": {
