@@ -30,13 +30,6 @@ export function ImageSettings({
     });
   };
 
-  const handleImageUpload = () => {
-    const url = window.prompt("Enter image URL:", block.settings.src || "");
-    if (url !== null) {
-      handleSettingChange("src", url);
-    }
-  };
-
   const handleUploadedImageChange = (image: UploadedImage) => {
     updateBlock(block.id, {
       settings: {
@@ -56,40 +49,6 @@ export function ImageSettings({
   // Get numeric values from settings
   const borderRadius = pxToNumber(block.settings.borderRadius, 0);
   const borderWidth = pxToNumber(block.settings.borderWidth, 0);
-
-  const uploadButton = (
-    <Button
-      type="button"
-      variant="outline"
-      size="icon"
-      onClick={
-        UploaderComponent
-          ? undefined
-          : (event) => {
-              event.preventDefault();
-              handleImageUpload();
-            }
-      }
-      title="Browse for image"
-    >
-      <Upload className="h-4 w-4" />
-    </Button>
-  );
-
-  let uploadControl = uploadButton;
-  if (UploaderComponent) {
-    uploadControl = (
-      <UploaderComponent
-        value={{
-          ...block.settings,
-          src: block.settings.src || "",
-        }}
-        onChange={handleUploadedImageChange}
-      >
-        {uploadButton}
-      </UploaderComponent>
-    );
-  }
 
   // Sample images
   const sampleImages = [
@@ -154,7 +113,24 @@ export function ImageSettings({
             placeholder="https://example.com/image.jpg"
             className="flex-1"
           />
-          {uploadControl}
+          {UploaderComponent && (
+            <UploaderComponent
+              value={{
+                ...block.settings,
+                src: block.settings.src || "",
+              }}
+              onChange={handleUploadedImageChange}
+            >
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                title="Browse for image"
+              >
+                <Upload className="h-4 w-4" />
+              </Button>
+            </UploaderComponent>
+          )}
         </div>
       </div>
 
@@ -273,12 +249,10 @@ export function ImageSettings({
           defaultValue="transparent"
         />
 
+        {/* Unset is 0, as the block renders it. */}
         <SettingsSlider
           label="Padding Top"
-          value={pxToNumber(
-            block.settings.paddingTop || style?.structure.section.padding?.y,
-            16,
-          )}
+          value={pxToNumber(block.settings.paddingTop, 0)}
           onChange={(value) => handleSettingChange("paddingTop", `${value}px`)}
           min={0}
           max={100}
@@ -287,14 +261,20 @@ export function ImageSettings({
 
         <SettingsSlider
           label="Padding Bottom"
-          value={pxToNumber(
-            block.settings.paddingBottom || style?.structure.section.padding?.y,
-            16,
-          )}
+          value={pxToNumber(block.settings.paddingBottom, 0)}
           onChange={(value) => handleSettingChange("paddingBottom", `${value}px`)}
           min={0}
           max={100}
           defaultValue={pxToNumber(style?.structure.section.padding?.y, 16)}
+        />
+
+        <SettingsSlider
+          label="Side Padding"
+          value={pxToNumber(block.settings.paddingX, 0)}
+          onChange={(value) => handleSettingChange("paddingX", `${value}px`)}
+          min={0}
+          max={100}
+          defaultValue={pxToNumber(style?.structure.section.padding?.x, 16)}
         />
       </SettingsSection>
     </div>

@@ -2017,6 +2017,35 @@ fieldset.sle-seg {
 .sle-render {
   display: contents;
 }
+/* An image has no height until it arrives, so hold its place. Editor only:
+ * nothing of this is in the email. */
+.sle .it.img-loading {
+  min-height: 120px;
+}
+.sle-img-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--sle-panel-2);
+  color: var(--sle-text);
+  font-size: 13px;
+}
+.sle-img-loading svg {
+  animation: sle-spin 1s linear infinite;
+}
+@keyframes sle-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sle-img-loading svg {
+    animation: none;
+  }
+}
 /* Announcements for screen readers, such as a block moved by keyboard. */
 .sle-sr {
   position: absolute;

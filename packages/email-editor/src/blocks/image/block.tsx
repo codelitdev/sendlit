@@ -63,9 +63,7 @@ export function ImageBlock({ block }: ImageBlockProps) {
           >
             <div>
               <ImageIcon className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
-              <p className="text-muted-foreground text-sm">
-                Select an image from the settings panel
-              </p>
+              <p className="text-muted-foreground text-sm">Choose an image</p>
             </div>
           </div>
         )}

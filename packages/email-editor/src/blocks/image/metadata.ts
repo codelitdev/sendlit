@@ -32,6 +32,8 @@ export const metadata: BlockMetadata = {
         "[Optional] The top padding of the image block. Format: 0px. Range: 0-100. Default: 0px",
       paddingBottom:
         "[Optional] The bottom padding of the image block. Format: 0px. Range: 0-100. Default: 0px",
+      paddingX:
+        "[Optional] The left and right padding of the image block. Use the email's section padding to line the image up with the text, or 0px for a full-width image. Format: 0px. Range: 0-100. Default: 0px",
     },
   },
 };

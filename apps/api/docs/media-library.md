@@ -387,7 +387,7 @@ Cover:
 
 - Custom uploader receives the current image value.
 - Custom uploader can return `src` and `alt`.
-- Default prompt upload behavior still works when no uploader is configured.
+- Without an uploader, the image block has an inline URL field and never opens a browser prompt.
 
 ## Commands
 

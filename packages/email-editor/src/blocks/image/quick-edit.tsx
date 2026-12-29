@@ -8,33 +8,24 @@ export function ImageQuickEdit({
 }: BlockSettingsProps<ImageBlockSettings> & { uploader?: Uploader }) {
   const merge = (image: Partial<UploadedImage>) =>
     updateBlock(block.id, { settings: { ...block.settings, ...image } });
-  const label = block.settings.src ? "Change image" : "Choose image";
-  const chooseButton = (
-    <button
-      type="button"
-      className="sle-btn o"
-      style={{ height: 30 }}
-      onClick={
-        UploaderComponent
-          ? undefined
-          : () => {
-              const url = window.prompt("Enter image URL:", block.settings.src || "");
-              if (url !== null) merge({ src: url });
-            }
-      }
-    >
-      {label}
-    </button>
-  );
 
   return (
     <>
       {UploaderComponent ? (
         <UploaderComponent value={block.settings as UploadedImage} onChange={merge}>
-          {chooseButton}
+          <button type="button" className="sle-btn o" style={{ height: 30 }}>
+            {block.settings.src ? "Change image" : "Choose image"}
+          </button>
         </UploaderComponent>
       ) : (
-        chooseButton
+        <input
+          className="sle-in u"
+          type="url"
+          aria-label="Image URL"
+          placeholder="https://example.com/image.jpg"
+          value={block.settings.src ?? ""}
+          onChange={(event) => merge({ src: event.target.value })}
+        />
       )}
       <input
         className="sle-in u"
