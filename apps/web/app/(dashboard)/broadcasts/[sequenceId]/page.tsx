@@ -11,6 +11,7 @@ import {
   type SequenceStats,
   sequenceStatsMetrics,
 } from "@sendlit/email-blocks";
+import { marketingPreviewContext } from "@sendlit/email-blocks/footer";
 import {
   Archive,
   ArchiveRestore,
@@ -36,10 +37,7 @@ import {
   EmailMoreMenu,
   UnpublishedChangesStrip,
 } from "@/components/dashboard/draft-controls";
-import {
-  MARKETING_EMAIL_EDITOR_BLOCKS,
-  marketingPreviewContext,
-} from "@/components/dashboard/email-editor-screen";
+import { MARKETING_EMAIL_EDITOR_BLOCKS } from "@/components/dashboard/email-editor-screen";
 import { Loading } from "@/components/dashboard/loading";
 import { ScrollablePage } from "@/components/dashboard/scrollable-page";
 import { SendErrorMessage } from "@/components/dashboard/send-error-message";

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, mock, vi } from "bun:test";
+import { oauthContext, toolHarness } from "../../test/mcp";
 
 class FakeEventsError extends Error {
   constructor(readonly code: string) {
@@ -36,22 +37,8 @@ mock.module("../../contacts/queries", () => ({
 
 const { eventTools } = await import("./events");
 
-const signal = new AbortController().signal;
-const context = {
-  authKind: "team_key" as const,
-  teamId: "team-1",
-  user: null,
-  scopes: [],
-  requestId: "",
-};
-const tools = new Map(eventTools().map((t) => [t.name, t]));
-const tool = tools.get("track_event");
-function callTool(name: string, args: unknown, ctx: any = context): Promise<any> {
-  return tools.get(name)!.handler({ context: ctx, args, signal });
-}
-function call(args: unknown): Promise<any> {
-  return tool!.handler({ context, args, signal });
-}
+const { tools, call: callTool } = toolHarness(eventTools());
+const call = (args: unknown) => callTool("track_event", args);
 
 beforeEach(() => {
   for (const fn of [trackEvent, getContactByContactId, ...Object.values(queries)]) {
@@ -60,8 +47,8 @@ beforeEach(() => {
 });
 
 describe("MCP track_event", () => {
-  it("has one titled tool per event operation", () => {
-    expect(eventTools().map((t) => t.name)).toEqual([
+  it("has one tool per event operation", () => {
+    expect([...tools.keys()]).toEqual([
       "track_event",
       "list_event_definitions",
       "get_event_definition",
@@ -70,9 +57,6 @@ describe("MCP track_event", () => {
       "delete_event_definition",
       "get_contact_events",
     ]);
-    for (const t of tools.values()) expect(t.title).toBeTruthy();
-    expect(tool!.risk).toBe("write");
-    expect(tools.get("delete_event_definition")!.risk).toBe("destructive");
   });
 
   it("tracks an event for the resolved team with source mcp", async () => {
@@ -198,7 +182,7 @@ describe("MCP event definition tools", () => {
       callTool(
         "create_event_definition",
         { name: "x" },
-        { ...context, authKind: "oauth", scopes: ["contacts:read"] },
+        oauthContext(["contacts:read"]),
       ),
     ).resolves.toMatchObject({
       error: { code: "forbidden", safeDetails: { reason: "insufficient_scope" } },

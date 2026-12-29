@@ -40,7 +40,9 @@ describe("getOrCreateContentVersion", () => {
     // Same content read back from Postgres (jsonb reorders keys).
     const reread = await getOrCreateContentVersion({
       ...email,
-      content: JSON.parse(JSON.stringify(email.content)),
+      content: Object.fromEntries(
+        Object.entries(email.content as Record<string, unknown>).reverse(),
+      ),
     });
     expect(again).toEqual(first);
     expect(reread).toEqual(first);

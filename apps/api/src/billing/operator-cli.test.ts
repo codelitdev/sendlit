@@ -14,6 +14,7 @@ const { seedTeamAndContact, truncateAll } = await import("../test/db");
 const {
   activateFakeCatalog,
   fakeProvider,
+  issueBillingGrant,
   seedPaidSubscription,
   useCloudFakeBillingEnv,
 } = await import("../test/billing");
@@ -161,16 +162,6 @@ describe("billing settle-plan-change", () => {
     });
     const provider = await fakeProvider();
     provider.controls = { planChangePayment: "pending" };
-    const grants = (await import("./engine")).getBillingActionGrants();
-    const target = { kind: "organization", id: organization.id };
-    const issued = await grants.issue({
-      actorId: account.id,
-      sessionId: "session-1",
-      sessionCreatedAt: new Date(),
-      action: "plan_change",
-      target,
-    });
-    if (!issued.ok) throw new Error("grant_not_issued");
     const { createOrganizationPlanChange } = await import("./plan-change");
     await createOrganizationPlanChange({
       organizationId: organization.id,
@@ -178,12 +169,10 @@ describe("billing settle-plan-change", () => {
       plan: "business",
       interval: "month",
       catalogRevision: 1,
-      grant: grants.grant({
-        token: issued.token,
+      grant: await issueBillingGrant({
         actorId: account.id,
-        sessionId: "session-1",
+        organizationId: organization.id,
         action: "plan_change",
-        target,
       }),
     });
     const args = [

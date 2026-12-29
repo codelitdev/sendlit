@@ -1,19 +1,6 @@
 import { cookies } from "next/headers";
 import { API_URL } from "./config";
 
-type SessionResponse = {
-  user?: unknown;
-};
-
-function hasUserSession(body: unknown): body is SessionResponse {
-  return (
-    typeof body === "object" &&
-    body !== null &&
-    "user" in body &&
-    Boolean((body as SessionResponse).user)
-  );
-}
-
 export async function hasServerSession(): Promise<boolean> {
   const cookieHeader = (await cookies()).toString();
   if (!cookieHeader) return false;
@@ -24,7 +11,8 @@ export async function hasServerSession(): Promise<boolean> {
       cache: "no-store",
     });
     if (!response.ok) return false;
-    return hasUserSession(await response.json());
+    const session = (await response.json()) as { user?: unknown } | null;
+    return Boolean(session?.user);
   } catch {
     // Auth is an availability boundary. A temporarily unreachable API
     // must not surface a Next.js error page or grant dashboard access.

@@ -1,18 +1,13 @@
 import type { BillingProviderAdapter } from "@codelitdev/billing/providers";
 import { FakeBillingProvider } from "@codelitdev/billing/providers";
-import { readBillingConfig } from "./catalog";
-import type { BillingProviderId } from "./provider";
+import { type BillingProvider, readBillingConfig } from "./catalog";
 import { createSendLitDodoProvider } from "./providers/dodo";
 
 /** Lazily-created adapters keep provider credentials out of module import time. */
 const instances = new Map<string, BillingProviderAdapter>();
 
-export function getBillingProvider(
-  provider?: BillingProviderId,
-): BillingProviderAdapter {
+export function getBillingProvider(selected: BillingProvider): BillingProviderAdapter {
   const config = readBillingConfig();
-  const selected = provider ?? config.checkoutProvider;
-  if (!selected) throw new Error("billing_provider_not_configured");
   if (!config.enabledProviders.includes(selected)) {
     throw new Error("billing_provider_not_enabled");
   }

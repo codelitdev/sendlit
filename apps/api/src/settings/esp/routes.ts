@@ -1,6 +1,6 @@
 import { contract } from "@sendlit/api-contract";
 import { createExpressEndpoints, initServer } from "@ts-rest/express";
-import { Router } from "express";
+import { type Request, Router } from "express";
 import { requireAuth } from "../../auth/middleware";
 import { requireTeam } from "../../auth/require-team";
 import { dailySendCount } from "../../mail/rate-limit";
@@ -74,32 +74,24 @@ function captureUpsert(config: EspConfig, source: string): void {
   });
 }
 
-async function testConfig({
-  config,
-  to,
-  account,
-}: {
-  config: EspConfig;
-  to?: string;
-  account: { name?: string; email?: string } | null;
-}) {
-  const result = await testEspConfig({
-    config,
-    to,
-    account,
-    source: "settings.esps.test",
-  });
-  if (result.noDestination) {
-    return { status: 400 as const, body: { error: result.error! } };
-  }
-  if (!result.success) {
-    return {
-      status: 502 as const,
-      body: { success: false, error: result.error },
-    };
-  }
-  return { status: 200 as const, body: { success: true } };
-}
+const transitionHandler =
+  (action: "suspend" | "resume") =>
+  async ({ params, req }: { params: { espId: string }; req: Request }) => {
+    if (!(await canManageTeamEsp(req))) {
+      return { status: 403 as const, body: { error: "team_esp_disabled" } };
+    }
+    const config = await getEspConfigByEspId((req as any).teamId, params.espId);
+    if (!config) return { status: 404 as const, body: { error: "esp_not_found" } };
+    try {
+      const updated = await transitionEspConfig(config, action);
+      return { status: 200 as const, body: toPublicShape(updated) };
+    } catch {
+      return {
+        status: 409 as const,
+        body: { error: "invalid_lifecycle_transition" },
+      };
+    }
+  };
 
 const collectionImpl = s.router(contract.settings.esps, {
   list: async ({ req }) => {
@@ -199,11 +191,19 @@ const collectionImpl = s.router(contract.settings.esps, {
     }
     const config = await getEspConfigByEspId((req as any).teamId, params.espId);
     if (!config) return { status: 404, body: { error: "ESP not found" } };
-    return testConfig({
+    const result = await testEspConfig({
       config,
       to: body.to,
       account: (req as any).user,
+      source: "settings.esps.test",
     });
+    if (result.noDestination) {
+      return { status: 400, body: { error: result.error! } };
+    }
+    if (!result.success) {
+      return { status: 502, body: { success: false, error: result.error } };
+    }
+    return { status: 200, body: { success: true } };
   },
   activate: async ({ params, req }) => {
     if (!(await canManageTeamEsp(req))) {
@@ -229,38 +229,8 @@ const collectionImpl = s.router(contract.settings.esps, {
       };
     }
   },
-  suspend: async ({ params, req }) => {
-    if (!(await canManageTeamEsp(req))) {
-      return { status: 403, body: { error: "team_esp_disabled" } };
-    }
-    const config = await getEspConfigByEspId((req as any).teamId, params.espId);
-    if (!config) return { status: 404, body: { error: "esp_not_found" } };
-    try {
-      const updated = await transitionEspConfig(config, "suspend");
-      return { status: 200, body: toPublicShape(updated) };
-    } catch {
-      return {
-        status: 409,
-        body: { error: "invalid_lifecycle_transition" },
-      };
-    }
-  },
-  resume: async ({ params, req }) => {
-    if (!(await canManageTeamEsp(req))) {
-      return { status: 403, body: { error: "team_esp_disabled" } };
-    }
-    const config = await getEspConfigByEspId((req as any).teamId, params.espId);
-    if (!config) return { status: 404, body: { error: "esp_not_found" } };
-    try {
-      const updated = await transitionEspConfig(config, "resume");
-      return { status: 200, body: toPublicShape(updated) };
-    } catch {
-      return {
-        status: 409,
-        body: { error: "invalid_lifecycle_transition" },
-      };
-    }
-  },
+  suspend: transitionHandler("suspend"),
+  resume: transitionHandler("resume"),
   retire: async ({ params, body, req }) => {
     if (!(await canManageTeamEsp(req))) {
       return { status: 403, body: { error: "team_esp_disabled" } };

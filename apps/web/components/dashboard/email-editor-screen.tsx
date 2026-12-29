@@ -114,9 +114,6 @@ export const MARKETING_EMAIL_EDITOR_BLOCKS = [
   Conditional,
   SENDLIT_FOOTER_BLOCK,
 ];
-export const TRANSACTIONAL_EMAIL_EDITOR_BLOCKS = BASE_EMAIL_EDITOR_BLOCKS;
-
-export { marketingPreviewContext };
 
 /**
  * Full-screen email editing screen — the only place `EmailEditor` is rendered,
@@ -371,7 +368,7 @@ export function EmailEditorScreen({
               blocks={
                 purpose === "marketing"
                   ? MARKETING_EMAIL_EDITOR_BLOCKS
-                  : TRANSACTIONAL_EMAIL_EDITOR_BLOCKS
+                  : BASE_EMAIL_EDITOR_BLOCKS
               }
               renderContext={renderContext}
             />

@@ -180,13 +180,7 @@ function flipLightness([r, g, b]: Rgb, clamp: (lightness: number) => number) {
             : hue < 5
               ? [x, 0, chroma]
               : [chroma, 0, x];
-  return `#${[r1, g1, b1]
-    .map((channel) =>
-      Math.round((channel + m) * 255)
-        .toString(16)
-        .padStart(2, "0"),
-    )
-    .join("")}`;
+  return toHex([r1 + m, g1 + m, b1 + m]);
 }
 
 const TEXT_COLORS = ["foregroundColor", "textColor"];

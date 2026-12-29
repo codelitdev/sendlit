@@ -1,9 +1,8 @@
 import jwt from "jsonwebtoken";
 
 /**
- * Signs a short opaque JWT used for the open-tracking pixel and click-tracking
- * redirect links embedded in outgoing mail. Ported from
- * `courselit/packages/common-logic` `jwtUtils.generateToken`.
+ * Signs the tokens in open- and click-tracking links, view-in-browser links
+ * and the Google Postmaster OAuth state.
  */
 export function generatePixelToken(
   payload: Record<string, unknown>,

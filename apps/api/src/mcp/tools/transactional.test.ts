@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, mock, vi } from "bun:test";
+import { oauthContext, toolHarness } from "../../test/mcp";
 
 const createTransactionalEmail = vi.fn();
 const getTransactionalEmailByTxeId = vi.fn();
@@ -18,18 +19,9 @@ mock.module("../../transactional/queries", () => ({
 
 const { transactionalTools } = await import("./transactional");
 const { PlanGateError } = await import("../../billing/errors");
+const { MissingTemplateVariablesError } = await import("../../mail/render");
 
-const signal = new AbortController().signal;
-const context = {
-  authKind: "team_key" as const,
-  teamId: "team-1",
-  user: null,
-  scopes: [] as string[],
-  requestId: "",
-};
-const tools = new Map(transactionalTools().map((tool) => [tool.name, tool]));
-const call = (name: string, args: Record<string, unknown>, ctx: any = context) =>
-  tools.get(name)!.handler({ context: ctx, args, signal }) as Promise<any>;
+const { call } = toolHarness(transactionalTools());
 
 beforeEach(() => {
   for (const fn of [
@@ -64,7 +56,7 @@ describe("MCP transactional tools", () => {
   });
 
   it("needs the emails:send scope over OAuth", async () => {
-    const oauth = { ...context, authKind: "oauth", scopes: ["emails:read"] };
+    const oauth = oauthContext(["emails:read"]);
     await expect(
       call(
         "send_email",
@@ -104,9 +96,7 @@ describe("MCP transactional tools", () => {
 
   it("lists the missing template variables", async () => {
     createTransactionalEmail.mockRejectedValueOnce(
-      Object.assign(new Error("missing_template_variables"), {
-        missingVariables: ["customer.name", "otp"],
-      }),
+      new MissingTemplateVariablesError(["customer.name", "otp"]),
     );
     await expect(
       call("send_email", { to: "a@example.com", subject: "Hi", templateId: "tpl_1" }),

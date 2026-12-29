@@ -5,9 +5,7 @@ import { captureEvent } from "../../observability";
 import logger from "../../services/log";
 import { freshDnsLookups } from "../../utils/dns";
 import { getSiteUrl } from "../../utils/mail";
-import { getTeamSettingsRow } from "../general/queries";
-
-type TeamSettings = typeof settings.$inferSelect;
+import { getTeamSettingsRow, type TeamSettings } from "../general/queries";
 
 export type TrackingDomainStatus = "pending" | "verified" | "failed";
 
@@ -161,16 +159,11 @@ export async function setTrackingDomain(
     updatedAt: new Date(),
   };
   try {
-    const [row] = existing
-      ? await db
-          .update(settings)
-          .set(values)
-          .where(eq(settings.teamId, teamId))
-          .returning()
-      : await db
-          .insert(settings)
-          .values({ teamId, ...values })
-          .returning();
+    const [row] = await db
+      .insert(settings)
+      .values({ teamId, ...values })
+      .onConflictDoUpdate({ target: settings.teamId, set: values })
+      .returning();
     forgetTrackingHosts();
     captureEvent({
       event: domain ? "tracking_domain_set" : "tracking_domain_removed",

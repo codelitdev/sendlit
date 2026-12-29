@@ -6,6 +6,7 @@ import {
   type EmailTemplate,
   TemplateChooser,
 } from "@sendlit/email-blocks";
+import { marketingPreviewContext } from "@sendlit/email-blocks/footer";
 import { Check, Copy, CopyPlus, Mail, Plus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -13,10 +14,7 @@ import { AiAssistantHint } from "@/components/dashboard/ai-assistant-promo";
 import { Banner } from "@/components/dashboard/banner";
 import { useSetBreadcrumb } from "@/components/dashboard/breadcrumb-context";
 import { DeleteConfirmationDialog } from "@/components/dashboard/delete-confirmation-dialog";
-import {
-  MARKETING_EMAIL_EDITOR_BLOCKS,
-  marketingPreviewContext,
-} from "@/components/dashboard/email-editor-screen";
+import { MARKETING_EMAIL_EDITOR_BLOCKS } from "@/components/dashboard/email-editor-screen";
 import { Loading } from "@/components/dashboard/loading";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { ScrollablePage } from "@/components/dashboard/scrollable-page";

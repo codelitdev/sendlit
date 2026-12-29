@@ -16,7 +16,7 @@ const FOOTER_SETTINGS = new Set([
   "paddingX",
 ]);
 
-const PLATFORM_VARIABLE_ROOTS = new Set([
+export const PLATFORM_VARIABLE_ROOTS = new Set([
   "subscriber",
   "address",
   "unsubscribe_link",

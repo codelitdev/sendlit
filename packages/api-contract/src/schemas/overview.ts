@@ -26,3 +26,5 @@ export const overviewSchema = z.object({
     monthlyLimit: z.number(),
   }),
 });
+
+export type Overview = z.infer<typeof overviewSchema>;

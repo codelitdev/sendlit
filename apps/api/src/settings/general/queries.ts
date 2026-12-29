@@ -5,8 +5,7 @@ import { settings } from "../../db/schema";
 import { mailingAddressText, normalizePostalAddress } from "./address";
 import { MAILING_ADDRESS_REQUIRED } from "./constants";
 
-export { mailingAddressText, normalizePostalAddress } from "./address";
-export { MAILING_ADDRESS_REQUIRED, POSTAL_COUNTRY_INVALID } from "./constants";
+export { POSTAL_COUNTRY_INVALID } from "./constants";
 
 export type TeamSettings = typeof settings.$inferSelect;
 
@@ -59,26 +58,12 @@ export async function upsertGeneralSettings(
     input.postalAddress === undefined
       ? undefined
       : input.postalAddress && normalizePostalAddress(input.postalAddress);
-  const existing = await getTeamSettingsRow(teamId);
-
-  const values = {
-    postalAddress:
-      postalAddress === undefined ? (existing?.postalAddress ?? null) : postalAddress,
-    updatedAt: new Date(),
-  };
-
-  if (existing) {
-    const [row] = await db
-      .update(settings)
-      .set(values)
-      .where(eq(settings.teamId, teamId))
-      .returning();
-    return toGeneralSettings(row);
-  }
-
+  // Drizzle leaves out `undefined` columns, so an omitted address is kept.
+  const values = { postalAddress, updatedAt: new Date() };
   const [row] = await db
     .insert(settings)
     .values({ teamId, ...values })
+    .onConflictDoUpdate({ target: settings.teamId, set: values })
     .returning();
   return toGeneralSettings(row);
 }

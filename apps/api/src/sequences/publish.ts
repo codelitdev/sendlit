@@ -1,3 +1,4 @@
+import type { PublishScope } from "@sendlit/api-contract";
 import type { Email as EmailContent } from "@sendlit/email-editor";
 import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { assertEmailContentAllowed } from "../abuse/content-scan";
@@ -19,14 +20,6 @@ import {
   isBroadcastLocked,
   type SequenceEmail,
 } from "./queries";
-
-/**
- * Who gets published changes in a running sequence: `in_flight` (default)
- * also gives them to contacts already in it at their next step;
- * `new_entrants` keeps those contacts on the version they entered with.
- */
-export const publishScopes = ["in_flight", "new_entrants"] as const;
-export type PublishScope = (typeof publishScopes)[number];
 
 /** The emails of `sequence` named by `emailIds` (all when omitted), or
  * `email_not_found` for an id it doesn't have. */
@@ -59,7 +52,8 @@ async function markWasLive(tx: Pick<typeof db, "update">, versionId: string) {
  * publish can be rolled back with `restoreEmailVersion`.
  *
  * With `scope: "new_entrants"`, contacts already in a sequence who haven't
- * got the email yet keep getting the version they entered with. Published
+ * got the email yet keep getting the version they entered with; with the
+ * default, `in_flight`, they get the new one at their next step. Published
  * content passes the hosted content scan first, as when a sequence starts.
  * Returns null when there is no such sequence.
  */
@@ -126,7 +120,7 @@ export async function publishEmailChanges({
         .update(sequenceEmails)
         .set({
           subject: email.draftSubject!,
-          content: email.draftContent as any,
+          content: email.draftContent,
           ...noDraft,
           updatedAt: now,
         })

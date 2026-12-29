@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, mock, vi } from "bun:test";
+import { oauthContext, toolHarness } from "../../test/mcp";
 
 class FakeFormSenderError extends Error {
   constructor(readonly issue: string) {
@@ -12,47 +13,25 @@ const mocks = {
   listForms: vi.fn(),
   updateForm: vi.fn(),
   submitToTeamForm: vi.fn(),
-  toPublicForms: vi.fn(async (_teamId: string, forms: any[]) =>
-    forms.map((form) => ({ ...form, url: `https://forms.example/${form.formId}` })),
-  ),
 };
 mock.module("../../forms/queries", () => ({
   ...mocks,
+  toPublicForms: async (_teamId: string, forms: any[]) =>
+    forms.map((form) => ({ ...form, url: `https://forms.example/${form.formId}` })),
   FormSenderError: FakeFormSenderError,
   FORM_UNAVAILABLE: "unavailable message",
 }));
 
 const { formTools } = await import("./forms");
 
-const signal = new AbortController().signal;
-const context = {
-  authKind: "team_key" as const,
-  teamId: "team-1",
-  user: null,
-  scopes: [] as string[],
-  requestId: "",
-};
-const tools = new Map(formTools().map((tool) => [tool.name, tool]));
-function call(name: string, args: unknown, ctx: any = context): Promise<any> {
-  return tools.get(name)!.handler({ context: ctx, args, signal });
-}
+const { tools, call } = toolHarness(formTools());
 
 beforeEach(() => {
-  for (const fn of Object.values(mocks)) fn.mockClear();
-  for (const fn of [
-    mocks.createForm,
-    mocks.deleteForm,
-    mocks.getForm,
-    mocks.listForms,
-    mocks.updateForm,
-    mocks.submitToTeamForm,
-  ]) {
-    fn.mockReset();
-  }
+  for (const fn of Object.values(mocks)) fn.mockReset();
 });
 
 describe("MCP signup form tools", () => {
-  it("has one titled tool per form operation", () => {
+  it("has one tool per form operation", () => {
     expect([...tools.keys()]).toEqual([
       "list_signup_forms",
       "create_signup_form",
@@ -61,8 +40,6 @@ describe("MCP signup form tools", () => {
       "delete_signup_form",
       "submit_signup_form",
     ]);
-    for (const tool of tools.values()) expect(tool.title).toBeTruthy();
-    expect(tools.get("delete_signup_form")!.risk).toBe("destructive");
   });
 
   it("lists, gets and creates the team's forms with their public URLs", async () => {
@@ -169,11 +146,7 @@ describe("MCP signup form tools", () => {
 
   it("needs contacts:write to create a form over OAuth", async () => {
     await expect(
-      call(
-        "create_signup_form",
-        { name: "Launch" },
-        { ...context, authKind: "oauth", scopes: ["contacts:read"] },
-      ),
+      call("create_signup_form", { name: "Launch" }, oauthContext(["contacts:read"])),
     ).resolves.toMatchObject({
       error: { code: "forbidden", safeDetails: { reason: "insufficient_scope" } },
     });

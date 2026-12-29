@@ -43,13 +43,6 @@ router.use("/teams", (req: Request, res: Response, next: NextFunction) => {
 
 const s = initServer();
 
-/** API keys are how CourseLit-style integrations (and MCP clients) actually
- * access a team. A team can hold several, independently named/revocable \u2014
- * e.g. one per integration \u2014 without any of them exposing another team. */
-async function requireMembership(teamId: string, userId: string) {
-  return getTeamMembership(teamId, userId);
-}
-
 /** `teams.teamId` is this row's *own* public identifier, not an internal
  * tenant-FK to another resource — so, unlike `omitInternal()`, only drop
  * `id`, never `teamId`. */
@@ -77,7 +70,7 @@ function toPublicTeam(
 async function resolveTeamParam(teamId: string, userId: string) {
   const team = await getTeamByTeamId(teamId);
   if (!team) return null;
-  const membership = await requireMembership(team.id, userId);
+  const membership = await getTeamMembership(team.id, userId);
   if (!membership) return null;
   return { team, membership };
 }

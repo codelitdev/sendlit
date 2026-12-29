@@ -4,7 +4,9 @@ import {
   type PlatformErrorCode,
   type PlatformSafeDetails,
 } from "@codelitdev/platform";
-import { PlanGateError } from "../../billing/errors";
+import type { PlanGateError } from "../../billing/errors";
+
+export { isPlanGateError } from "../../billing/errors";
 
 /** A tool's failure: the kit returns it as an `isError` result carrying the
  * platform `code`, plus `details` (a stable `reason`, and a `message` for the
@@ -32,8 +34,4 @@ export function planGateError(error: PlanGateError): ToolError {
     }
   }
   return toolError("forbidden", details);
-}
-
-export function isPlanGateError(error: unknown): error is PlanGateError {
-  return error instanceof PlanGateError;
 }

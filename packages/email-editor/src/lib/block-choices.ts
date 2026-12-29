@@ -85,7 +85,6 @@ const BLOCK_KEYWORDS: Record<string, string> = {
   html: "code custom",
   conditional: "conditional tag section segment if personalise personalize",
   spacer: "space gap",
-  link: "url",
 };
 
 /** What the insert menu offers, in the order a writer reaches for them. */

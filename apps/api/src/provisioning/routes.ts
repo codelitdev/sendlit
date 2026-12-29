@@ -10,7 +10,7 @@ import { assertCapability, getOrganizationEntitlements } from "../billing/entitl
 import { planGateHttp } from "../billing/errors";
 import { db } from "../db/client";
 import { teamApiKeys } from "../db/schema";
-import { getTeamQuotaUsage } from "../delivery/quota";
+import { getTeamQuotaUsage, serializeQuotaWindow } from "../delivery/quota";
 import { getTeamHealth } from "../delivery/team-health";
 import {
   refreshTeamSendingDomain,
@@ -20,7 +20,7 @@ import {
 } from "../delivery/team-sending-domain";
 import { captureError, captureEvent } from "../observability";
 import { recordOrganizationAuditEvent } from "../organization/audit";
-import { getOrganization } from "../organization/queries";
+import { getOrganization, serializeOrganization } from "../organization/queries";
 import logger from "../services/log";
 import {
   normalizePostalAddress,
@@ -42,7 +42,6 @@ const provisioningLimiter = rateLimit({
   max: 30,
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req) => req.ip || "unknown",
   message: {
     error: "too_many_requests",
     error_description: "Too many requests.",
@@ -60,6 +59,17 @@ async function requireProvisioningCapability(req: any) {
     await getOrganizationEntitlements(req.organizationId),
     "provisioning",
   );
+}
+
+async function provisioningGate(req: any) {
+  try {
+    await requireProvisioningCapability(req);
+    return null;
+  } catch (error) {
+    const gated = planGateHttp(error);
+    if (gated) return gated as any;
+    throw error;
+  }
 }
 
 function hasScope(req: any, scope: string): boolean {
@@ -131,21 +141,7 @@ const impl = s.router(contract.provisioning, {
     if (!organization) {
       return { status: 404, body: { error: "organization_not_found" } };
     }
-    return {
-      status: 200,
-      body: {
-        organizationId: organization.organizationId,
-        name: organization.name,
-        status: organization.status as
-          | "pending_payment"
-          | "active"
-          | "suspended"
-          | "abandoned"
-          | "closed",
-        createdAt: organization.createdAt.toISOString(),
-        updatedAt: organization.updatedAt.toISOString(),
-      },
-    };
+    return { status: 200, body: serializeOrganization(organization) };
   },
   provisionTeam: async ({ body, req }) => {
     const authReq = req as any;
@@ -289,13 +285,8 @@ const impl = s.router(contract.provisioning, {
       };
     const team = await resolveProvisionedTeam(authReq, params.teamId);
     if (!team) return { status: 404, body: { error: "team_not_found" } };
-    try {
-      await requireProvisioningCapability(authReq);
-    } catch (error) {
-      const gated = planGateHttp(error);
-      if (gated) return gated as any;
-      throw error;
-    }
+    const gate = await provisioningGate(authReq);
+    if (gate) return gate;
     const result = await db.transaction(async (tx) => {
       await tx
         .update(teamApiKeys)
@@ -343,13 +334,8 @@ const impl = s.router(contract.provisioning, {
       };
     const team = await resolveProvisionedTeam(authReq, params.teamId);
     if (!team) return { status: 404, body: { error: "team_not_found" } };
-    try {
-      await requireProvisioningCapability(authReq);
-    } catch (error) {
-      const gated = planGateHttp(error);
-      if (gated) return gated as any;
-      throw error;
-    }
+    const gate = await provisioningGate(authReq);
+    if (gate) return gate;
     if (team.status !== "active")
       return {
         status: 409,
@@ -371,13 +357,8 @@ const impl = s.router(contract.provisioning, {
       };
     const team = await resolveProvisionedTeam(authReq, params.teamId);
     if (!team) return { status: 404, body: { error: "team_not_found" } };
-    try {
-      await requireProvisioningCapability(authReq);
-    } catch (error) {
-      const gated = planGateHttp(error);
-      if (gated) return gated as any;
-      throw error;
-    }
+    const gate = await provisioningGate(authReq);
+    if (gate) return gate;
     if (team.status !== "sending_suspended")
       return {
         status: 409,
@@ -399,13 +380,8 @@ const impl = s.router(contract.provisioning, {
       };
     const team = await resolveProvisionedTeam(authReq, params.teamId);
     if (!team) return { status: 404, body: { error: "team_not_found" } };
-    try {
-      await requireProvisioningCapability(authReq);
-    } catch (error) {
-      const gated = planGateHttp(error);
-      if (gated) return gated as any;
-      throw error;
-    }
+    const gate = await provisioningGate(authReq);
+    if (gate) return gate;
     await archiveTeam(team.id);
     await auditProvisioningAction(authReq, team, "team.archived");
     return { status: 204, body: undefined };
@@ -470,14 +446,8 @@ const impl = s.router(contract.provisioning, {
         status: 200,
         body: {
           health: await getTeamHealth(team.id),
-          day: {
-            ...usage.day,
-            resetsAt: usage.day.resetsAt.toISOString(),
-          },
-          month: {
-            ...usage.month,
-            resetsAt: usage.month.resetsAt.toISOString(),
-          },
+          day: serializeQuotaWindow(usage.day),
+          month: serializeQuotaWindow(usage.month),
         },
       };
     } catch (error: any) {

@@ -16,16 +16,87 @@ export interface SystemTemplate {
   variableDefinitions?: TemplateVariableDefinition[];
 }
 
+type Hex = `#${string}`;
+type Px = `${number}px`;
+
+function marketingStyle({
+  colors,
+  fontFamily = "Helvetica, sans-serif",
+  headerLetterSpacing,
+  linkLetterSpacing,
+  linkTextTransform = "uppercase",
+  buttonPadding = { x: "22px", y: "12px" },
+  buttonRadius = "999px",
+  pageBorderWidth = "1px",
+  pageBorderRadius = "20px",
+  sectionPaddingY = "18px",
+}: {
+  colors: { background: Hex; foreground: Hex; border: Hex; accent: Hex };
+  fontFamily?: string;
+  headerLetterSpacing: Px;
+  linkLetterSpacing: Px;
+  linkTextTransform?: "uppercase" | "none";
+  buttonPadding?: { x: Px; y: Px };
+  buttonRadius?: Px;
+  pageBorderWidth?: Px;
+  pageBorderRadius?: Px;
+  sectionPaddingY?: Px;
+}): EmailContent["style"] {
+  return {
+    colors: { ...colors, accentForeground: "#ffffff" },
+    typography: {
+      header: {
+        fontFamily,
+        letterSpacing: headerLetterSpacing,
+        textTransform: "none",
+        textDecoration: "none",
+      },
+      text: {
+        fontFamily,
+        fontSize: "16px",
+        lineHeight: "1.7",
+        letterSpacing: "0px",
+        textTransform: "none",
+        textDecoration: "none",
+      },
+      link: {
+        fontFamily,
+        fontSize: "14px",
+        lineHeight: "1.5",
+        letterSpacing: linkLetterSpacing,
+        textTransform: linkTextTransform,
+        textDecoration: "none",
+      },
+    },
+    interactives: {
+      button: {
+        padding: buttonPadding,
+        border: { width: "0px", radius: buttonRadius, style: "solid" },
+      },
+      link: { padding: { x: "0px", y: "0px" } },
+    },
+    structure: {
+      page: {
+        background: "#ffffff",
+        foreground: colors.foreground,
+        width: "640px",
+        marginY: "24px",
+        borderWidth: pageBorderWidth,
+        borderStyle: "solid",
+        borderRadius: pageBorderRadius,
+      },
+      section: { padding: { x: "32px", y: sectionPaddingY } },
+    },
+  };
+}
+
 /**
  * Built-in starting points offered alongside a team's own saved templates
  * when creating a template, broadcast, sequence, or adding an email to a
- * sequence — ported from CourseLit's `templates/system-emails/*.json` +
- * `getSystemEmailTemplates` (`apps/web/graphql/mails/logic.ts`). Unlike
- * CourseLit these are static, in-code data rather than files read off disk at
- * request time, since they never change per-deployment; `resolveStartingTemplate`
- * in `templates/queries.ts` checks these before falling back to the DB, so a
- * broadcast or sequence can be seeded from a marketing starter. Transactional
- * starters must first be duplicated into a team-owned `tpl_` template.
+ * sequence. `resolveStartingTemplate` in `templates/queries.ts` checks these
+ * before falling back to the DB, so a broadcast or sequence can be seeded from
+ * a marketing starter. Transactional starters must first be duplicated into a
+ * team-owned `tpl_` template.
  */
 const MARKETING_SYSTEM_TEMPLATES: Array<
   Omit<SystemTemplate, "purpose" | "requiredVariables">
@@ -36,62 +107,18 @@ const MARKETING_SYSTEM_TEMPLATES: Array<
     description:
       "A polished announcement template for launches, updates, and key news.",
     content: {
-      style: {
+      style: marketingStyle({
         colors: {
           background: "#fdf2f8",
           foreground: "#111827",
           border: "#fbcfe8",
           accent: "#db2777",
-          accentForeground: "#ffffff",
         },
-        typography: {
-          header: {
-            fontFamily: "Helvetica, sans-serif",
-            letterSpacing: "-0.4px",
-            textTransform: "none",
-            textDecoration: "none",
-          },
-          text: {
-            fontFamily: "Helvetica, sans-serif",
-            fontSize: "16px",
-            lineHeight: "1.7",
-            letterSpacing: "0px",
-            textTransform: "none",
-            textDecoration: "none",
-          },
-          link: {
-            fontFamily: "Helvetica, sans-serif",
-            fontSize: "14px",
-            lineHeight: "1.5",
-            letterSpacing: "0.3px",
-            textTransform: "uppercase",
-            textDecoration: "none",
-          },
-        },
-        interactives: {
-          button: {
-            padding: { x: "22px", y: "12px" },
-            border: {
-              width: "0px",
-              radius: "999px",
-              style: "solid",
-            },
-          },
-          link: { padding: { x: "0px", y: "0px" } },
-        },
-        structure: {
-          page: {
-            background: "#ffffff",
-            foreground: "#111827",
-            width: "640px",
-            marginY: "24px",
-            borderWidth: "1px",
-            borderStyle: "solid",
-            borderRadius: "24px",
-          },
-          section: { padding: { x: "32px", y: "20px" } },
-        },
-      },
+        headerLetterSpacing: "-0.4px",
+        linkLetterSpacing: "0.3px",
+        pageBorderRadius: "24px",
+        sectionPaddingY: "20px",
+      }),
       meta: {
         previewText: "",
       },
@@ -196,62 +223,16 @@ const MARKETING_SYSTEM_TEMPLATES: Array<
     title: "New user welcome",
     description: "A friendly welcome email for onboarding new users and subscribers.",
     content: {
-      style: {
+      style: marketingStyle({
         colors: {
           background: "#f8fafc",
           foreground: "#111827",
           border: "#dbe4ee",
           accent: "#2563eb",
-          accentForeground: "#ffffff",
         },
-        typography: {
-          header: {
-            fontFamily: "Helvetica, sans-serif",
-            letterSpacing: "-0.2px",
-            textTransform: "none",
-            textDecoration: "none",
-          },
-          text: {
-            fontFamily: "Helvetica, sans-serif",
-            fontSize: "16px",
-            lineHeight: "1.7",
-            letterSpacing: "0px",
-            textTransform: "none",
-            textDecoration: "none",
-          },
-          link: {
-            fontFamily: "Helvetica, sans-serif",
-            fontSize: "14px",
-            lineHeight: "1.5",
-            letterSpacing: "0.2px",
-            textTransform: "uppercase",
-            textDecoration: "none",
-          },
-        },
-        interactives: {
-          button: {
-            padding: { x: "22px", y: "12px" },
-            border: {
-              width: "0px",
-              radius: "999px",
-              style: "solid",
-            },
-          },
-          link: { padding: { x: "0px", y: "0px" } },
-        },
-        structure: {
-          page: {
-            background: "#ffffff",
-            foreground: "#111827",
-            width: "640px",
-            marginY: "24px",
-            borderWidth: "1px",
-            borderStyle: "solid",
-            borderRadius: "20px",
-          },
-          section: { padding: { x: "32px", y: "18px" } },
-        },
-      },
+        headerLetterSpacing: "-0.2px",
+        linkLetterSpacing: "0.2px",
+      }),
       meta: {
         previewText: "",
       },
@@ -335,62 +316,16 @@ const MARKETING_SYSTEM_TEMPLATES: Array<
     description:
       "A polished upsell email to spotlight related products and premium offers.",
     content: {
-      style: {
+      style: marketingStyle({
         colors: {
           background: "#f8fafc",
           foreground: "#0f172a",
           border: "#dbe4ee",
           accent: "#7c3aed",
-          accentForeground: "#ffffff",
         },
-        typography: {
-          header: {
-            fontFamily: "Helvetica, sans-serif",
-            letterSpacing: "-0.3px",
-            textTransform: "none",
-            textDecoration: "none",
-          },
-          text: {
-            fontFamily: "Helvetica, sans-serif",
-            fontSize: "16px",
-            lineHeight: "1.7",
-            letterSpacing: "0px",
-            textTransform: "none",
-            textDecoration: "none",
-          },
-          link: {
-            fontFamily: "Helvetica, sans-serif",
-            fontSize: "14px",
-            lineHeight: "1.5",
-            letterSpacing: "0.3px",
-            textTransform: "uppercase",
-            textDecoration: "none",
-          },
-        },
-        interactives: {
-          button: {
-            padding: { x: "22px", y: "12px" },
-            border: {
-              width: "0px",
-              radius: "999px",
-              style: "solid",
-            },
-          },
-          link: { padding: { x: "0px", y: "0px" } },
-        },
-        structure: {
-          page: {
-            background: "#ffffff",
-            foreground: "#0f172a",
-            width: "640px",
-            marginY: "24px",
-            borderWidth: "1px",
-            borderStyle: "solid",
-            borderRadius: "20px",
-          },
-          section: { padding: { x: "32px", y: "18px" } },
-        },
-      },
+        headerLetterSpacing: "-0.3px",
+        linkLetterSpacing: "0.3px",
+      }),
       meta: {
         previewText: "",
       },
@@ -474,58 +409,19 @@ const MARKETING_SYSTEM_TEMPLATES: Array<
     description:
       "A clean, editorial newsletter for recurring updates and curated stories.",
     content: {
-      style: {
+      style: marketingStyle({
         colors: {
           background: "#f8fafc",
           foreground: "#0f172a",
           border: "#dbe4ee",
           accent: "#0f766e",
-          accentForeground: "#ffffff",
         },
-        typography: {
-          header: {
-            fontFamily: "Arial, sans-serif",
-            letterSpacing: "-0.2px",
-            textTransform: "none",
-            textDecoration: "none",
-          },
-          text: {
-            fontFamily: "Arial, sans-serif",
-            fontSize: "16px",
-            lineHeight: "1.7",
-            letterSpacing: "0px",
-            textTransform: "none",
-            textDecoration: "none",
-          },
-          link: {
-            fontFamily: "Arial, sans-serif",
-            fontSize: "14px",
-            lineHeight: "1.5",
-            letterSpacing: "0.2px",
-            textTransform: "uppercase",
-            textDecoration: "none",
-          },
-        },
-        interactives: {
-          button: {
-            padding: { x: "20px", y: "11px" },
-            border: { width: "0px", radius: "8px", style: "solid" },
-          },
-          link: { padding: { x: "0px", y: "0px" } },
-        },
-        structure: {
-          page: {
-            background: "#ffffff",
-            foreground: "#0f172a",
-            width: "640px",
-            marginY: "24px",
-            borderWidth: "1px",
-            borderStyle: "solid",
-            borderRadius: "20px",
-          },
-          section: { padding: { x: "32px", y: "18px" } },
-        },
-      },
+        fontFamily: "Arial, sans-serif",
+        headerLetterSpacing: "-0.2px",
+        linkLetterSpacing: "0.2px",
+        buttonPadding: { x: "20px", y: "11px" },
+        buttonRadius: "8px",
+      }),
       meta: {
         previewText: "",
       },
@@ -631,58 +527,21 @@ const MARKETING_SYSTEM_TEMPLATES: Array<
     title: "Blank",
     description: "A blank marketing starter with a managed footer.",
     content: {
-      style: {
+      style: marketingStyle({
         colors: {
           background: "#ffffff",
           foreground: "#111827",
           border: "#ffffff",
           accent: "#2563eb",
-          accentForeground: "#ffffff",
         },
-        typography: {
-          header: {
-            fontFamily: "Helvetica, sans-serif",
-            letterSpacing: "0px",
-            textTransform: "none",
-            textDecoration: "none",
-          },
-          text: {
-            fontFamily: "Helvetica, sans-serif",
-            fontSize: "16px",
-            lineHeight: "1.7",
-            letterSpacing: "0px",
-            textTransform: "none",
-            textDecoration: "none",
-          },
-          link: {
-            fontFamily: "Helvetica, sans-serif",
-            fontSize: "14px",
-            lineHeight: "1.5",
-            letterSpacing: "0px",
-            textTransform: "none",
-            textDecoration: "none",
-          },
-        },
-        interactives: {
-          button: {
-            padding: { x: "20px", y: "10px" },
-            border: { width: "0px", radius: "8px", style: "solid" },
-          },
-          link: { padding: { x: "0px", y: "0px" } },
-        },
-        structure: {
-          page: {
-            background: "#ffffff",
-            foreground: "#111827",
-            width: "640px",
-            marginY: "24px",
-            borderWidth: "0px",
-            borderStyle: "solid",
-            borderRadius: "0px",
-          },
-          section: { padding: { x: "32px", y: "18px" } },
-        },
-      },
+        headerLetterSpacing: "0px",
+        linkLetterSpacing: "0px",
+        linkTextTransform: "none",
+        buttonPadding: { x: "20px", y: "10px" },
+        buttonRadius: "8px",
+        pageBorderWidth: "0px",
+        pageBorderRadius: "0px",
+      }),
       meta: {
         previewText: "",
       },
@@ -727,181 +586,173 @@ function transactionalContent(previewText: string, content: string): EmailConten
   };
 }
 
-const TRANSACTIONAL_SYSTEM_TEMPLATES: Array<Omit<SystemTemplate, "requiredVariables">> =
-  [
-    {
-      templateId: "system:transactional:otp",
-      title: "One-time password",
-      description: "Send a short-lived code for sign-in or verification.",
-      purpose: "transactional",
-      content: transactionalContent(
-        "Your one-time verification code",
-        "# Your verification code\n\nUse this code to continue:\n\n## {{ otp }}\n\nIf you did not request this code, you can ignore this email.",
-      ),
-      variableDefinitions: [
-        {
-          path: "otp",
-          description: "One-time verification code",
-          example: "345987",
-        },
-      ],
-    },
-    {
-      templateId: "system:transactional:magic-link",
-      title: "Magic sign-in link",
-      description: "Send a secure passwordless sign-in link.",
-      purpose: "transactional",
-      content: transactionalContent(
-        "Your secure sign-in link",
-        "# Sign in to your account\n\n[Sign in securely]({{ magic_link }})\n\nIf you did not request this link, you can ignore this email.",
-      ),
-      variableDefinitions: [
-        {
-          path: "magic_link",
-          description: "Recipient-specific sign-in URL",
-          example: "https://example.com/sign-in/token",
-        },
-      ],
-    },
-    {
-      templateId: "system:transactional:password-reset",
-      title: "Password reset",
-      description: "Help a user securely reset their password.",
-      purpose: "transactional",
-      content: transactionalContent(
-        "Reset your password",
-        "# Reset your password\n\n[Choose a new password]({{ reset_url }})\n\nIf you did not request a password reset, you can ignore this email.",
-      ),
-      variableDefinitions: [
-        {
-          path: "reset_url",
-          description: "Recipient-specific password reset URL",
-          example: "https://example.com/reset/token",
-        },
-      ],
-    },
-    {
-      templateId: "system:transactional:verify-email",
-      title: "Email verification",
-      description: "Verify ownership of a user's email address.",
-      purpose: "transactional",
-      content: transactionalContent(
-        "Verify your email address",
-        "# Verify your email address\n\n[Verify email]({{ verification_url }})\n\nThis link can only be used for your account.",
-      ),
-      variableDefinitions: [
-        {
-          path: "verification_url",
-          description: "Recipient-specific email verification URL",
-          example: "https://example.com/verify/token",
-        },
-      ],
-    },
-    {
-      templateId: "system:transactional:invitation",
-      title: "Account invitation",
-      description: "Invite someone to join an account or workspace.",
-      purpose: "transactional",
-      content: transactionalContent(
-        "You have been invited",
-        "# You are invited\n\n{{ inviter.name }} invited you to join.\n\n[Accept invitation]({{ invitation_url }})",
-      ),
-      variableDefinitions: [
-        {
-          path: "inviter.name",
-          description: "Name of the person sending the invitation",
-          example: "Ada Lovelace",
-        },
-        {
-          path: "invitation_url",
-          description: "Recipient-specific invitation URL",
-          example: "https://example.com/invitations/token",
-        },
-      ],
-    },
-    {
-      templateId: "system:transactional:receipt",
-      title: "Receipt",
-      description: "Confirm an order and summarize its total.",
-      purpose: "transactional",
-      content: transactionalContent(
-        "Receipt for order {{ order.id }}",
-        "# Receipt\n\nOrder: **{{ order.id }}**\n\nTotal: **{{ order.total }}**\n\n{% for item in order.items %}- {{ item.name }} — {{ item.price }}\n{% endfor %}",
-      ),
-      variableDefinitions: [
-        {
-          path: "order.id",
-          description: "Order identifier",
-          example: "ORD-1001",
-        },
-        {
-          path: "order.total",
-          description: "Formatted order total",
-          example: "$49.00",
-        },
-        {
-          path: "order.items",
-          description: "Purchased items",
-          example: [{ name: "Pro plan", price: "$49.00" }],
-        },
-      ],
-    },
-    {
-      templateId: "system:transactional:payment",
-      title: "Payment confirmation",
-      description: "Confirm that a payment was received.",
-      purpose: "transactional",
-      content: transactionalContent(
-        "Payment received",
-        "# Payment received\n\nPayment **{{ payment.id }}** for **{{ payment.amount }}** was successful.",
-      ),
-      variableDefinitions: [
-        {
-          path: "payment.id",
-          description: "Payment identifier",
-          example: "PAY-1001",
-        },
-        {
-          path: "payment.amount",
-          description: "Formatted payment amount",
-          example: "$49.00",
-        },
-      ],
-    },
-    {
-      templateId: "system:transactional:security-alert",
-      title: "Security alert",
-      description: "Notify a user about an important account event.",
-      purpose: "transactional",
-      content: transactionalContent(
-        "Security alert for your account",
-        "# Security alert\n\n{{ event }}\n\nOccurred at: {{ occurred_at }}\n\nIf this was not you, secure your account immediately.",
-      ),
-      variableDefinitions: [
-        {
-          path: "event",
-          description: "Human-readable security event",
-          example: "A new device signed in to your account.",
-        },
-        {
-          path: "occurred_at",
-          description: "Formatted event time",
-          example: "25 July 2026 at 13:15 UTC",
-        },
-      ],
-    },
-    {
-      templateId: "system:transactional:blank",
-      title: "Blank transactional email",
-      description: "Start a transactional email without marketing content.",
-      purpose: "transactional",
-      content: transactionalContent(
-        "",
-        "# Transactional email\n\nReplace this content with your message.",
-      ),
-      variableDefinitions: [],
-    },
-  ];
+const TRANSACTIONAL_SYSTEM_TEMPLATES: Array<
+  Omit<SystemTemplate, "purpose" | "requiredVariables">
+> = [
+  {
+    templateId: "system:transactional:otp",
+    title: "One-time password",
+    description: "Send a short-lived code for sign-in or verification.",
+    content: transactionalContent(
+      "Your one-time verification code",
+      "# Your verification code\n\nUse this code to continue:\n\n## {{ otp }}\n\nIf you did not request this code, you can ignore this email.",
+    ),
+    variableDefinitions: [
+      {
+        path: "otp",
+        description: "One-time verification code",
+        example: "345987",
+      },
+    ],
+  },
+  {
+    templateId: "system:transactional:magic-link",
+    title: "Magic sign-in link",
+    description: "Send a secure passwordless sign-in link.",
+    content: transactionalContent(
+      "Your secure sign-in link",
+      "# Sign in to your account\n\n[Sign in securely]({{ magic_link }})\n\nIf you did not request this link, you can ignore this email.",
+    ),
+    variableDefinitions: [
+      {
+        path: "magic_link",
+        description: "Recipient-specific sign-in URL",
+        example: "https://example.com/sign-in/token",
+      },
+    ],
+  },
+  {
+    templateId: "system:transactional:password-reset",
+    title: "Password reset",
+    description: "Help a user securely reset their password.",
+    content: transactionalContent(
+      "Reset your password",
+      "# Reset your password\n\n[Choose a new password]({{ reset_url }})\n\nIf you did not request a password reset, you can ignore this email.",
+    ),
+    variableDefinitions: [
+      {
+        path: "reset_url",
+        description: "Recipient-specific password reset URL",
+        example: "https://example.com/reset/token",
+      },
+    ],
+  },
+  {
+    templateId: "system:transactional:verify-email",
+    title: "Email verification",
+    description: "Verify ownership of a user's email address.",
+    content: transactionalContent(
+      "Verify your email address",
+      "# Verify your email address\n\n[Verify email]({{ verification_url }})\n\nThis link can only be used for your account.",
+    ),
+    variableDefinitions: [
+      {
+        path: "verification_url",
+        description: "Recipient-specific email verification URL",
+        example: "https://example.com/verify/token",
+      },
+    ],
+  },
+  {
+    templateId: "system:transactional:invitation",
+    title: "Account invitation",
+    description: "Invite someone to join an account or workspace.",
+    content: transactionalContent(
+      "You have been invited",
+      "# You are invited\n\n{{ inviter.name }} invited you to join.\n\n[Accept invitation]({{ invitation_url }})",
+    ),
+    variableDefinitions: [
+      {
+        path: "inviter.name",
+        description: "Name of the person sending the invitation",
+        example: "Ada Lovelace",
+      },
+      {
+        path: "invitation_url",
+        description: "Recipient-specific invitation URL",
+        example: "https://example.com/invitations/token",
+      },
+    ],
+  },
+  {
+    templateId: "system:transactional:receipt",
+    title: "Receipt",
+    description: "Confirm an order and summarize its total.",
+    content: transactionalContent(
+      "Receipt for order {{ order.id }}",
+      "# Receipt\n\nOrder: **{{ order.id }}**\n\nTotal: **{{ order.total }}**\n\n{% for item in order.items %}- {{ item.name }} — {{ item.price }}\n{% endfor %}",
+    ),
+    variableDefinitions: [
+      {
+        path: "order.id",
+        description: "Order identifier",
+        example: "ORD-1001",
+      },
+      {
+        path: "order.total",
+        description: "Formatted order total",
+        example: "$49.00",
+      },
+      {
+        path: "order.items",
+        description: "Purchased items",
+        example: [{ name: "Pro plan", price: "$49.00" }],
+      },
+    ],
+  },
+  {
+    templateId: "system:transactional:payment",
+    title: "Payment confirmation",
+    description: "Confirm that a payment was received.",
+    content: transactionalContent(
+      "Payment received",
+      "# Payment received\n\nPayment **{{ payment.id }}** for **{{ payment.amount }}** was successful.",
+    ),
+    variableDefinitions: [
+      {
+        path: "payment.id",
+        description: "Payment identifier",
+        example: "PAY-1001",
+      },
+      {
+        path: "payment.amount",
+        description: "Formatted payment amount",
+        example: "$49.00",
+      },
+    ],
+  },
+  {
+    templateId: "system:transactional:security-alert",
+    title: "Security alert",
+    description: "Notify a user about an important account event.",
+    content: transactionalContent(
+      "Security alert for your account",
+      "# Security alert\n\n{{ event }}\n\nOccurred at: {{ occurred_at }}\n\nIf this was not you, secure your account immediately.",
+    ),
+    variableDefinitions: [
+      {
+        path: "event",
+        description: "Human-readable security event",
+        example: "A new device signed in to your account.",
+      },
+      {
+        path: "occurred_at",
+        description: "Formatted event time",
+        example: "25 July 2026 at 13:15 UTC",
+      },
+    ],
+  },
+  {
+    templateId: "system:transactional:blank",
+    title: "Blank transactional email",
+    description: "Start a transactional email without marketing content.",
+    content: transactionalContent(
+      "",
+      "# Transactional email\n\nReplace this content with your message.",
+    ),
+    variableDefinitions: [],
+  },
+];
 
 export const SYSTEM_TEMPLATES: SystemTemplate[] = [
   ...MARKETING_SYSTEM_TEMPLATES.map((template) => ({
@@ -911,6 +762,7 @@ export const SYSTEM_TEMPLATES: SystemTemplate[] = [
   })),
   ...TRANSACTIONAL_SYSTEM_TEMPLATES.map((template) => ({
     ...template,
+    purpose: "transactional" as const,
     requiredVariables: getRequiredTemplateVariables(template.content, "transactional"),
   })),
 ];

@@ -971,7 +971,6 @@ esp_config_team_grants
   updated_at            timestamptz
 
   UNIQUE (team_id) WHERE status != 'revoked'
-  UNIQUE (id, team_id, esp_config_id)
   UNIQUE (id, organization_id)
   FOREIGN KEY (team_id, organization_id)
     -> teams(id, organization_id) ON DELETE RESTRICT
@@ -1321,9 +1320,9 @@ table has a deferred constraint trigger with these rules:
 - the referenced ESP/grant must be usable when the row first becomes
   active/queued.
 
-The composite unique keys shown in the schema support those checks. The
-constraint trigger is part of the baseline migration and is tested directly;
-application validation remains defense in depth.
+The primary keys and the composite unique keys shown in the schema support
+those checks. The constraint trigger is part of the baseline migration and is
+tested directly; application validation remains defense in depth.
 
 Persist these fields on:
 

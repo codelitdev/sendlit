@@ -6,6 +6,8 @@ import {
   customFieldsSchema,
   emailContentSchema,
   espWarmupSchema,
+  itemsList,
+  paginated,
   postalAddressSchema,
   sequenceDeliveriesPageSchema,
   sequenceScheduleSchema,
@@ -28,14 +30,9 @@ export const contactSchema = z.object({
   updatedAt: z.string(),
 });
 
-export const contactListSchema = z.object({
-  items: z.array(contactSchema),
-  total: z.number(),
-});
+export const contactListSchema = paginated(contactSchema);
 
-export const contactDeliveryListSchema = z.object({
-  items: z.array(contactDeliverySchema),
-});
+export const contactDeliveryListSchema = itemsList(contactDeliverySchema);
 
 export const segmentSchema = z.object({
   segmentId: z.string(),
@@ -45,9 +42,7 @@ export const segmentSchema = z.object({
   updatedAt: z.string(),
 });
 
-export const segmentListSchema = z.object({
-  items: z.array(segmentSchema),
-});
+export const segmentListSchema = itemsList(segmentSchema);
 
 export const templateSchema = z.object({
   templateId: z.string().min(1),
@@ -75,10 +70,7 @@ export const mediaSchema = z.object({
   updatedAt: z.string().nullable().optional(),
 });
 
-export const mediaListSchema = z.object({
-  items: z.array(mediaSchema),
-  total: z.number(),
-});
+export const mediaListSchema = paginated(mediaSchema);
 
 const mediaReferenceSchema = z.object({
   resourceType: z.enum(["TEMPLATE", "SEQUENCE_EMAIL", "BROADCAST_WEB_PAGE"]),
@@ -88,9 +80,7 @@ const mediaReferenceSchema = z.object({
   updatedAt: z.string().nullable().optional(),
 });
 
-export const mediaReferenceListSchema = z.object({
-  items: z.array(mediaReferenceSchema),
-});
+export const mediaReferenceListSchema = itemsList(mediaReferenceSchema);
 
 export const systemTemplateSchema = z.object({
   templateId: z.string().min(1),
@@ -123,10 +113,7 @@ export const sequenceSchema = contractSequenceSchema
   })
   .passthrough();
 
-export const sequenceListSchema = z.object({
-  items: z.array(sequenceSchema),
-  total: z.number(),
-});
+export const sequenceListSchema = paginated(sequenceSchema);
 
 export const sequenceStatsSchema = z.object({
   sent: z.number(),
@@ -204,9 +191,7 @@ export const espConfigSchema = z.object({
   lastTestError: z.string().nullable().optional(),
 });
 
-export const espConfigListSchema = z.object({
-  items: z.array(espConfigSchema),
-});
+export const espConfigListSchema = itemsList(espConfigSchema);
 
 /** General (non-ESP) per-team settings singleton — see settings/general. */
 export const generalSettingsSchema = z.object({
@@ -258,10 +243,7 @@ export const deliveryEventSchema = z.object({
   receivedAt: z.string(),
 });
 
-export const deliveryEventListSchema = z.object({
-  items: z.array(deliveryEventSchema),
-  total: z.number(),
-});
+export const deliveryEventListSchema = paginated(deliveryEventSchema);
 
 export const suppressionSchema = z.object({
   suppressionId: z.string(),
@@ -280,7 +262,4 @@ export const suppressionSchema = z.object({
   releaseReason: z.string().nullable().optional(),
 });
 
-export const suppressionListSchema = z.object({
-  items: z.array(suppressionSchema),
-  total: z.number(),
-});
+export const suppressionListSchema = paginated(suppressionSchema);

@@ -8,4 +8,5 @@ export const TRANSACTIONAL_STATUS_VARIANT: Record<
   queued: "secondary",
   failed: "destructive",
   bounced: "destructive",
+  suppressed: "destructive",
 };

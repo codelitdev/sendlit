@@ -10,27 +10,23 @@ const testDb = await makeTestDb();
 mock.module("../db/client", () => ({ db: testDb, pool: {} }));
 
 const { createSendLitMcp, sendLitMcpTools } = await import("./server");
-const { authorizeMcpOperation, listMcpOperationScopes, MCP_SCOPES } = await import(
-  "./policy"
-);
+const { authorizeMcpOperation, MCP_SCOPES, operationScopes } = await import("./policy");
 
 const context = {
   authKind: "team_key" as const,
   teamId: "team-1",
   user: null,
   scopes: [] as string[],
-  requestId: "",
 };
 
 describe("SendLit MCP catalog and policy", () => {
-  it("serves one uniquely named tool per manifest tool, in a stable order", () => {
+  it("serves one uniquely named tool per manifest tool", () => {
     const names = sendLitMcpTools().map((tool) => tool.name);
     const manifestTools = mcpParityManifest.flatMap((entry) =>
       entry.mcp ? [entry.mcp.tool] : [],
     );
     expect(new Set(names).size).toBe(names.length);
     expect([...names].sort()).toEqual([...new Set(manifestTools)].sort());
-    expect(sendLitMcpTools().map((tool) => tool.name)).toEqual(names);
   });
 
   // What the Claude and ChatGPT directories review (see ADR 0010).
@@ -59,7 +55,7 @@ describe("SendLit MCP catalog and policy", () => {
     const reachable = mcpParityManifest
       .flatMap((entry) => (entry.parity === "required" ? [entry.rest.operationId] : []))
       .sort();
-    expect(Object.keys(listMcpOperationScopes()).sort()).toEqual(reachable);
+    expect(Object.keys(operationScopes).sort()).toEqual(reachable);
   });
 
   it("lets team keys run everything but key management", () => {

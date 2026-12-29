@@ -1,14 +1,9 @@
 "use client";
 
-import {
-  Check,
-  ChevronDown,
-  ChevronRight,
-  ExternalLink,
-  RefreshCw,
-} from "lucide-react";
+import { Check, ChevronRight, ExternalLink, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Banner } from "@/components/dashboard/banner";
+import { DialogSection } from "@/components/dashboard/dialog-section";
 import { DnsRecordsTable } from "@/components/dashboard/dns-records-table";
 import { Loading } from "@/components/dashboard/loading";
 import { Badge } from "@/components/ui/codelit/badge";
@@ -37,8 +32,6 @@ import { ApiError } from "@/lib/api-client";
 import { espProviderLabel } from "@/lib/esp-providers";
 import { relativeTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
-
-export { CopyButton } from "@/components/dashboard/dns-records-table";
 
 export type Status = DomainAuthentication["spf"]["status"];
 type DnsRecord = DomainAuthentication["records"][number];
@@ -97,11 +90,7 @@ function sectionOf(record: DnsRecord): Section {
   return "SPF";
 }
 
-function list(names: string[]): string {
-  return names.length <= 1
-    ? (names[0] ?? "")
-    : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
-}
+const sectionList = new Intl.ListFormat("en-GB");
 
 /** SPF, DKIM and DMARC status of an ESP's sending domain, one expandable
  * section each, with the DNS records still to add. */
@@ -197,7 +186,7 @@ export function DomainAuthenticationDialog({
               <span className="text-muted-foreground">
                 {left.length === 0
                   ? "Your domain is fully authenticated"
-                  : `${list(left.map((section) => section.name))} ${left.length === 1 ? "is" : "are"} left`}
+                  : `${sectionList.format(left.map((section) => section.name))} ${left.length === 1 ? "is" : "are"} left`}
               </span>
             </div>
           )}
@@ -303,90 +292,67 @@ function AuthSection({
           : "Add this record so inboxes know what to do with mail that fails SPF or DKIM. Start with p=none to monitor.";
 
   return (
-    <Collapsible
+    <DialogSection
       open={open}
       onOpenChange={onOpenChange}
-      className="rounded-lg border bg-card"
+      icon={check.status === "pass" ? <Check className="size-4" /> : "!"}
+      iconClassName={STATUS_STYLE[check.status].icon}
+      name={name}
+      summary={SECTION_SUMMARY[name](domain, result)}
+      badge={<Badge variant={STATUS_STYLE[check.status].badge}>{badge}</Badge>}
     >
-      <CollapsibleTrigger className="flex w-full items-center gap-4 rounded-lg px-5 py-4 text-left outline-none focus-visible:shadow-[var(--shadow-focus)]">
-        <span
-          className={cn(
-            "grid size-9 shrink-0 place-items-center rounded-full text-sm font-bold",
-            STATUS_STYLE[check.status].icon,
-          )}
-          aria-hidden
-        >
-          {check.status === "pass" ? <Check className="size-4" /> : "!"}
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-sm font-medium">{name}</span>
-          <span className="block text-sm text-muted-foreground">
-            {SECTION_SUMMARY[name](domain, result)}
-          </span>
-        </span>
-        <Badge variant={STATUS_STYLE[check.status].badge}>{badge}</Badge>
-        <ChevronDown
-          className={cn(
-            "size-4 shrink-0 text-muted-foreground transition-transform",
-            open && "rotate-180",
-          )}
-        />
-      </CollapsibleTrigger>
-
-      <CollapsibleContent className="space-y-4 px-5 pb-5 sm:pl-[4.75rem]">
-        <p className="text-sm">{instruction}</p>
-        {/* The check's own message only when the records table doesn't already
+      <p className="text-sm">{instruction}</p>
+      {/* The check's own message only when the records table doesn't already
             explain it, e.g. two SPF records or a record found with the wrong value. */}
-        {check.status !== "pass" && (records.length === 0 || missing === 0) && (
-          <p className="text-sm text-muted-foreground">{check.message}</p>
-        )}
+      {check.status !== "pass" && (records.length === 0 || missing === 0) && (
+        <p className="text-sm text-muted-foreground">{check.message}</p>
+      )}
 
-        <DnsRecordsTable
-          records={records}
-          domain={domain}
-          hostDetail={(record, index) =>
-            record.name.startsWith("<token")
-              ? `DKIM key ${
-                  records
-                    .slice(0, index + 1)
-                    .filter((other) => other.name.startsWith("<token")).length
-                } of ${records.length}`
-              : record.purpose
-          }
-          missingValue={
-            result.providerConsoleUrl ? (
-              <a
-                href={result.providerConsoleUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
-              >
-                Copy from {provider}
-                <ExternalLink className="size-3.5" />
-              </a>
-            ) : (
-              <span className="text-muted-foreground">From your mail server</span>
-            )
-          }
+      <DnsRecordsTable
+        records={records}
+        domain={domain}
+        hostDetail={(record, index) =>
+          record.name.startsWith("<token")
+            ? `DKIM key ${
+                records
+                  .slice(0, index + 1)
+                  .filter((other) => other.name.startsWith("<token")).length
+              } of ${records.length}`
+            : record.purpose
+        }
+        missingValue={
+          result.providerConsoleUrl ? (
+            <a
+              href={result.providerConsoleUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+            >
+              Copy from {provider}
+              <ExternalLink className="size-3.5" />
+            </a>
+          ) : (
+            <span className="text-muted-foreground">From your mail server</span>
+          )
+        }
+      />
+
+      {name === "DMARC" && result.dmarc.record && (
+        <p className="break-all font-mono text-xs text-muted-foreground">
+          {result.dmarc.record}
+        </p>
+      )}
+
+      {name === "DKIM" && (
+        <SelectorField
+          isSes={isSes}
+          found={result.dkim.selector}
+          selector={selector}
+          onSelectorChange={onSelectorChange}
+          defaultOpen={isSes && check.status !== "pass"}
         />
-
-        {name === "DMARC" && result.dmarc.record && (
-          <p className="break-all font-mono text-xs text-muted-foreground">
-            {result.dmarc.record}
-          </p>
-        )}
-
-        {name === "DKIM" && (
-          <SelectorField
-            isSes={isSes}
-            found={result.dkim.selector}
-            selector={selector}
-            onSelectorChange={onSelectorChange}
-            defaultOpen={isSes && check.status !== "pass"}
-          />
-        )}
-      </CollapsibleContent>
-    </Collapsible>
+      )}
+    </DialogSection>
   );
 }
 

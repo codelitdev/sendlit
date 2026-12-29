@@ -1,9 +1,9 @@
 import { contract } from "@sendlit/api-contract";
 import { createExpressEndpoints, initServer } from "@ts-rest/express";
 import { Router } from "express";
-import rateLimit from "express-rate-limit";
 import { requireAuth } from "../auth/middleware";
 import { requireTeam } from "../auth/require-team";
+import { teamRateLimit } from "../auth/team-rate-limit";
 import { isPlanGateError } from "../billing/errors";
 import {
   MISSING_TEMPLATE_VARIABLES,
@@ -26,33 +26,8 @@ router.use("/emails", requireAuth, requireTeam);
 // gets the tighter limit (Resend-comparable, ~2 rps); reads are looser since
 // they back the dashboard log page's polling. See
 // `docs/transactional-emails.md#rate-limiting`.
-function teamKey(req: any): string {
-  return req.teamId;
-}
-
-const sendLimiter = rateLimit({
-  windowMs: 60_000,
-  max: 120,
-  standardHeaders: true,
-  legacyHeaders: false,
-  keyGenerator: teamKey,
-  message: {
-    error: "too_many_requests",
-    error_description: "Too many requests.",
-  },
-});
-
-const readLimiter = rateLimit({
-  windowMs: 60_000,
-  max: 300,
-  standardHeaders: true,
-  legacyHeaders: false,
-  keyGenerator: teamKey,
-  message: {
-    error: "too_many_requests",
-    error_description: "Too many requests.",
-  },
-});
+const sendLimiter = teamRateLimit(120);
+const readLimiter = teamRateLimit(300);
 
 // Like the provisioning router, this router is mounted at the API root.
 // Apply delivery limits only to transactional endpoints, not every request
@@ -137,16 +112,6 @@ const impl = s.router(contract.transactional, {
             status: 400,
             body: { error: "Template not found" },
           };
-        case "template_not_transactional":
-          return {
-            status: 422,
-            body: { error: "template_not_transactional" },
-          };
-        case "marketing_variables_not_allowed":
-          return {
-            status: 422,
-            body: { error: "marketing_variables_not_allowed" },
-          };
         case "render_failed":
           return {
             status: 400,
@@ -159,15 +124,6 @@ const impl = s.router(contract.transactional, {
           };
         case "esp_not_found":
           return { status: 422, body: { error: "ESP not found" } };
-        case "recipient_suppressed":
-          // Stable error code per docs/bounces-and-complaints.md's
-          // "Error codes are stable strings" — unlike the
-          // human-readable messages above, API clients are
-          // expected to branch on this value programmatically.
-          return {
-            status: 422,
-            body: { error: "recipient_suppressed" },
-          };
         case "organization_team_quota_exhausted":
         case "organization_quota_exhausted":
           return {
@@ -180,6 +136,11 @@ const impl = s.router(contract.transactional, {
         case "organization_sending_suspended":
         case "team_sending_suspended":
         case "team_esp_disabled":
+        case "template_not_transactional":
+        case "marketing_variables_not_allowed":
+        // Stable error code per docs/bounces-and-complaints.md's "Error codes
+        // are stable strings": API clients branch on this value.
+        case "recipient_suppressed":
           return {
             status: 422,
             body: { error: err.message },

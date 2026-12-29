@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, mock, vi } from "bun:test";
+import { oauthContext, toolHarness } from "../../test/mcp";
 
 const mocks = {
   countMedia: vi.fn(),
@@ -13,21 +14,7 @@ mock.module("../../media/queries", () => ({ ...mocks }));
 
 const { mediaTools } = await import("./media");
 
-const teamKey = {
-  authKind: "team_key" as const,
-  teamId: "team-1",
-  user: null,
-  scopes: [],
-  requestId: "",
-};
-
-const tools = new Map(mediaTools().map((tool) => [tool.name, tool]));
-
-function call(name: string, args: Record<string, unknown>, context: any = teamKey) {
-  const tool = tools.get(name);
-  if (!tool) throw new Error(`unknown tool ${name}`);
-  return tool.handler({ context, args, signal: new AbortController().signal });
-}
+const { tools, call } = toolHarness(mediaTools());
 
 const row = {
   id: "internal-media-1",
@@ -42,15 +29,7 @@ beforeEach(() => {
 });
 
 describe("MCP media tools", () => {
-  it("has one titled tool per media operation", () => {
-    expect([...tools.keys()]).toEqual([
-      "list_media",
-      "get_media",
-      "update_media",
-      "delete_media",
-      "list_media_references",
-    ]);
-    for (const tool of tools.values()) expect(tool.title).toBeTruthy();
+  it("asks for confirmation before deleting media", () => {
     expect((tools.get("delete_media")!.inputSchema as any).shape.confirm).toBeDefined();
   });
 
@@ -127,11 +106,7 @@ describe("MCP media tools", () => {
 
   it("refuses an OAuth token without media:write", async () => {
     await expect(
-      call(
-        "delete_media",
-        { mediaId: "med_1" },
-        { ...teamKey, authKind: "oauth", scopes: ["media:read"] },
-      ),
+      call("delete_media", { mediaId: "med_1" }, oauthContext(["media:read"])),
     ).resolves.toMatchObject({
       error: {
         code: "forbidden",

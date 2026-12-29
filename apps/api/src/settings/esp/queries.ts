@@ -15,6 +15,7 @@ import {
 import { cancelQueuedWorkForGrantInTransaction } from "../../delivery/queries";
 import { releaseReservedQuotaForGrantInTransaction } from "../../delivery/quota";
 import { releaseTeamSendingDomains } from "../../delivery/team-sending-domain";
+import { retireActiveFeedbackConnection } from "../../delivery-feedback/feedback-connection-queries";
 import { warmupValues } from "../../mail/warmup";
 import { decryptSecret, encryptSecret } from "../../utils/secret-crypto";
 import { checkDomainAuthentication } from "./domain-auth";
@@ -28,7 +29,6 @@ export type EspProvider =
   | "postmark"
   | "ses"
   | "resend";
-export type EspStatus = "draft" | "active" | "suspended" | "draining" | "retired";
 
 export interface EspConnectionInput {
   provider: EspProvider;
@@ -56,13 +56,8 @@ export interface CreateEspConfigInput extends EspConnectionInput {
 export type UpdateEspConfigInput = Partial<CreateEspConfigInput>;
 export type EspConfigInput = EspConnectionInput & { name?: string };
 
-function encryptedSecretForInput(
-  password: string | undefined,
-  existing?: EspConfig | null,
-): string | null {
-  if (password === undefined) return existing?.encryptedSecret ?? null;
-  if (password === "") return null;
-  return encryptSecret(JSON.stringify({ password }));
+function encryptedSecretForInput(password: string | undefined): string | null {
+  return password ? encryptSecret(JSON.stringify({ password })) : null;
 }
 
 export async function listEspConfigs(teamId: string): Promise<EspConfig[]> {
@@ -146,31 +141,13 @@ export async function getOrganizationEspConfigByEspId(
 }
 
 /** Internal lookup used only after a delivery route has already been pinned. */
-export async function getEspConfigById(
-  id: string,
-  teamId?: string,
-): Promise<EspConfig | null> {
+export async function getEspConfigById(id: string): Promise<EspConfig | null> {
   const [row] = await db
     .select()
     .from(espConfigs)
-    .where(
-      teamId
-        ? and(
-            eq(espConfigs.id, id),
-            eq(espConfigs.ownerScope, "team"),
-            eq(espConfigs.teamId, teamId),
-          )
-        : eq(espConfigs.id, id),
-    )
+    .where(eq(espConfigs.id, id))
     .limit(1);
   return row ?? null;
-}
-
-export async function resolveEspConfig(
-  teamId: string,
-  espId?: string | null,
-): Promise<EspConfig | null> {
-  return espId ? getEspConfigByEspId(teamId, espId) : getEspConfig(teamId);
 }
 
 async function createOwnedEspConfig(
@@ -292,7 +269,7 @@ async function updateOwnedEspConfig(
     if (input.secure !== undefined) values.secure = input.secure;
     if (input.username !== undefined) values.username = input.username || null;
     if (input.password !== undefined)
-      values.encryptedSecret = encryptedSecretForInput(input.password, existing);
+      values.encryptedSecret = encryptedSecretForInput(input.password);
     if (input.fromName !== undefined) values.fromName = input.fromName || null;
     if (input.fromEmail !== undefined) values.fromEmail = input.fromEmail || null;
     if (input.replyTo !== undefined) values.replyTo = input.replyTo || null;
@@ -315,16 +292,7 @@ async function updateOwnedEspConfig(
       .returning();
 
     if (input.provider !== undefined && input.provider !== existing.provider) {
-      await tx
-        .update(espFeedbackConnections)
-        .set({ status: "retiring", updatedAt: new Date() })
-        .where(
-          and(
-            eq(espFeedbackConnections.espConfigId, existing.id),
-            ne(espFeedbackConnections.status, "retiring"),
-            ne(espFeedbackConnections.status, "disabled"),
-          ),
-        );
+      await retireActiveFeedbackConnection(existing.id, tx);
     }
     return updated;
   });
@@ -553,15 +521,11 @@ export async function deleteOrganizationEspConfig(
 }
 
 export interface DecryptedEspCredentials {
-  provider: string;
   host: string;
   port: number;
   secure: boolean;
   username?: string;
   password?: string;
-  fromName?: string | null;
-  fromEmail?: string | null;
-  secretVersion: number;
 }
 
 export function decryptEspCredentials(config: EspConfig): DecryptedEspCredentials {
@@ -574,15 +538,11 @@ export function decryptEspCredentials(config: EspConfig): DecryptedEspCredential
     }
   }
   return {
-    provider: config.provider,
     host: config.host,
     port: config.port,
     secure: config.secure,
     username: config.username ?? undefined,
     password,
-    fromName: config.fromName,
-    fromEmail: config.fromEmail,
-    secretVersion: config.secretVersion,
   };
 }
 
@@ -618,21 +578,10 @@ export async function getDecryptedEspCredentialsById(
 }
 
 export async function recordEspTestResult(
-  ownerId: string,
+  espConfigId: string,
   status: "success" | "failed",
   error?: string,
-  espId?: string,
-  ownerScope: EspOwnerScope = "team",
 ): Promise<void> {
-  const config =
-    ownerScope === "organization"
-      ? espId
-        ? await getOrganizationEspConfigByEspId(ownerId, espId)
-        : null
-      : espId
-        ? await getEspConfigByEspId(ownerId, espId)
-        : await getEspConfig(ownerId);
-  if (!config) return;
   await db
     .update(espConfigs)
     .set({
@@ -641,7 +590,7 @@ export async function recordEspTestResult(
       lastTestError: error ?? null,
       updatedAt: new Date(),
     })
-    .where(eq(espConfigs.id, config.id));
+    .where(eq(espConfigs.id, espConfigId));
 }
 
 export async function transitionEspConfig(

@@ -95,10 +95,6 @@ afterEach(async () => {
 
 async function origin() {
   const app = express();
-  app.use((_req, res, next) => {
-    res.locals.requestId = "req-1";
-    next();
-  });
   app.use(routes);
   const server = app.listen(0, "127.0.0.1");
   servers.push(server);
@@ -175,7 +171,7 @@ describe("MCP route", () => {
     );
   });
 
-  it("serves a team key sent as x-sendlit-apikey, with the caller's IP and request id", async () => {
+  it("serves a team key sent as x-sendlit-apikey, as that key's team", async () => {
     mocks.resolveAuth.mockResolvedValue(teamKeyAuth);
     const base = await origin();
     const client = await connect(base, { "x-sendlit-apikey": "sl_live_key" });
@@ -191,7 +187,7 @@ describe("MCP route", () => {
     expect(authInput.headers["x-api-key"]).toBe("sl_live_key");
     expect(authInput.headers["x-sendlit-apikey"]).toBeUndefined();
     expect(authInput.apiKeyHeader).toBeUndefined();
-    expect(contexts[0]).toMatchObject({ requestId: "req-1", scopes: [], user: null });
+    expect(contexts[0]).toMatchObject({ scopes: [], user: null });
   });
 
   it("challenges a request without credentials so OAuth clients can discover the server", async () => {

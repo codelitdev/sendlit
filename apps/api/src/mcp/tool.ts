@@ -43,9 +43,7 @@ export function dedicatedTool<Args>(
   const { operationId, handler, ...tool } = definition;
   const requiredScope = getRequiredScope(operationId);
   const inputSchema =
-    tool.risk === "destructive" &&
-    definition.inputSchema instanceof z.ZodObject &&
-    !("confirm" in definition.inputSchema.shape)
+    tool.risk === "destructive" && definition.inputSchema instanceof z.ZodObject
       ? definition.inputSchema.extend({ confirm: confirmSchema })
       : definition.inputSchema;
   return {

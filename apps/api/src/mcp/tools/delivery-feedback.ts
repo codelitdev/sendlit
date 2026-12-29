@@ -1,4 +1,8 @@
-import { feedbackRequirementSchema } from "@sendlit/api-contract";
+import {
+  deliveryEventType,
+  feedbackRequirementSchema,
+  suppressionReason,
+} from "@sendlit/api-contract";
 import { z } from "zod";
 import { feedbackCapableProviders } from "../../config/constants";
 import {
@@ -26,8 +30,8 @@ import {
   getSuppressionBySuppressionId,
   listSuppressions,
   releaseSuppression,
-  type Suppression,
 } from "../../delivery-feedback/suppression-queries";
+import { toPublicSuppression } from "../../delivery-feedback/suppression-shape";
 import { getEspConfigByEspId, listEspConfigs } from "../../settings/esp/queries";
 import type { SendLitMcpTool } from "../context";
 import { dedicatedTool } from "../tool";
@@ -43,24 +47,6 @@ import {
 } from "./schemas";
 
 type FeedbackProvider = (typeof feedbackCapableProviders)[number];
-
-function toPublicSuppression(suppression: Suppression) {
-  return {
-    suppressionId: suppression.suppressionId,
-    recipientEmail: suppression.recipientEmail,
-    reason: suppression.reason as
-      | "hard_bounce"
-      | "complaint"
-      | "repeated_soft_bounce"
-      | "provider_suppression"
-      | "manual",
-    active: suppression.active,
-    firstSuppressedAt: suppression.firstSuppressedAt,
-    lastSuppressedAt: suppression.lastSuppressedAt,
-    releasedAt: suppression.releasedAt,
-    releaseReason: suppression.releaseReason,
-  };
-}
 
 async function toPublicEvents(teamId: string, events: DeliveryEvent[]) {
   const [esps, outboundById] = await Promise.all([
@@ -165,7 +151,6 @@ export const deliveryFeedbackTools = (): SendLitMcpTool[] => [
         ),
     }),
     outputSchema: feedbackConnectionSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       const esp = await getEspConfigByEspId(context.teamId, args.espId);
       if (!esp) return notFound();
@@ -202,7 +187,6 @@ export const deliveryFeedbackTools = (): SendLitMcpTool[] => [
       "Checks a feedback connection is fully armed (a smoke test — it does not call the provider): the stored credential decrypts, or for SES, the SNS subscription has been confirmed.",
     inputSchema: z.object({ espId: z.string().min(1) }),
     outputSchema: testEspResultSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       const esp = await getEspConfigByEspId(context.teamId, args.espId);
       if (!esp) return notFound();
@@ -223,7 +207,6 @@ export const deliveryFeedbackTools = (): SendLitMcpTool[] => [
     description: "Disables a user ESP's feedback connection.",
     inputSchema: z.object({ espId: z.string().min(1) }),
     outputSchema: successMessageSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       const esp = await getEspConfigByEspId(context.teamId, args.espId);
       if (!esp) return notFound();
@@ -243,20 +226,7 @@ export const deliveryFeedbackTools = (): SendLitMcpTool[] => [
     inputSchema: z.object({
       espId: z.string().min(1).optional(),
       deliverySourceType: z.enum(["organization", "team"]).optional(),
-      eventType: z
-        .enum([
-          "accepted",
-          "delivered",
-          "delayed",
-          "soft_bounce",
-          "hard_bounce",
-          "failed",
-          "complaint",
-          "suppressed",
-          "rejected",
-          "unknown",
-        ])
-        .optional(),
+      eventType: z.enum(deliveryEventType).optional(),
       createdAfter: z
         .number()
         .int()
@@ -326,15 +296,7 @@ export const deliveryFeedbackTools = (): SendLitMcpTool[] => [
       "Returns a paginated list of the team's suppressed (do-not-send) recipients.",
     inputSchema: z.object({
       active: z.boolean().optional(),
-      reason: z
-        .enum([
-          "hard_bounce",
-          "complaint",
-          "repeated_soft_bounce",
-          "provider_suppression",
-          "manual",
-        ])
-        .optional(),
+      reason: z.enum(suppressionReason).optional(),
       offset: z.number().int().min(1).optional(),
       itemsPerPage: z.number().int().min(1).optional(),
     }),
@@ -389,7 +351,6 @@ export const deliveryFeedbackTools = (): SendLitMcpTool[] => [
       explanation: z.string().min(1).max(2000).optional(),
     }),
     outputSchema: suppressionSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       try {
         const suppression = await releaseSuppression({

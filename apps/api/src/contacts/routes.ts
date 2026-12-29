@@ -38,13 +38,6 @@ router.use("/contacts", requireAuth, requireTeam);
 
 const s = initServer();
 
-/**
- * Thin ts-rest adapter: every handler just extracts `params`/`query`/`body`
- * (already validated against `@sendlit/api-contract`), delegates to the
- * unchanged, framework-agnostic `./queries.ts` functions, and maps the result
- * to `{ status, body }`. No business logic lives here \u2014 if Express is ever
- * swapped for something else, only this file (and its siblings) would change.
- */
 /** The saved segment's and inline filters of a list/export query, ANDed. */
 async function resolveContactFilters(
   teamId: string,

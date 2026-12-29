@@ -256,8 +256,9 @@ export async function recordFeedbackControlOutcome(
  * function). */
 export async function retireActiveFeedbackConnection(
   espConfigId: string,
+  executor: Pick<typeof db, "update"> = db,
 ): Promise<void> {
-  await db
+  await executor
     .update(espFeedbackConnections)
     .set({ status: "retiring", updatedAt: new Date() })
     .where(

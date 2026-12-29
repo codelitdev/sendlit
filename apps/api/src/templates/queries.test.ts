@@ -394,18 +394,7 @@ describe("template queries", () => {
       title: "Receipt",
       content: emailWithImage("template-sent-media"),
     });
-    const [esp] = await tdb
-      .insert(espConfigs)
-      .values({
-        ownerScope: "team",
-        teamId: team.id,
-        name: "Default ESP",
-        host: "smtp.example.com",
-        fromName: "Test Sender",
-        fromEmail: "sender@example.com",
-        status: "active",
-      })
-      .returning();
+    const [esp] = await tdb.select().from(espConfigs);
     await tdb.insert(transactionalEmails).values({
       teamId: team.id,
       deliverySourceType: "team",

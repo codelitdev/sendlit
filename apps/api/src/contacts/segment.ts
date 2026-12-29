@@ -33,12 +33,8 @@ export function sequenceAudience(row: {
   };
 }
 
-/**
- * Translates a segmentation filter (tag / email / subscription status / signup
- * date) into a Drizzle SQL condition over the `contacts` table. This is the
- * SendLit equivalent of CourseLit's `convertFiltersToDBConditions`, trimmed to
- * the filters that make sense without a course/community platform behind it.
- */
+/** SQL condition over `contacts` for a filter; undefined when it has no
+ * conditions. An invalid condition makes the whole filter match nobody. */
 export function buildContactFilterCondition(
   filter: ContactFilterWithAggregator | null | undefined,
 ): SQL | undefined {
@@ -54,8 +50,6 @@ export function buildContactFilterCondition(
     }
     conditions.push(dbCondition);
   }
-
-  if (conditions.length === 0) return undefined;
 
   return filter.aggregator === "and" ? and(...conditions) : or(...conditions);
 }
@@ -95,7 +89,6 @@ function toCondition(filter: ContactFilterCondition): SQL | undefined {
       return filter.condition === "not_contains" ? not(contains) : contains;
     }
     case UserFilter.SUBSCRIPTION:
-      if (!filter.value) return undefined;
       if (
         filter.condition !== "is" ||
         (filter.value !== "subscribed" && filter.value !== "unsubscribed")

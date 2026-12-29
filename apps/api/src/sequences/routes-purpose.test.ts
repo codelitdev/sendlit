@@ -193,13 +193,13 @@ describe("POST /sequences/:sequenceId/emails/:emailId/test", () => {
 });
 
 describe("sequence delete route", () => {
-  it("answers 409 sequence_active for an active sequence", async () => {
-    mocks.deleteSequence.mockRejectedValue(new Error("sequence_active"));
+  it.each(["sequence_active", "broadcast_sent"])("answers 409 %s", async (code) => {
+    mocks.deleteSequence.mockRejectedValue(new Error(code));
 
     const response = await requestApp(app(), "/sequences/seq_1", { method: "DELETE" });
 
     expect(response.status).toBe(409);
-    expect(response.json<unknown>()).toEqual({ error: "sequence_active" });
+    expect(response.json<unknown>()).toEqual({ error: code });
   });
 
   it("answers 204 once deleted and 404 when missing", async () => {
@@ -235,15 +235,6 @@ describe("sequence delete route", () => {
 });
 
 describe("broadcast archive routes", () => {
-  it("answers 409 broadcast_sent when deleting a sent broadcast", async () => {
-    mocks.deleteSequence.mockRejectedValue(new Error("broadcast_sent"));
-
-    const response = await requestApp(app(), "/sequences/seq_1", { method: "DELETE" });
-
-    expect(response.status).toBe(409);
-    expect(response.json<unknown>()).toEqual({ error: "broadcast_sent" });
-  });
-
   it("archives and restores, and refuses unsent broadcasts with 409", async () => {
     mocks.setBroadcastArchived
       .mockResolvedValueOnce({

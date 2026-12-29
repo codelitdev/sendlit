@@ -20,13 +20,6 @@ export function isSequenceDeleteBlocker(code: unknown): code is SequenceDeleteBl
   return typeof code === "string" && Object.hasOwn(sequenceDeleteBlockerMessages, code);
 }
 
-/** The explanation for a delete blocker, or `undefined` for any other error. */
-export function sequenceDeleteBlockerMessage(code: unknown): string | undefined {
-  return isSequenceDeleteBlocker(code)
-    ? sequenceDeleteBlockerMessages[code]
-    : undefined;
-}
-
 interface BlockerInput {
   status: string;
   type?: string;
@@ -74,9 +67,8 @@ export const broadcastArchiveErrors = {
  * for broadcasts that have sent mail and aren't sending now. */
 export function broadcastArchiveBlocker(
   sequence: BlockerInput,
-  now = Date.now(),
 ): keyof typeof broadcastArchiveErrors | null {
-  const blocker = sequenceDeleteBlocker(sequence, now);
+  const blocker = sequenceDeleteBlocker(sequence);
   if (blocker === "broadcast_sent") return null;
   if (blocker === "sequence_active") return "sequence_active";
   return "broadcast_not_sent";

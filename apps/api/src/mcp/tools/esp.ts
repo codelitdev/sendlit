@@ -152,7 +152,6 @@ export const espTools = (): SendLitMcpTool[] => [
       "Creates or updates the team's *default* ESP (SMTP) configuration — an alias over the first/default row in the team's ESP collection (see `create_esp`/`update_esp` for named, non-default configurations). Works with any provider that exposes an SMTP relay (SendGrid, Mailgun, Postmark, SES, Resend, or a custom/self-hosted SMTP server). Omit `password` to keep the existing secret, unless `host`, `port` or `secure` changes; send an empty string to clear it.",
     inputSchema: z.object(connectionFields),
     outputSchema: espConfigSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       try {
         const config = await upsertEspConfig(context.teamId, args);
@@ -173,7 +172,6 @@ export const espTools = (): SendLitMcpTool[] => [
       "Legacy: removes the team's first ESP configuration. A live team default can't be removed (make another source the default, or retire it with retire_esp, first), and an ESP with delivery history or queued work is never deleted.",
     inputSchema: z.object({}),
     outputSchema: successMessageSchema,
-    annotations: { openWorldHint: false },
     async handler({ context }) {
       try {
         await deleteEspConfig(context.teamId);
@@ -238,7 +236,6 @@ export const espTools = (): SendLitMcpTool[] => [
       ...connectionFields,
     }),
     outputSchema: espConfigSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       const config = await createEspConfig(context.teamId, args);
       invalidateTeamTransport(context.teamId);
@@ -302,21 +299,9 @@ export const espTools = (): SendLitMcpTool[] => [
     inputSchema: z.object({
       espId: z.string().min(1),
       name: z.string().trim().min(1).max(100).optional(),
-      provider: connectionFields.provider.optional(),
-      host: connectionFields.host.optional(),
-      port: connectionFields.port.optional(),
-      secure: connectionFields.secure.optional(),
-      username: connectionFields.username,
-      password: connectionFields.password,
-      fromName: connectionFields.fromName,
-      fromEmail: connectionFields.fromEmail,
-      replyTo: connectionFields.replyTo,
-      maxSendRate: connectionFields.maxSendRate,
-      dailySendLimit: connectionFields.dailySendLimit,
-      warmupTargetDailyVolume: connectionFields.warmupTargetDailyVolume,
+      ...z.object(connectionFields).partial().shape,
     }),
     outputSchema: espConfigSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       const { espId, ...patch } = args;
       try {
@@ -339,7 +324,6 @@ export const espTools = (): SendLitMcpTool[] => [
       "Deletes an ESP that has never carried delivery history. Blocked when it is the team's live default, is used by a sending sequence or broadcast or by queued email, or has transactional email, delivery feedback or grants (retire it with retire_esp instead). Draft, paused and completed sequences are detached first; sent-mail history is kept.",
     inputSchema: z.object({ espId: z.string().min(1) }),
     outputSchema: successMessageSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       const config = await getEspConfigByEspId(context.teamId, args.espId);
       if (!config) return notFound();
@@ -362,7 +346,6 @@ export const espTools = (): SendLitMcpTool[] => [
       "Activates a verified team-owned ESP so it can be selected as the team's default or pinned for delivery. Run test_esp successfully after the latest credential or sender change before activating.",
     inputSchema: z.object({ espId: z.string().min(1) }),
     outputSchema: espConfigSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       const config = await getEspConfigByEspId(context.teamId, args.espId);
       if (!config) return notFound();
@@ -390,7 +373,6 @@ export const espTools = (): SendLitMcpTool[] => [
       "Retires a team-owned ESP (active, suspended or draining) so it no longer sends. This is how an ESP with delivery history is archived; its history stays intact. A retired ESP can be deleted with delete_esp only if it has no history.",
     inputSchema: z.object({ espId: z.string().min(1) }),
     outputSchema: espConfigSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       const config = await getEspConfigByEspId(context.teamId, args.espId);
       if (!config) return notFound();

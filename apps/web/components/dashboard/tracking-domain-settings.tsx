@@ -2,7 +2,7 @@
 
 import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
-import { CopyButton } from "@/components/dashboard/domain-authentication-dialog";
+import { CopyButton } from "@/components/dashboard/dns-records-table";
 import { Loading } from "@/components/dashboard/loading";
 import {
   Card,
@@ -165,8 +165,7 @@ export function TrackingDomainSettings() {
         )}
         {current?.status === "failed" && (
           <p className="text-sm text-destructive">
-            This domain stopped working, so new emails use SendLit's domain again.{" "}
-            {current.error ? CHECK_ERRORS[current.error] : null}
+            This domain stopped working, so new emails use SendLit's domain again.
           </p>
         )}
         {error && <p className="text-sm text-destructive">{error}</p>}

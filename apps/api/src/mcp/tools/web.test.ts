@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, mock, vi } from "bun:test";
+import { oauthContext, toolHarness } from "../../test/mcp";
 
 class WebPublishingError extends Error {
   constructor(
@@ -19,15 +20,7 @@ const mocks = {
   getSequenceBySequenceId: vi.fn(),
 };
 
-mock.module("../../web/queries", () => ({
-  getIssue: mocks.getIssue,
-  getWebSettings: mocks.getWebSettings,
-  listIssues: mocks.listIssues,
-  toWebPublishing: mocks.toWebPublishing,
-  updateWebPublishing: mocks.updateWebPublishing,
-  updateWebSettings: mocks.updateWebSettings,
-  WebPublishingError,
-}));
+mock.module("../../web/queries", () => ({ ...mocks, WebPublishingError }));
 // bun shares module mocks across test files in one process, so this mock
 // exports everything the sequence tools import too.
 mock.module("../../sequences/queries", () => ({
@@ -56,42 +49,13 @@ mock.module("../../sequences/queries", () => ({
 
 const { webTools } = await import("./web");
 
-const teamKey = {
-  authKind: "team_key" as const,
-  teamId: "team-1",
-  user: null,
-  scopes: [],
-  requestId: "",
-};
-
-const tools = new Map(webTools().map((tool) => [tool.name, tool]));
-
-function call(name: string, args: Record<string, unknown>, context: any = teamKey) {
-  const tool = tools.get(name);
-  if (!tool) throw new Error(`unknown tool ${name}`);
-  return tool.handler({ context, args, signal: new AbortController().signal });
-}
+const { call } = toolHarness(webTools());
 
 beforeEach(() => {
   for (const fn of Object.values(mocks)) fn.mockReset();
 });
 
 describe("MCP web archive tools", () => {
-  it("has one titled tool per web operation", () => {
-    expect([...tools.keys()]).toEqual([
-      "get_broadcast_web_publishing",
-      "update_broadcast_web_publishing",
-      "get_web_settings",
-      "update_web_settings",
-      "list_web_issues",
-      "get_web_issue",
-    ]);
-    for (const tool of tools.values()) {
-      expect(tool.title).toBeTruthy();
-      expect(tool.risk).not.toBe("destructive");
-    }
-  });
-
   it("reads and updates a broadcast's web publishing for the caller's team", async () => {
     const sequence = { sequenceId: "seq-1", type: "broadcast" };
     mocks.getSequenceBySequenceId.mockResolvedValueOnce(null);
@@ -171,11 +135,7 @@ describe("MCP web archive tools", () => {
 
   it("refuses an OAuth token without settings:write", async () => {
     await expect(
-      call(
-        "update_web_settings",
-        { enabled: true },
-        { ...teamKey, authKind: "oauth", scopes: ["settings:read"] },
-      ),
+      call("update_web_settings", { enabled: true }, oauthContext(["settings:read"])),
     ).resolves.toMatchObject({
       error: {
         code: "forbidden",

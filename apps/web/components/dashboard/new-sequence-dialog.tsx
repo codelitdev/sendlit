@@ -2,6 +2,7 @@
 
 import type { MailType } from "@sendlit/email-blocks";
 import { type EmailTemplate, TemplateChooser } from "@sendlit/email-blocks";
+import { marketingPreviewContext } from "@sendlit/email-blocks/footer";
 import { Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Banner } from "@/components/dashboard/banner";
@@ -25,10 +26,7 @@ import {
   type SystemTemplate,
 } from "@/lib/api";
 import { ApiError } from "@/lib/api-client";
-import {
-  MARKETING_EMAIL_EDITOR_BLOCKS,
-  marketingPreviewContext,
-} from "./email-editor-screen";
+import { MARKETING_EMAIL_EDITOR_BLOCKS } from "./email-editor-screen";
 
 const MARKETING_PREVIEW_CONTEXT = marketingPreviewContext();
 

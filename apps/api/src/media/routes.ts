@@ -22,7 +22,7 @@ router.use("/media", requireAuth, requireTeam);
 const s = initServer();
 
 const impl = s.router(contract.media, {
-  list: async ({ query, req }: any) => {
+  list: async ({ query, req }) => {
     const teamId = (req as any).teamId;
     const [items, total] = await Promise.all([
       listMedia({
@@ -53,12 +53,12 @@ const impl = s.router(contract.media, {
       };
     }
   },
-  get: async ({ params, req }: any) => {
+  get: async ({ params, req }) => {
     const item = await getMediaByMediaId((req as any).teamId, params.mediaId);
     if (!item) return { status: 404, body: { error: "Media not found" } };
     return { status: 200, body: serializeDates(omitInternal(item)) };
   },
-  update: async ({ params, body, req }: any) => {
+  update: async ({ params, body, req }) => {
     const item = await updateMediaMetadata({
       teamId: (req as any).teamId,
       mediaId: params.mediaId,
@@ -68,7 +68,7 @@ const impl = s.router(contract.media, {
     if (!item) return { status: 404, body: { error: "Media not found" } };
     return { status: 200, body: serializeDates(omitInternal(item)) };
   },
-  remove: async ({ params, req }: any) => {
+  remove: async ({ params, req }) => {
     const result = await deleteUnusedMedia((req as any).teamId, params.mediaId);
     if (result === "not_found") {
       return { status: 404, body: { error: "Media not found" } };
@@ -78,7 +78,7 @@ const impl = s.router(contract.media, {
     }
     return { status: 204, body: undefined };
   },
-  references: async ({ params, req }: any) => {
+  references: async ({ params, req }) => {
     const references = await listMediaReferences({
       teamId: (req as any).teamId,
       mediaId: params.mediaId,

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, mock, vi } from "bun:test";
+import { oauthContext, teamKeyContext, toolHarness } from "../../test/mcp";
 
 const mocks = {
   getTeam: vi.fn(),
@@ -17,37 +18,16 @@ const usageForOrganization = vi.fn();
 const getOrganizationEntitlements = vi.fn();
 // bun shares module mocks across test files in a process: export everything
 // any MCP tool test needs from these modules.
-mock.module("../../team/queries", () => ({
-  getTeam: mocks.getTeam,
-  getTeamByTeamId: mocks.getTeamByTeamId,
-  getTeamMembership: mocks.getTeamMembership,
-  listTeamViewsForUser: mocks.listTeamViewsForUser,
-  createTeam: mocks.createTeam,
-  archiveTeam: mocks.archiveTeam,
-  renameTeam: mocks.renameTeam,
-}));
-mock.module("../../organization/queries", () => ({
-  getOrganizationMembership: mocks.getOrganizationMembership,
-}));
-mock.module("../../apikey/queries", () => ({
-  createApiKey: mocks.createApiKey,
-  deleteApiKey: mocks.deleteApiKey,
-  getApiKeysByTeamId: mocks.getApiKeysByTeamId,
-}));
+mock.module("../../team/queries", () => mocks);
+mock.module("../../organization/queries", () => mocks);
+mock.module("../../apikey/queries", () => mocks);
 mock.module("../../billing/usage.js", () => ({ usageForOrganization }));
 mock.module("../../billing/entitlements.js", () => ({ getOrganizationEntitlements }));
 
 const { teamTools } = await import("./teams");
 const { PlanGateError } = await import("../../billing/errors");
 
-const signal = new AbortController().signal;
-const context = {
-  authKind: "team_key" as const,
-  teamId: "team-internal-1",
-  user: null,
-  scopes: [] as string[],
-  requestId: "",
-};
+const context = { ...teamKeyContext, teamId: "team-internal-1" };
 const owner = {
   id: "user-1",
   email: "owner@example.com",
@@ -55,16 +35,13 @@ const owner = {
   defaultOrganizationId: "org-1",
 };
 const oauth = {
-  ...context,
-  authKind: "oauth" as const,
-  user: owner as any,
-  scopes: ["teams:read", "teams:write", "api_keys:read", "api_keys:write"],
+  ...oauthContext(
+    ["teams:read", "teams:write", "api_keys:read", "api_keys:write"],
+    owner,
+  ),
+  teamId: context.teamId,
 };
-const tools = new Map(teamTools().map((tool) => [tool.name, tool]));
-const planTool = tools.get("get_plan_usage")!;
-function call(name: string, args: unknown, ctx: any = oauth): Promise<any> {
-  return tools.get(name)!.handler({ context: ctx, args, signal }) as Promise<any>;
-}
+const { tools, call } = toolHarness(teamTools(), oauth);
 
 beforeEach(() => {
   for (const fn of [
@@ -77,18 +54,7 @@ beforeEach(() => {
 });
 
 describe("MCP team and API key tools", () => {
-  it("serves every team tool in order, each with a title", () => {
-    expect([...tools.keys()]).toEqual([
-      "list_teams",
-      "get_plan_usage",
-      "create_team",
-      "rename_team",
-      "delete_team",
-      "list_api_keys",
-      "create_api_key",
-      "delete_api_key",
-    ]);
-    for (const tool of tools.values()) expect(tool.title).toBeTruthy();
+  it("asks for confirmation on destructive tools", () => {
     for (const name of ["delete_team", "delete_api_key"]) {
       expect(tools.get(name)!.risk).toBe("destructive");
       expect((tools.get(name)!.inputSchema as any).shape.confirm).toBeDefined();
@@ -298,7 +264,7 @@ describe("MCP get_plan_usage", () => {
       subscribedContactsLimit: 1000,
       monthlySendsLimit: 10000,
     });
-    const result = await planTool.handler({ context, args: {}, signal });
+    const result = await call("get_plan_usage", {}, context);
     // The context carries the internal team id.
     expect(mocks.getTeam).toHaveBeenCalledWith("team-internal-1");
     expect(usageForOrganization).toHaveBeenCalledWith("org-1");
@@ -307,14 +273,14 @@ describe("MCP get_plan_usage", () => {
       paidThroughAt: "2026-12-01T00:00:00.000Z",
       monthlySendsLimit: 10000,
     });
-    expect(planTool.outputSchema!.safeParse(result).success).toBe(true);
+    expect(tools.get("get_plan_usage")!.outputSchema!.safeParse(result).success).toBe(
+      true,
+    );
   });
 
   it("returns not_found when the team is gone", async () => {
     mocks.getTeam.mockResolvedValue(null);
-    await expect(
-      planTool.handler({ context, args: {}, signal }),
-    ).resolves.toMatchObject({
+    await expect(call("get_plan_usage", {}, context)).resolves.toMatchObject({
       error: { code: "not_found" },
     });
   });

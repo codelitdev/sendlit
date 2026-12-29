@@ -28,6 +28,7 @@ const STATUS_OPTIONS: { value: string; label: string }[] = [
   { value: "sent", label: "Sent" },
   { value: "failed", label: "Failed" },
   { value: "bounced", label: "Bounced" },
+  { value: "suppressed", label: "Suppressed" },
 ];
 
 function formatSentDate(item: TransactionalEmail) {

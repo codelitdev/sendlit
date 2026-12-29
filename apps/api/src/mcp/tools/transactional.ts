@@ -1,5 +1,7 @@
 import {
+  deliverySourceSelectionSchema,
   emailHeadersSchema,
+  paginated,
   senderNameSchema,
   transactionalEmailDetailSchema,
   transactionalEmailSchema,
@@ -21,10 +23,7 @@ import type { SendLitMcpTool } from "../context";
 import { dedicatedTool } from "../tool";
 import { isPlanGateError, notFound, planGateError, toolError } from "./responses";
 
-const transactionalEmailListSchema = z.object({
-  items: z.array(transactionalEmailSchema),
-  total: z.number(),
-});
+const transactionalEmailListSchema = paginated(transactionalEmailSchema);
 
 /** `createTransactionalEmail` failures: the platform code, the REST error
  * code as `reason`, and the message a REST caller gets in the body. */
@@ -112,15 +111,7 @@ export const transactionalTools = (): SendLitMcpTool[] => [
         ),
       trackOpens: z.boolean().optional(),
       trackClicks: z.boolean().optional(),
-      deliverySource: z
-        .discriminatedUnion("type", [
-          z.object({ type: z.literal("organization") }),
-          z.object({
-            type: z.literal("team"),
-            espId: z.string().min(1).optional(),
-          }),
-        ])
-        .optional(),
+      deliverySource: deliverySourceSelectionSchema.optional(),
     }),
     outputSchema: transactionalEmailSchema.pick({ txeId: true, status: true }),
     annotations: { openWorldHint: true },
@@ -130,18 +121,10 @@ export const transactionalTools = (): SendLitMcpTool[] => [
         return { txeId: row.txeId, status: row.status };
       } catch (err: any) {
         if (isPlanGateError(err)) return planGateError(err);
-        if (
-          err instanceof MissingTemplateVariablesError ||
-          err?.message === MISSING_TEMPLATE_VARIABLES
-        ) {
-          const missingVariables = Array.isArray(err.missingVariables)
-            ? err.missingVariables.join(", ")
-            : null;
+        if (err instanceof MissingTemplateVariablesError) {
           return toolError("validation_failed", {
             reason: MISSING_TEMPLATE_VARIABLES,
-            message: missingVariables
-              ? `Missing required template variables: ${missingVariables}`
-              : "Missing required template variables",
+            message: `Missing required template variables: ${err.missingVariables.join(", ")}`,
           });
         }
         const known = SEND_ERRORS[err?.message];

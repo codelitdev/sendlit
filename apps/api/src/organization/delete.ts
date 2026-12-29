@@ -8,12 +8,6 @@ import { closeOrganization } from "./queries";
 
 type Actor = Parameters<typeof closeOrganization>[1];
 
-export interface OrganizationDeletionResult {
-  teamCount: number;
-  mediaDeleted: number;
-  mediaFailed: number;
-}
-
 /**
  * Deletes an organization for its owner (dashboard danger zone, and later
  * account deletion, #134).
@@ -39,7 +33,7 @@ export interface OrganizationDeletionResult {
 export async function deleteOrganization(
   organizationId: string,
   actor: Actor,
-): Promise<OrganizationDeletionResult> {
+): Promise<{ mediaDeleted: number; mediaFailed: number }> {
   await closeOrganization(organizationId, actor);
 
   const teamRows = await db
@@ -118,5 +112,5 @@ export async function deleteOrganization(
     },
   });
 
-  return { teamCount: teamIds.length, mediaDeleted, mediaFailed };
+  return { mediaDeleted, mediaFailed };
 }

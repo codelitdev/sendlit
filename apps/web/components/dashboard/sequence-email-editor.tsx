@@ -8,7 +8,6 @@ import { EmailEditorScreen } from "@/components/dashboard/email-editor-screen";
 import { Loading } from "@/components/dashboard/loading";
 import { SendTestDialog } from "@/components/dashboard/send-test-dialog";
 import {
-  type DeliverySourceSelection,
   getEventDefinition,
   getSequence,
   listSendingOptions,
@@ -40,12 +39,6 @@ export function SequenceEmailEditor({
   }>();
   const [error, setError] = useState<string | null>(null);
   const [sendingOptions, setSendingOptions] = useState<SendingOption[]>([]);
-  const [deliverySource, setDeliverySource] = useState<DeliverySourceSelection | null>(
-    null,
-  );
-  const [viewInBrowser, setViewInBrowser] = useState(true);
-  // A broadcast's subject is its title; the API keeps the two in step.
-  const [isBroadcast, setIsBroadcast] = useState(false);
   const [savedSubject, setSavedSubject] = useState("");
   // The latest saved state, for "Unpublished changes" and Publish.
   const [sequence, setSequence] = useState<Sequence>();
@@ -67,9 +60,6 @@ export function SequenceEmailEditor({
       .then((sequence) => {
         latestSequence.current = sequence;
         setSequence(sequence);
-        setDeliverySource(sequence.deliverySource ?? null);
-        setViewInBrowser(sequence.viewInBrowser);
-        setIsBroadcast(sequence.type === "broadcast");
         // `{{ event.* }}`: the properties of the event that starts it.
         if (sequence.triggerType === "event:custom" && sequence.triggerData) {
           const name = sequence.triggerData;
@@ -109,16 +99,19 @@ export function SequenceEmailEditor({
   if (error) return <Banner>{error}</Banner>;
   if (!email || !sequence) return <Loading />;
 
+  // A broadcast's subject is its title; the API keeps the two in step.
+  const isBroadcast = sequence.type === "broadcast";
+
   return (
     <EmailEditorScreen
       exitFallbackHref={exitFallbackHref}
       purpose="marketing"
-      viewInBrowser={viewInBrowser}
+      viewInBrowser={sequence.viewInBrowser}
       extraVariables={eventVariables}
       subject={email.subject}
       onSubjectChange={(subject) => setEmail({ ...email, subject })}
       senderName={
-        sendingOptionFor(sendingOptions, deliverySource)?.fromName ?? undefined
+        sendingOptionFor(sendingOptions, sequence.deliverySource)?.fromName ?? undefined
       }
       initialContent={email.content}
       // While it's active, saving doesn't change what contacts get.
@@ -139,7 +132,7 @@ export function SequenceEmailEditor({
       actions={(saveContent) => (
         <>
           <SendTestDialog
-            sendingVia={sendingOptionFor(sendingOptions, deliverySource)}
+            sendingVia={sendingOptionFor(sendingOptions, sequence.deliverySource)}
             subject={email.subject}
             sequenceId={sequenceId}
             emailId={email.emailId}

@@ -18,8 +18,9 @@ import {
   teamMembers,
   teams,
 } from "../db/schema";
-import { transitionEspGrant } from "../delivery/queries";
+import { getTeamDeliverySetting, transitionEspGrant } from "../delivery/queries";
 import { normalizePostalAddress } from "../settings/general/address";
+import { getTeamSettingsRow } from "../settings/general/queries";
 
 export type Team = typeof teams.$inferSelect;
 export type TeamMember = typeof teamMembers.$inferSelect;
@@ -40,7 +41,7 @@ export async function getTeam(id: string): Promise<Team | null> {
 
 /** Public-id lookup — used at the outermost edges (auth header, route
  * params, provisioning) that speak the public `teamId`, never the internal
- * `id`. See `apps/api/AGENTS.md`/`SCHEMA_ID_REFACTOR_PLAN.md` Task B. */
+ * `id`. */
 export async function getTeamByTeamId(teamId: string): Promise<Team | null> {
   const [row] = await db.select().from(teams).where(eq(teams.teamId, teamId)).limit(1);
   return row ?? null;
@@ -154,18 +155,10 @@ export async function updateProvisionedTeam(
       await tx
         .update(espConfigTeamGrants)
         .set({
-          ...(input.sender?.fromName !== undefined
-            ? { fromName: input.sender.fromName }
-            : {}),
-          ...(input.sender?.replyTo !== undefined
-            ? { replyTo: input.sender.replyTo }
-            : {}),
-          ...(input.quota?.dailyLimit !== undefined
-            ? { dailyLimit: input.quota.dailyLimit }
-            : {}),
-          ...(input.quota?.monthlyLimit !== undefined
-            ? { monthlyLimit: input.quota.monthlyLimit }
-            : {}),
+          fromName: input.sender?.fromName,
+          replyTo: input.sender?.replyTo,
+          dailyLimit: input.quota?.dailyLimit,
+          monthlyLimit: input.quota?.monthlyLimit,
           updatedAt: new Date(),
         })
         .where(eq(espConfigTeamGrants.id, grant.id));
@@ -180,16 +173,33 @@ export async function updateProvisionedTeam(
 }
 
 export async function getProvisionedTeamView(team: Team) {
-  const [[general], [delivery]] = await Promise.all([
-    db.select().from(settings).where(eq(settings.teamId, team.id)).limit(1),
-    db
-      .select()
-      .from(teamDeliverySettings)
-      .where(eq(teamDeliverySettings.teamId, team.id))
-      .limit(1),
+  const [general, delivery] = await Promise.all([
+    getTeamSettingsRow(team.id),
+    getTeamDeliverySetting(team.id),
   ]);
-  return { team, general: general ?? null, delivery: delivery ?? null };
+  return { team, general, delivery };
 }
+
+type CreateTeamInput = {
+  organizationId: string;
+  creatorUserId?: string;
+  name: string;
+  externalId?: string;
+  provisioningRequestHash?: string;
+  sender?: { fromName?: string; replyTo?: string };
+  postalAddress?: PostalAddress;
+  delivery?: {
+    useOrganizationDefault?: boolean;
+    teamEspEnabled?: boolean;
+    teamCanChangeDefault?: boolean;
+  };
+  quota?: { dailyLimit?: number | null; monthlyLimit?: number | null };
+  createdBy?: {
+    type: "user" | "organization_key" | "system";
+    id?: string;
+  };
+  withDefaultApiKey?: boolean;
+};
 
 /**
  * Creates a team inside one organization. Human-created teams explicitly add
@@ -215,26 +225,7 @@ export async function createTeam({
   quota,
   createdBy,
   withDefaultApiKey = false,
-}: {
-  organizationId: string;
-  creatorUserId?: string;
-  name: string;
-  externalId?: string;
-  provisioningRequestHash?: string;
-  sender?: { fromName?: string; replyTo?: string };
-  postalAddress?: PostalAddress;
-  delivery?: {
-    useOrganizationDefault?: boolean;
-    teamEspEnabled?: boolean;
-    teamCanChangeDefault?: boolean;
-  };
-  quota?: { dailyLimit?: number | null; monthlyLimit?: number | null };
-  createdBy?: {
-    type: "user" | "organization_key" | "system";
-    id?: string;
-  };
-  withDefaultApiKey?: boolean;
-}): Promise<CreatedTeam> {
+}: CreateTeamInput): Promise<CreatedTeam> {
   return db.transaction(async (tx) => {
     await reserveTeamSlot(tx, organizationId);
     const [policy] = await tx
@@ -330,34 +321,14 @@ export async function createTeam({
  * own tenants may share an owner email — that would incorrectly merge them
  * into one team.
  */
-export async function findOrCreateTeamByExternalId({
-  organizationId,
-  externalId,
-  name,
-  provisioningRequestHash,
-  sender,
-  postalAddress,
-  delivery,
-  quota,
-  createdBy,
-}: {
-  organizationId: string;
-  externalId: string;
-  name: string;
-  provisioningRequestHash: string;
-  sender?: { fromName?: string; replyTo?: string };
-  postalAddress?: PostalAddress;
-  delivery?: {
-    useOrganizationDefault?: boolean;
-    teamEspEnabled?: boolean;
-    teamCanChangeDefault?: boolean;
-  };
-  quota?: { dailyLimit?: number | null; monthlyLimit?: number | null };
-  createdBy?: {
-    type: "organization_key" | "system";
-    id?: string;
-  };
-}): Promise<CreatedTeam> {
+export async function findOrCreateTeamByExternalId(
+  input: Omit<CreateTeamInput, "creatorUserId" | "withDefaultApiKey" | "createdBy"> & {
+    externalId: string;
+    provisioningRequestHash: string;
+    createdBy?: { type: "organization_key" | "system"; id?: string };
+  },
+): Promise<CreatedTeam> {
+  const { organizationId, externalId, provisioningRequestHash } = input;
   const existing = await getTeamByExternalId(organizationId, externalId);
   if (existing) {
     if (existing.provisioningRequestHash !== provisioningRequestHash) {
@@ -369,18 +340,7 @@ export async function findOrCreateTeamByExternalId({
   // Provisioning's response body is the consumer's only way to receive the
   // key, so this path always mints one (unlike other `createTeam` callers).
   try {
-    return await createTeam({
-      organizationId,
-      name,
-      externalId,
-      provisioningRequestHash,
-      sender,
-      postalAddress,
-      delivery,
-      quota,
-      createdBy,
-      withDefaultApiKey: true,
-    });
+    return await createTeam({ ...input, withDefaultApiKey: true });
   } catch (error: any) {
     if (error?.code !== "23505") throw error;
     const raced = await getTeamByExternalId(organizationId, externalId);
@@ -408,10 +368,7 @@ export async function archiveTeam(teamId: string): Promise<void> {
     .where(eq(teams.id, teamId))
     .limit(1);
   if (!team) return;
-  await db
-    .update(teams)
-    .set({ status: "archived", updatedAt: new Date() })
-    .where(eq(teams.id, teamId));
+  await setTeamSendingStatus(teamId, "archived");
   const [grant] = await db
     .select({ id: espConfigTeamGrants.id })
     .from(espConfigTeamGrants)

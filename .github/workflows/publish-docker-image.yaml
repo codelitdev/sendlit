@@ -42,7 +42,6 @@ jobs:
             type=raw,value=latest
 
       - name: Build and push API
-        id: docker_build_api
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -56,9 +55,6 @@ jobs:
           cache-from: type=gha,scope=api
           cache-to: type=gha,mode=max,scope=api
 
-      - name: Image digest (API)
-        run: echo "${{ steps.docker_build_api.outputs.digest }}"
-
       - name: Docker meta for Web app
         id: meta_web
         uses: docker/metadata-action@v5
@@ -69,7 +65,6 @@ jobs:
             type=raw,value=latest
 
       - name: Build and push Web app
-        id: docker_build_web
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -82,6 +77,3 @@ jobs:
           labels: ${{ steps.meta_web.outputs.labels }}
           cache-from: type=gha,scope=web
           cache-to: type=gha,mode=max,scope=web
-
-      - name: Image digest (Web app)
-        run: echo "${{ steps.docker_build_web.outputs.digest }}"

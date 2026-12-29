@@ -41,7 +41,7 @@ const { isRecipientSuppressed } = await import(
 const { seedTeamAndContact, truncateAll } = await import("../test/db");
 const { requestApp } = await import("../test/http");
 const { default: trackingRoutes } = await import("../tracking/routes");
-const { getTransactionalEmailById } = await import("../transactional/queries");
+const { getTransactionalEmailByTxeId } = await import("../transactional/queries");
 const { sendMail } = await import("./send");
 await import("./worker");
 type TestDb = import("../test/db").TestDb;
@@ -79,7 +79,6 @@ function job(transactionalEmailId: string, attemptsMade = 0): Job {
 async function queuedEmail(
   teamId: string,
   options: {
-    outboxId?: string | null;
     html?: string;
     trackOpens?: boolean;
     trackClicks?: boolean;
@@ -96,7 +95,7 @@ async function queuedEmail(
     .values({
       teamId,
       deliverySourceType: "team",
-      outboxId: options.outboxId === undefined ? esp.id : options.outboxId,
+      outboxId: esp.id,
       toEmail: "buyer@example.com",
       fromEmail: "sender@example.com",
       subject: "Hi",
@@ -114,7 +113,6 @@ async function queuedEmail(
 describe("mail worker transactional processing", () => {
   it("constructs a mail queue worker", () => {
     expect(workerQueueName).toBe("mail");
-    expect(processor).toBeInstanceOf(Function);
     expect(registeredEvents).toEqual(["failed", "stalled", "error"]);
   });
 
@@ -134,7 +132,7 @@ describe("mail worker transactional processing", () => {
         espConfigId: row.outboxId,
       }),
     );
-    await expect(getTransactionalEmailById(row.id)).resolves.toMatchObject({
+    await expect(getTransactionalEmailByTxeId(row.txeId)).resolves.toMatchObject({
       status: "sent",
     });
   });
@@ -169,7 +167,7 @@ describe("mail worker transactional processing", () => {
     expect(moveToDelayed.mock.calls[0][0]).toBeGreaterThanOrEqual(before + 60_000);
     expect(moveToDelayed.mock.calls[0][1]).toBe("token-1");
     // Even on what would be the final attempt, the row isn't failed.
-    await expect(getTransactionalEmailById(row.id)).resolves.toMatchObject({
+    await expect(getTransactionalEmailByTxeId(row.txeId)).resolves.toMatchObject({
       status: "queued",
     });
   });
@@ -199,7 +197,7 @@ describe("mail worker transactional processing", () => {
     const extra = await start(slow.team.id);
     await expect(extra.done).rejects.toBeInstanceOf(DelayedError);
     expect(extra.moveToDelayed).toHaveBeenCalledWith(expect.any(Number), "token-1");
-    await expect(getTransactionalEmailById(extra.row.id)).resolves.toMatchObject({
+    await expect(getTransactionalEmailByTxeId(extra.row.txeId)).resolves.toMatchObject({
       status: "queued",
     });
     await expect((await start(other.team.id)).done).resolves.toBeUndefined();
@@ -225,7 +223,7 @@ describe("mail worker transactional processing", () => {
 
     await expect(processor(job(row.id))).rejects.toBeInstanceOf(UnrecoverableError);
 
-    await expect(getTransactionalEmailById(row.id)).resolves.toMatchObject({
+    await expect(getTransactionalEmailByTxeId(row.txeId)).resolves.toMatchObject({
       status: "bounced",
       error: "mailbox unavailable",
     });
@@ -260,12 +258,12 @@ describe("mail worker transactional processing", () => {
       sendMailMock.mockRejectedValueOnce(error).mockRejectedValueOnce(error);
 
       await expect(processor(job(row.id))).rejects.toBe(error);
-      await expect(getTransactionalEmailById(row.id)).resolves.toMatchObject({
+      await expect(getTransactionalEmailByTxeId(row.txeId)).resolves.toMatchObject({
         status: "queued",
       });
       await expect(processor(job(row.id, 2))).rejects.toBe(error);
 
-      await expect(getTransactionalEmailById(row.id)).resolves.toMatchObject({
+      await expect(getTransactionalEmailByTxeId(row.txeId)).resolves.toMatchObject({
         status: "failed",
       });
       await expect(isRecipientSuppressed(team.id, row.toEmail)).resolves.toBe(false);
@@ -318,7 +316,7 @@ describe("mail worker transactional processing", () => {
     expect(clicked.status).toBe(302);
     expect(clicked.headers.location).toBe("https://example.com/receipt");
     await waitFor(async () =>
-      expect(await getTransactionalEmailById(row.id)).toMatchObject({
+      expect(await getTransactionalEmailByTxeId(row.txeId)).toMatchObject({
         openCount: 1,
         clickCount: 1,
       }),

@@ -26,7 +26,6 @@ const readOnly = { idempotentHint: true, openWorldHint: false };
 
 const WEB_ERROR_CODES = {
   400: "validation_failed",
-  404: "not_found",
   409: "conflict",
 } as const;
 
@@ -78,12 +77,7 @@ export const webTools = (): SendLitMcpTool[] => [
       const { sequenceId, ...input } = args;
       const sequence = await getSequenceBySequenceId(context.teamId, sequenceId);
       if (!sequence) return notFound();
-      return run(() =>
-        updateWebPublishing(
-          sequence,
-          input as Parameters<typeof updateWebPublishing>[1],
-        ),
-      );
+      return run(() => updateWebPublishing(sequence, input));
     },
   }),
 
@@ -113,12 +107,7 @@ export const webTools = (): SendLitMcpTool[] => [
     outputSchema: webSettingsSchema,
     annotations: { openWorldHint: false },
     async handler({ context, args }) {
-      return run(() =>
-        updateWebSettings(
-          context.teamId,
-          args as Parameters<typeof updateWebSettings>[1],
-        ),
-      );
+      return run(() => updateWebSettings(context.teamId, args));
     },
   }),
 
@@ -136,7 +125,7 @@ export const webTools = (): SendLitMcpTool[] => [
     }),
     annotations: readOnly,
     async handler({ context, args }) {
-      return listIssues(context.teamId, args as Parameters<typeof listIssues>[1]);
+      return listIssues(context.teamId, args);
     },
   }),
 

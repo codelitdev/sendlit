@@ -1,6 +1,8 @@
 import { billingPlanSchema } from "@sendlit/api-contract";
 import { z } from "zod";
 import { createApiKey, deleteApiKey, getApiKeysByTeamId } from "../../apikey/queries";
+import { getOrganizationEntitlements } from "../../billing/entitlements";
+import { usageForOrganization } from "../../billing/usage";
 import { getOrganizationMembership } from "../../organization/queries";
 import {
   archiveTeam,
@@ -86,10 +88,6 @@ export const teamTools = (): SendLitMcpTool[] => [
       // `context.teamId` is the internal id.
       const team = await getTeam(context.teamId);
       if (!team) return notFound();
-      const { usageForOrganization } = await import("../../billing/usage.js");
-      const { getOrganizationEntitlements } = await import(
-        "../../billing/entitlements.js"
-      );
       const [usage, entitlements] = await Promise.all([
         usageForOrganization(team.organizationId),
         getOrganizationEntitlements(team.organizationId),

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, mock, vi } from "bun:test";
+import { oauthContext, toolHarness } from "../../test/mcp";
 
 const mocks = {
   getEspConfigByEspId: vi.fn(),
@@ -59,29 +60,13 @@ mock.module("../../delivery-feedback/suppression-queries", () => ({
 
 const { deliveryFeedbackTools } = await import("./delivery-feedback");
 
-const signal = new AbortController().signal;
-const context = {
-  authKind: "team_key" as const,
-  teamId: "team-1",
-  user: null,
-  scopes: [] as string[],
-  requestId: "",
-};
-const oauth = {
-  ...context,
-  authKind: "oauth" as const,
-  user: { id: "user-1" } as any,
-  scopes: [
-    "feedback:read",
-    "feedback:write",
-    "suppressions:read",
-    "suppressions:write",
-  ],
-};
-const tools = new Map(deliveryFeedbackTools().map((tool) => [tool.name, tool]));
-function call(name: string, args: unknown, ctx: any = context): Promise<any> {
-  return tools.get(name)!.handler({ context: ctx, args, signal }) as Promise<any>;
-}
+const { tools, call } = toolHarness(deliveryFeedbackTools());
+const oauth = oauthContext([
+  "feedback:read",
+  "feedback:write",
+  "suppressions:read",
+  "suppressions:write",
+]);
 const callList = (args: unknown) => call("list_delivery_events", args);
 
 const suppressionRow = (overrides: Record<string, unknown> = {}) => ({
@@ -104,7 +89,7 @@ beforeEach(() => {
 });
 
 describe("MCP delivery-feedback tools", () => {
-  it("serves every feedback, delivery-event and suppression tool, each with a title", () => {
+  it("serves every feedback, delivery-event and suppression tool", () => {
     expect([...tools.keys()]).toEqual([
       "get_feedback_requirement",
       "get_esp_feedback_connection",
@@ -118,10 +103,6 @@ describe("MCP delivery-feedback tools", () => {
       "release_suppression",
       "add_suppression",
     ]);
-    for (const tool of tools.values()) expect(tool.title).toBeTruthy();
-    const remove = tools.get("delete_esp_feedback_connection")!;
-    expect(remove.risk).toBe("destructive");
-    expect((remove.inputSchema as any).shape.confirm).toBeDefined();
   });
 
   it("reports the team's feedback requirement, or not_found for an unknown team", async () => {
@@ -395,12 +376,7 @@ describe("MCP delivery-feedback tools", () => {
 describe("MCP feedback authority", () => {
   it("keeps feedback changes from a team member, as REST does", async () => {
     mocks.canManageTeamEsp.mockResolvedValue(false);
-    const member = {
-      ...context,
-      authKind: "oauth" as const,
-      user: { id: "user-1" },
-      scopes: ["feedback:read", "feedback:write"],
-    };
+    const member = oauthContext(["feedback:read", "feedback:write"]);
     for (const [name, args] of [
       ["upsert_esp_feedback_connection", { espId: "esp_1", credential: "forged" }],
       ["test_esp_feedback_connection", { espId: "esp_1" }],

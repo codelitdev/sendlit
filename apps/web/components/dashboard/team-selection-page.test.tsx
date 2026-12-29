@@ -9,13 +9,6 @@ const mocks = {
 };
 
 mock.module("@/lib/api", () => ({
-  ApiError: class ApiError extends Error {
-    status: number;
-    constructor(status: number, message: string) {
-      super(message);
-      this.status = status;
-    }
-  },
   listTeams: mocks.listTeams,
   createTeam: mocks.createTeam,
 }));

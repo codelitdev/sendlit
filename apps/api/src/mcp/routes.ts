@@ -138,7 +138,6 @@ export function createMcpRoutes(): Router {
           return;
         }
         if (sendlitKey) headers["x-api-key"] = sendlitKey;
-        headers["x-request-id"] = String(res.locals.requestId ?? "");
 
         const controller = new AbortController();
         res.once("close", () => {
@@ -153,15 +152,6 @@ export function createMcpRoutes(): Router {
           }),
         );
 
-        for (const [name, value] of Object.entries(result.headers))
-          res.setHeader(name, value);
-        const allowed = res.getHeader("Access-Control-Allow-Headers");
-        if (allowed) {
-          res.setHeader(
-            "Access-Control-Allow-Headers",
-            `${allowed}, ${SENDLIT_CORS_HEADERS}`,
-          );
-        }
         if (result.status === 401) {
           // Spec-compliant MCP clients discover OAuth from this challenge.
           res.setHeader(
@@ -169,9 +159,14 @@ export function createMcpRoutes(): Router {
             `Bearer resource_metadata="${mcpProtectedResourceMetadataUrl}"`,
           );
         }
-        res.status(result.status);
-        if (result.body === null) res.end();
-        else res.json(result.body);
+        const allowed = result.headers["Access-Control-Allow-Headers"];
+        sendKitResponse(res, {
+          ...result,
+          headers: {
+            ...result.headers,
+            "Access-Control-Allow-Headers": `${allowed}, ${SENDLIT_CORS_HEADERS}`,
+          },
+        });
 
         // Arguments, credentials, message content and results stay out of logs.
         logger.info(

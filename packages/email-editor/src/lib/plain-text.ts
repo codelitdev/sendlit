@@ -19,7 +19,6 @@ export function renderEmailToPlainText(html: string): string {
       { selector: "h4", options: { uppercase: false } },
       { selector: "h5", options: { uppercase: false } },
       { selector: "h6", options: { uppercase: false } },
-      { selector: "table", format: "block" },
       { selector: "tr", format: "block" },
       { selector: "td", format: "block" },
       { selector: "th", format: "block" },

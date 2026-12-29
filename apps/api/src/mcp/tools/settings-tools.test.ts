@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, mock, vi } from "bun:test";
+import { oauthContext, toolHarness } from "../../test/mcp";
 
 const mocks = {
   getTrackingDomain: vi.fn(),
@@ -45,19 +46,7 @@ mock.module("../../services/rate-counter", () => ({
 const { trackingDomainTools } = await import("./tracking-domain");
 const { reputationTools } = await import("./reputation");
 
-const signal = new AbortController().signal;
-const context = {
-  authKind: "team_key" as const,
-  teamId: "team-1",
-  user: null,
-  scopes: [] as string[],
-  requestId: "",
-};
-const tools = new Map(
-  [...trackingDomainTools(), ...reputationTools()].map((tool) => [tool.name, tool]),
-);
-const call = (name: string, args: Record<string, unknown> = {}, ctx: any = context) =>
-  tools.get(name)!.handler({ context: ctx, args, signal }) as Promise<any>;
+const { call } = toolHarness([...trackingDomainTools(), ...reputationTools()]);
 
 beforeEach(() => {
   for (const fn of Object.values(mocks)) fn.mockReset();
@@ -100,7 +89,7 @@ describe("MCP tracking domain tools", () => {
   });
 
   it("needs settings:write over OAuth", async () => {
-    const oauth = { ...context, authKind: "oauth", scopes: ["settings:read"] };
+    const oauth = oauthContext(["settings:read"]);
     await expect(
       call("set_tracking_domain", { domain: null }, oauth),
     ).resolves.toMatchObject({
@@ -112,12 +101,7 @@ describe("MCP tracking domain tools", () => {
 describe("MCP reputation tools", () => {
   it("keeps connecting and disconnecting accounts from a team member, as REST does", async () => {
     mocks.isTeamAdminOrKey.mockResolvedValue(false);
-    const member = {
-      ...context,
-      authKind: "oauth" as const,
-      user: { id: "user-1" },
-      scopes: ["settings:read", "settings:write"],
-    };
+    const member = oauthContext(["settings:read", "settings:write"]);
     for (const [name, args] of [
       ["connect_google_postmaster", {}],
       ["disconnect_google_postmaster", { confirm: true }],

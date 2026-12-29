@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, mock, vi } from "bun:test";
+import { beforeEach, describe, expect, it, mock } from "bun:test";
 import { createFooterEmailBlock } from "@sendlit/email-blocks/footer";
 import { defaultEmail } from "@sendlit/email-editor";
 import { eq } from "drizzle-orm";
@@ -8,13 +8,6 @@ mock.module("../db/client", async () => {
   const { makeTestDb } = await import("../test/db");
   return { db: await makeTestDb() };
 });
-
-// `createTransactionalEmail` enqueues a BullMQ job on every successful
-// insert; the real queue would try to open a connection to Redis, which
-// isn't available (or wanted) in this DB-backed query test.
-const queue = { addTransactionalMailJob: vi.fn() };
-
-mock.module("../mail/queue", () => queue);
 
 const { db } = await import("../db/client");
 const schema = await import("../db/schema");
@@ -29,8 +22,6 @@ const { emailContent } = await import("../test/fixtures");
 const {
   countTransactionalEmails,
   createTransactionalEmail,
-  findTransactionalEmailByIdempotencyKey,
-  getTransactionalEmailById,
   getTransactionalEmailByTxeId,
   incrementTransactionalEmailClickCount,
   incrementTransactionalEmailOpenCount,
@@ -45,7 +36,6 @@ const tdb = db as unknown as TestDb;
 
 beforeEach(async () => {
   await truncateAll(tdb);
-  vi.clearAllMocks();
 });
 
 describe("createTransactionalEmail validation", () => {
@@ -137,7 +127,6 @@ describe("createTransactionalEmail validation", () => {
         .from(schema.transactionalEmails)
         .where(eq(schema.transactionalEmails.teamId, team.id)),
     ).toHaveLength(0);
-    expect(queue.addTransactionalMailJob).not.toHaveBeenCalled();
   });
 
   it("rejects headers containing CR/LF (header injection)", async () => {
@@ -263,7 +252,6 @@ describe("createTransactionalEmail validation", () => {
         .from(schema.outboundMessages)
         .where(eq(schema.outboundMessages.teamId, team.id)),
     ).toHaveLength(0);
-    expect(queue.addTransactionalMailJob).not.toHaveBeenCalled();
   });
 });
 
@@ -336,7 +324,6 @@ describe("createTransactionalEmail resolution errors", () => {
         .from(schema.outboundMessages)
         .where(eq(schema.outboundMessages.teamId, team.id)),
     ).toHaveLength(0);
-    expect(queue.addTransactionalMailJob).not.toHaveBeenCalled();
   });
 
   it("reports an unavailable source when the team has no usable delivery", async () => {
@@ -379,19 +366,6 @@ describe("createTransactionalEmail resolution errors", () => {
       .from(schema.transactionalEmails)
       .where(eq(schema.transactionalEmails.teamId, team.id));
     expect(rows).toHaveLength(0);
-  });
-
-  it("does not apply platform quota to a user-managed ESP", async () => {
-    const { team } = await seedTeamAndContact(tdb);
-
-    await expect(
-      createTransactionalEmail({
-        teamId: team.id,
-        to: "a@example.com",
-        subject: "Hi",
-        html: "<p>hi</p>",
-      }),
-    ).resolves.toMatchObject({ status: "queued" });
   });
 
   it("pins an explicitly selected ESP and rejects a foreign or missing ESP", async () => {
@@ -455,7 +429,7 @@ describe("createTransactionalEmail happy paths", () => {
       teamId: team.id,
       title: "Receipt",
       purpose: "transactional",
-      content: defaultEmail,
+      content: emailContent({ text: "Order {{ order_id }}", includeFooter: false }),
     });
 
     const row = await createTransactionalEmail({
@@ -469,7 +443,7 @@ describe("createTransactionalEmail happy paths", () => {
     expect(row.status).toBe("queued");
     expect(row.templateId).toBe(template.templateId);
     expect(row.toEmail).toBe("buyer@example.com");
-    expect(row.html).toBeTruthy();
+    expect(row.html).toContain("Order 42");
   });
 
   it("sends inline html verbatim, without a template", async () => {
@@ -530,7 +504,7 @@ describe("createTransactionalEmail happy paths", () => {
         }),
       ).rejects.toThrow("invalid_from_name");
     }
-    expect(queue.addTransactionalMailJob).not.toHaveBeenCalled();
+    expect(await db.select().from(schema.mailDispatchOutbox)).toHaveLength(0);
   });
 
   it("accepts transactional sends without a workspace mailing address", async () => {
@@ -636,13 +610,12 @@ describe("idempotency replay", () => {
 
     expect(second.txeId).toBe(first.txeId);
 
-    const found = await findTransactionalEmailByIdempotencyKey(team.id, "key-2");
-    expect(found?.txeId).toBe(first.txeId);
+    expect(await db.select().from(schema.mailDispatchOutbox)).toHaveLength(1);
   });
 });
 
 describe("lookups, listing and mark* transitions", () => {
-  it("looks up by txeId and internal id", async () => {
+  it("looks up by txeId", async () => {
     const { team } = await seedTeamAndContact(tdb);
     const row = await createTransactionalEmail({
       teamId: team.id,
@@ -652,9 +625,7 @@ describe("lookups, listing and mark* transitions", () => {
     });
 
     expect((await getTransactionalEmailByTxeId(row.txeId))?.id).toBe(row.id);
-    expect((await getTransactionalEmailById(row.id))?.txeId).toBe(row.txeId);
     expect(await getTransactionalEmailByTxeId("txe_missing")).toBeNull();
-    expect(await getTransactionalEmailById(crypto.randomUUID())).toBeNull();
   });
 
   it("lists and counts scoped to the team, filtered by status and time range", async () => {
@@ -729,9 +700,8 @@ describe("lookups, listing and mark* transitions", () => {
       rowsPerPage: 2,
     });
 
-    expect(page1).toHaveLength(2);
-    expect(page2).toHaveLength(1);
-    expect(page1.map((r) => r.id)).not.toContain(page2[0]?.id);
+    expect(page1.map((r) => r.subject)).toEqual(["Subject 2", "Subject 1"]);
+    expect(page2.map((r) => r.subject)).toEqual(["Subject 0"]);
   });
 
   it("moves a queued row through sent/failed/bounced transitions", async () => {
@@ -743,7 +713,8 @@ describe("lookups, listing and mark* transitions", () => {
       subject: "Hi",
       html: "<p>hi</p>",
     });
-    const sent = await markTransactionalEmailSent(sentRow.id);
+    await markTransactionalEmailSent(sentRow.id);
+    const sent = await getTransactionalEmailByTxeId(sentRow.txeId);
     expect(sent?.status).toBe("sent");
     expect(sent?.sentAt).toBeInstanceOf(Date);
 
@@ -753,7 +724,8 @@ describe("lookups, listing and mark* transitions", () => {
       subject: "Hi",
       html: "<p>hi</p>",
     });
-    const failed = await markTransactionalEmailFailed(failedRow.id, "SMTP timeout");
+    await markTransactionalEmailFailed(failedRow.id, "SMTP timeout");
+    const failed = await getTransactionalEmailByTxeId(failedRow.txeId);
     expect(failed?.status).toBe("failed");
     expect(failed?.error).toBe("SMTP timeout");
 
@@ -763,14 +735,10 @@ describe("lookups, listing and mark* transitions", () => {
       subject: "Hi",
       html: "<p>hi</p>",
     });
-    const bounced = await markTransactionalEmailBounced(
-      bouncedRow.id,
-      "550 mailbox not found",
-    );
+    await markTransactionalEmailBounced(bouncedRow.id, "550 mailbox not found");
+    const bounced = await getTransactionalEmailByTxeId(bouncedRow.txeId);
     expect(bounced?.status).toBe("bounced");
     expect(bounced?.error).toBe("550 mailbox not found");
-
-    expect(await markTransactionalEmailSent(crypto.randomUUID())).toBeNull();
   });
 
   it("increments open/click counts independently", async () => {

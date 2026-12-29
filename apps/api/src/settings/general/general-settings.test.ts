@@ -26,8 +26,8 @@ const { seedTeamAndContact, TEST_POSTAL_ADDRESS, truncateAll } = await import(
 );
 type TestDb = import("../../test/db").TestDb;
 const { requestApp } = await import("../../test/http");
-const { assertMailingAddressConfigured, mailingAddressText, normalizePostalAddress } =
-  await import("./queries");
+const { mailingAddressText, normalizePostalAddress } = await import("./address");
+const { assertMailingAddressConfigured } = await import("./queries");
 const { default: generalRoutes } = await import("./routes");
 
 const tdb = db as unknown as TestDb;

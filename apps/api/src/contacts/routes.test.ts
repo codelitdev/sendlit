@@ -60,10 +60,8 @@ describe("GET /contacts/export", () => {
     mocks.streamContactsCsv.mockResolvedValue(
       Readable.from(["email\r\n", "a@x.com\r\n"]),
     );
-    const app = express();
-    app.use(contactRoutes);
 
-    const response = await requestApp(app, "/contacts/export");
+    const response = await requestApp(appWithJson(), "/contacts/export");
 
     expect(response.status).toBe(200);
     expect(String(response.headers["content-type"])).toContain("text/csv");
@@ -76,10 +74,8 @@ describe("GET /contacts/export", () => {
     mocks.streamContactsCsv.mockRejectedValue(
       new ContactExportError("export_too_many_custom_fields"),
     );
-    const app = express();
-    app.use(contactRoutes);
 
-    const response = await requestApp(app, "/contacts/export");
+    const response = await requestApp(appWithJson(), "/contacts/export");
 
     expect(response.status).toBe(400);
     expect(response.json<unknown>()).toEqual({
@@ -189,13 +185,9 @@ describe("GET /contacts/:contactId/consent", () => {
     const queries = await import("./queries");
     (queries.createContact as any).mockResolvedValue(created);
 
-    await requestApp(appWithJson(), "/contacts", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        email: "a@example.com",
-        consent: { source: "checkout", wording: "News please", actor: "contact" },
-      }),
+    await post("/contacts", {
+      email: "a@example.com",
+      consent: { source: "checkout", wording: "News please", actor: "contact" },
     });
     expect(queries.createContact).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -211,19 +203,14 @@ describe("GET /contacts/:contactId/consent", () => {
       }),
     );
 
-    await requestApp(appWithJson(), "/contacts", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email: "b@example.com", subscribed: false }),
-    });
+    await post("/contacts", { email: "b@example.com", subscribed: false });
     expect(queries.createContact).toHaveBeenLastCalledWith(
       expect.objectContaining({ email: "b@example.com", subscribed: false }),
     );
 
-    const bad = await requestApp(appWithJson(), "/contacts", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email: "a@example.com", consent: { source: "Not OK!" } }),
+    const bad = await post("/contacts", {
+      email: "a@example.com",
+      consent: { source: "Not OK!" },
     });
     expect(bad.status).toBe(400);
   });

@@ -58,7 +58,6 @@ type BoundaryCase = {
   name: string;
   router: Router;
   ownPath: string;
-  expectedAuth: number;
   expectedTeam: number;
 };
 
@@ -67,112 +66,96 @@ const cases: BoundaryCase[] = [
     name: "contacts",
     router: contactsRoutes,
     ownPath: "/contacts",
-    expectedAuth: 1,
     expectedTeam: 1,
   },
   {
     name: "segments",
     router: segmentsRoutes,
     ownPath: "/segments",
-    expectedAuth: 1,
     expectedTeam: 1,
   },
   {
     name: "media",
     router: mediaRoutes,
     ownPath: "/media",
-    expectedAuth: 1,
     expectedTeam: 1,
   },
   {
     name: "templates",
     router: templatesRoutes,
     ownPath: "/templates",
-    expectedAuth: 1,
     expectedTeam: 1,
   },
   {
     name: "system templates",
     router: templatesRoutes,
     ownPath: "/system-templates",
-    expectedAuth: 1,
     expectedTeam: 0,
   },
   {
     name: "sequences",
     router: sequencesRoutes,
     ownPath: "/sequences",
-    expectedAuth: 1,
     expectedTeam: 1,
   },
   {
     name: "transactional email",
     router: transactionalRoutes,
     ownPath: "/emails",
-    expectedAuth: 1,
     expectedTeam: 1,
   },
   {
     name: "legacy ESP settings",
     router: espRoutes,
     ownPath: "/settings/esp",
-    expectedAuth: 1,
     expectedTeam: 1,
   },
   {
     name: "ESP collection",
     router: espRoutes,
     ownPath: "/settings/esps",
-    expectedAuth: 1,
     expectedTeam: 1,
   },
   {
     name: "general settings",
     router: generalSettingsRoutes,
     ownPath: "/settings/general",
-    expectedAuth: 1,
     expectedTeam: 1,
   },
   {
     name: "overview",
     router: overviewRoutes,
     ownPath: "/overview",
-    expectedAuth: 1,
     expectedTeam: 1,
   },
   {
     name: "feedback settings",
     router: feedbackRoutes,
     ownPath: "/settings/esps/esp_1/feedback",
-    expectedAuth: 1,
     expectedTeam: 1,
   },
   {
     name: "delivery events",
     router: deliveryEventsRoutes,
     ownPath: "/delivery-events",
-    expectedAuth: 1,
     expectedTeam: 1,
   },
   {
     name: "suppressions",
     router: suppressionsRoutes,
     ownPath: "/suppressions",
-    expectedAuth: 1,
     expectedTeam: 1,
   },
   {
     name: "team management",
     router: teamRoutes,
     ownPath: "/teams",
-    expectedAuth: 1,
     expectedTeam: 0,
   },
   {
     name: "provisioning",
     router: provisioningRoutes,
     ownPath: "/provisioning/teams",
-    expectedAuth: 1,
     expectedTeam: 0,
   },
 ];
@@ -205,13 +188,13 @@ describe("domain router middleware boundaries", () => {
 
   it.each(cases)(
     "$name applies only its intended auth layers",
-    async ({ router, ownPath, expectedAuth, expectedTeam }) => {
+    async ({ router, ownPath, expectedTeam }) => {
       const response = await requestApp(probeApp(router), ownPath, {
         method: "OPTIONS",
       });
 
       expect(response.status).toBeLessThan(400);
-      expect(middlewareCalls.auth).toHaveBeenCalledTimes(expectedAuth);
+      expect(middlewareCalls.auth).toHaveBeenCalledTimes(1);
       expect(middlewareCalls.team).toHaveBeenCalledTimes(expectedTeam);
     },
   );

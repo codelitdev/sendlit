@@ -49,6 +49,14 @@ function app() {
   return instance;
 }
 
+function renameTag(tag: string, name: string) {
+  return requestApp(app(), `/tags/${tag}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+}
+
 async function addContact(teamId: string, tags: string[]) {
   const [row] = await tdb
     .insert(schema.contacts)
@@ -218,11 +226,7 @@ describe("tag routes", () => {
     requestTeam.id = team.id;
 
     const remove = await requestApp(app(), "/tags/missing", { method: "DELETE" });
-    const rename = await requestApp(app(), "/tags/missing", {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "found" }),
-    });
+    const rename = await renameTag("missing", "found");
 
     expect(remove.status).toBe(404);
     expect(rename.status).toBe(404);
@@ -234,11 +238,7 @@ describe("tag routes", () => {
       await seedReferences();
     requestTeam.id = team.id;
 
-    const response = await requestApp(app(), "/tags/vip", {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "  gold  " }),
-    });
+    const response = await renameTag("vip", "  gold  ");
 
     expect(response.status).toBe(200);
     expect(response.json<object>()).toEqual({
@@ -292,11 +292,7 @@ describe("tag routes", () => {
     const { team, contact } = await seedReferences();
     requestTeam.id = team.id;
 
-    const response = await requestApp(app(), "/tags/vip", {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "beta" }),
-    });
+    const response = await renameTag("vip", "beta");
 
     expect(response.status).toBe(200);
     const [merged] = await tdb
@@ -312,11 +308,7 @@ describe("tag routes", () => {
     const { team } = await seedReferences();
     requestTeam.id = team.id;
 
-    const response = await requestApp(app(), "/tags/vip", {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "vip" }),
-    });
+    const response = await renameTag("vip", "vip");
 
     expect(response.status).toBe(400);
     expect(response.json<object>()).toEqual({ error: "tag_unchanged" });

@@ -1,7 +1,6 @@
 import { postalAddressSchema } from "@sendlit/api-contract";
 import { z } from "zod";
 import {
-  type GeneralSettings,
   getGeneralSettings,
   POSTAL_COUNTRY_INVALID,
   upsertGeneralSettings,
@@ -10,13 +9,6 @@ import type { SendLitMcpTool } from "../context";
 import { dedicatedTool } from "../tool";
 import { toolError } from "./responses";
 import { generalSettingsSchema } from "./schemas";
-
-function toPublicShape(settings: GeneralSettings) {
-  return {
-    postalAddress: settings.postalAddress,
-    updatedAt: settings.updatedAt,
-  };
-}
 
 export const generalSettingsTools = (): SendLitMcpTool[] => [
   dedicatedTool({
@@ -30,7 +22,7 @@ export const generalSettingsTools = (): SendLitMcpTool[] => [
     outputSchema: generalSettingsSchema,
     annotations: { idempotentHint: true, openWorldHint: false },
     async handler({ context }) {
-      return toPublicShape(await getGeneralSettings(context.teamId));
+      return getGeneralSettings(context.teamId);
     },
   }),
 
@@ -53,7 +45,7 @@ export const generalSettingsTools = (): SendLitMcpTool[] => [
     annotations: { openWorldHint: false },
     async handler({ context, args }) {
       try {
-        return toPublicShape(await upsertGeneralSettings(context.teamId, args));
+        return await upsertGeneralSettings(context.teamId, args);
       } catch (err) {
         if (!(err instanceof Error) || err.message !== POSTAL_COUNTRY_INVALID)
           throw err;

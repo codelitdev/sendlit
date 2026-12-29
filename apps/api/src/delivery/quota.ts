@@ -380,6 +380,10 @@ export type QuotaWindow = {
 
 export type TeamQuotaUsage = { day: QuotaWindow; month: QuotaWindow };
 
+export function serializeQuotaWindow(window: QuotaWindow) {
+  return { ...window, resetsAt: window.resetsAt.toISOString() };
+}
+
 function quotaWindow(
   bucket: { acceptedCount: number; reservedCount: number } | undefined,
   limit: number | null,

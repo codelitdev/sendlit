@@ -19,14 +19,12 @@ const migrationsFolder = path.resolve(import.meta.dir, "../../drizzle");
 const lockfile = path.resolve(import.meta.dir, "../../../../bun.lock");
 const cacheFolder = path.resolve(import.meta.dir, "../../node_modules/.cache/test-db");
 
-/** The postal address every seeded team has; its footer text is
- * `TEST_MAILING_ADDRESS`. */
+/** The postal address every seeded team has. */
 export const TEST_POSTAL_ADDRESS = {
   line1: "1 Test St",
   city: "Testville",
   country: "US",
 };
-export const TEST_MAILING_ADDRESS = "1 Test St\nTestville\nUnited States";
 
 /**
  * An in-memory Postgres (PGlite) with the real drizzle migrations applied, so
@@ -149,6 +147,26 @@ export async function truncateAll(db: Awaited<ReturnType<typeof makeTestDb>>) {
   await db.delete(schema.user);
 }
 
+/** Inserts a Better Auth user with a unique id and email. */
+export async function seedUser(
+  db: TestDb,
+  values: Partial<typeof schema.user.$inferInsert> = {},
+) {
+  const [row] = await db
+    .insert(schema.user)
+    .values({
+      id: crypto.randomUUID(),
+      name: "Test owner",
+      email: `user-${crypto.randomUUID()}@example.com`,
+      emailVerified: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      ...values,
+    })
+    .returning();
+  return row;
+}
+
 /**
  * Seeds the minimal object graph most automation tests need: a Better Auth
  * user, organization, team (with a team-owned default ESP), and one contact.
@@ -159,29 +177,17 @@ export async function seedTeamAndContact(
   db: Awaited<ReturnType<typeof makeTestDb>>,
   overrides: {
     account?: Partial<typeof schema.user.$inferInsert>;
-    organization?: Partial<typeof schema.organizations.$inferInsert>;
     team?: Partial<typeof schema.teams.$inferInsert>;
     contact?: Partial<typeof schema.contacts.$inferInsert>;
     espConfig?: Partial<typeof schema.espConfigs.$inferInsert>;
     settings?: Partial<typeof schema.settings.$inferInsert>;
   } = {},
 ) {
-  const [account] = await db
-    .insert(schema.user)
-    .values({
-      id: crypto.randomUUID(),
-      name: "Test owner",
-      email: `owner-${crypto.randomUUID()}@example.com`,
-      emailVerified: true,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      ...overrides.account,
-    })
-    .returning();
+  const account = await seedUser(db, overrides.account);
 
   const [organization] = await db
     .insert(schema.organizations)
-    .values({ name: "Test organization", ...overrides.organization })
+    .values({ name: "Test organization" })
     .returning();
   await db.insert(schema.organizationMembers).values({
     organizationId: organization.id,

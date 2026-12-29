@@ -152,3 +152,7 @@ export const teamQuotaUsageSchema = z.object({
 export const provisionedTeamUsageSchema = teamQuotaUsageSchema.extend({
   health: teamHealthSchema,
 });
+
+export type ApiKey = z.infer<typeof apiKeySchema>;
+export type CreatedApiKey = z.infer<typeof createdApiKeySchema>;
+export type TeamHealth = z.infer<typeof teamHealthSchema>;

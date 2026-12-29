@@ -12,18 +12,19 @@ import type { makeTestDb } from "./db";
  */
 export function emailContent({
   text = "Hello {{ subscriber.name }}!",
-  linkUrl = "https://example.com/offer",
   includeFooter = true,
 }: {
   text?: string;
-  linkUrl?: string;
   includeFooter?: boolean;
 } = {}) {
   return {
     ...defaultEmail,
     content: [
       { blockType: "text", settings: { content: text } },
-      { blockType: "link", settings: { text: "Click me", url: linkUrl } },
+      {
+        blockType: "link",
+        settings: { text: "Click me", url: "https://example.com/offer" },
+      },
       ...(includeFooter ? [createFooterEmailBlock()] : []),
     ],
   };

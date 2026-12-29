@@ -3,6 +3,8 @@
 import { Loader } from "@codelitdev/design-system";
 import { ImageIcon, Search, Upload } from "lucide-react";
 import { type ChangeEvent, type DragEvent, useEffect, useRef, useState } from "react";
+import { Banner } from "@/components/dashboard/banner";
+import { Loading } from "@/components/dashboard/loading";
 import { useMaxUploadSizeBytes } from "@/components/dashboard/max-upload-size-context";
 import { Button } from "@/components/ui/codelit/button";
 import {
@@ -43,7 +45,6 @@ interface UnsplashPhoto {
 interface EmailImageUploadDialogProps {
   acceptedMimeTypes?: string[];
   description?: string;
-  disabled?: boolean;
   onSelect: (image: SelectedImage) => void;
   open: boolean;
   setOpen: (value: boolean) => void;
@@ -57,7 +58,6 @@ function getUploadedImageSrc(media: Record<string, string>) {
 export function EmailImageUploadDialog({
   acceptedMimeTypes = ["image/jpeg", "image/png", "image/gif", "image/webp"],
   description = "Upload or choose an image for this email.",
-  disabled = false,
   onSelect,
   open,
   setOpen,
@@ -102,9 +102,7 @@ export function EmailImageUploadDialog({
     setOpen(false);
   };
 
-  const isValidMimeType = (mimeType: string) =>
-    mimeType.startsWith("image/") &&
-    (acceptedMimeTypes.length === 0 || acceptedMimeTypes.includes(mimeType));
+  const isValidMimeType = (mimeType: string) => acceptedMimeTypes.includes(mimeType);
 
   const handleFileValidation = (selectedFile: File) => {
     if (!isValidMimeType(selectedFile.type)) {
@@ -155,7 +153,7 @@ export function EmailImageUploadDialog({
 
     setUploadError("");
     const media = await uploadFile(file, {
-      caption: caption || "",
+      caption,
       type: "email-image",
     });
     const src = getUploadedImageSrc(media);
@@ -268,8 +266,7 @@ export function EmailImageUploadDialog({
     }
   }, [open, activeTab]);
 
-  const acceptAttribute =
-    acceptedMimeTypes.length > 0 ? acceptedMimeTypes.join(",") : undefined;
+  const acceptAttribute = acceptedMimeTypes.join(",");
 
   return (
     <Dialog
@@ -283,9 +280,7 @@ export function EmailImageUploadDialog({
         }
       }}
     >
-      <DialogTrigger asChild disabled={disabled}>
-        {children}
-      </DialogTrigger>
+      <DialogTrigger asChild>{children}</DialogTrigger>
 
       <DialogContent className="max-w-2xl" showCloseButton={!isUploading}>
         <DialogHeader>
@@ -293,7 +288,7 @@ export function EmailImageUploadDialog({
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
 
-        <Tabs defaultValue="upload" value={activeTab} onValueChange={setActiveTab}>
+        <Tabs value={activeTab} onValueChange={setActiveTab}>
           <TabsList className="grid w-full grid-cols-3">
             <TabsTrigger value="upload">Upload</TabsTrigger>
             <TabsTrigger value="media">Your Media</TabsTrigger>
@@ -371,11 +366,7 @@ export function EmailImageUploadDialog({
               />
             </div>
 
-            {uploadError ? (
-              <p className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-                {uploadError}
-              </p>
-            ) : null}
+            {uploadError && <Banner>{uploadError}</Banner>}
 
             {isUploading ? (
               <div className="space-y-3 rounded-lg border border-muted bg-muted/30 p-4">
@@ -415,22 +406,10 @@ export function EmailImageUploadDialog({
               </Button>
             </div>
 
-            {mediaError ? (
-              <p className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-                {mediaError}
-              </p>
-            ) : null}
+            {mediaError && <Banner>{mediaError}</Banner>}
 
             {loadingMedia ? (
-              <div className="grid grid-cols-3 gap-3">
-                {Array.from({ length: 6 }).map((_, index) => (
-                  <div
-                    // biome-ignore lint/suspicious/noArrayIndexKey: static loading-skeleton placeholders with no data identity
-                    key={index}
-                    className="aspect-square rounded-md bg-muted"
-                  />
-                ))}
-              </div>
+              <Loading className="min-h-48" />
             ) : mediaItems.length ? (
               <div className="grid max-h-80 grid-cols-3 gap-3 overflow-y-auto pr-1">
                 {mediaItems.map((item) => (
@@ -545,11 +524,7 @@ export function EmailImageUploadDialog({
                 </div>
               </>
             )}
-            {unsplashError ? (
-              <p className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-                {unsplashError}
-              </p>
-            ) : null}
+            {unsplashError && <Banner>{unsplashError}</Banner>}
           </TabsContent>
         </Tabs>
 

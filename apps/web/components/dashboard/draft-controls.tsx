@@ -63,7 +63,6 @@ function useDraftDialogs({
         pendingLabel="Discarding…"
         onConfirm={async () => {
           onChange(await discardSequenceChanges(sequence.sequenceId, emailIds));
-          setDiscarding(false);
           toast.success("Unpublished changes discarded.");
         }}
       />

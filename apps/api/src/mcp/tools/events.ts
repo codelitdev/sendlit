@@ -11,7 +11,7 @@ import {
   updateEventDefinitionBodySchema,
 } from "@sendlit/api-contract";
 import { z } from "zod";
-import { consentContextFor } from "../../contacts/consent-context";
+import { mcpConsentContext } from "../../contacts/consent-context";
 import { getContactByContactId } from "../../contacts/queries";
 import {
   createEventDefinition,
@@ -70,14 +70,7 @@ export const eventTools = (): SendLitMcpTool[] => [
           teamId: context.teamId,
           source: "mcp",
           body: parsed.data,
-          consent: consentContextFor(
-            {
-              authKind: context.authKind,
-              userId: context.user?.id,
-              apiKeyId: context.apiKeyId,
-            },
-            "mcp",
-          ),
+          consent: mcpConsentContext(context),
         });
       } catch (err) {
         if (isPlanGateError(err)) return planGateError(err);
@@ -96,7 +89,6 @@ export const eventTools = (): SendLitMcpTool[] => [
       "Lists the team's events: registered on first receipt or by hand, with their properties, when they were last received, and how many sequences use each.",
     inputSchema: z.object({}),
     outputSchema: z.object({ items: z.array(eventDefinitionSchema) }),
-    annotations: { openWorldHint: false },
     async handler({ context }) {
       return { items: await listEventDefinitions(context.teamId) };
     },
@@ -110,7 +102,6 @@ export const eventTools = (): SendLitMcpTool[] => [
     description: "Gets one event, including the properties of the last one received.",
     inputSchema: z.object({ name: eventNameSchema }),
     outputSchema: eventDefinitionDetailSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       const row = await getEventDefinition(context.teamId, args.name);
       return row ?? notFound();
@@ -126,7 +117,6 @@ export const eventTools = (): SendLitMcpTool[] => [
       "Registers an event before your app sends it, so sequences can use it as a trigger and its properties show up in the builder. Counts toward the team's 500-event limit.",
     inputSchema: createEventDefinitionBodySchema,
     outputSchema: eventDefinitionDetailSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       try {
         return await createEventDefinition(context.teamId, args);
@@ -146,7 +136,6 @@ export const eventTools = (): SendLitMcpTool[] => [
       "Updates an event's description or declared properties. properties replaces the declared set; properties seen in received events stay.",
     inputSchema: updateEventDefinitionBodySchema.extend({ name: eventNameSchema }),
     outputSchema: eventDefinitionDetailSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       const { name, ...patch } = args;
       const row = await updateEventDefinition(context.teamId, name, patch);
@@ -163,7 +152,6 @@ export const eventTools = (): SendLitMcpTool[] => [
       "Removes an event from the team's list. Stored events are kept, and a later event with the name registers it again. Fails with event_definition_in_use while a sequence uses it as its trigger.",
     inputSchema: z.object({ name: eventNameSchema }),
     outputSchema: z.object({ deleted: z.boolean() }),
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       try {
         const deleted = await deleteEventDefinition(context.teamId, args.name);
@@ -184,7 +172,6 @@ export const eventTools = (): SendLitMcpTool[] => [
       "Lists the custom events received for a contact, newest first, with the sequences each one started.",
     inputSchema: listContactEventsQuerySchema.extend({ contactId: z.string() }),
     outputSchema: z.object({ items: z.array(contactEventSchema), total: z.number() }),
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       const contact = await getContactByContactId(args.contactId);
       if (!contact || contact.teamId !== context.teamId) return notFound();

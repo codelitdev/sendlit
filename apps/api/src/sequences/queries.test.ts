@@ -80,6 +80,18 @@ async function makeTemplate(teamId: string, title = "Starter") {
   return createTemplate({ teamId, title, content: defaultEmailContent });
 }
 
+async function createDraft(
+  teamId: string,
+  type: "sequence" | "broadcast" = "sequence",
+) {
+  const { templateId } = await makeTemplate(teamId);
+  return createSequence({ teamId, type, templateId });
+}
+
+async function remainingMediaLitIds() {
+  return (await tdb.select().from(media)).map((row) => row.mediaLitId).sort();
+}
+
 function emailWithImage(mediaId: string): Email {
   return {
     ...defaultEmailContent,
@@ -100,12 +112,7 @@ function emailWithImage(mediaId: string): Email {
 describe("sequence queries", () => {
   it("includes the active entrant count when listing sequences", async () => {
     const { team, contact } = await seedTeamAndContact(tdb);
-    const template = await makeTemplate(team.id);
-    const sequence = await createSequence({
-      teamId: team.id,
-      type: "sequence",
-      templateId: template.templateId,
-    });
+    const sequence = await createDraft(team.id);
 
     await tdb.insert(ongoingSequences).values({
       teamId: team.id,
@@ -304,10 +311,6 @@ describe("sequence queries", () => {
       type: "broadcast",
       templateId: template.templateId,
     });
-    await tdb
-      .update(sequenceEmails)
-      .set({ published: true })
-      .where(eq(sequenceEmails.id, broadcast.emails[0].id));
     await expect(
       startSequence({
         teamId: team.id,
@@ -318,21 +321,11 @@ describe("sequence queries", () => {
 
   it("re-pins a paused sequence before resuming it", async () => {
     const { team } = await seedTeamAndContact(tdb);
-    const template = await makeTemplate(team.id);
-    const sequence = await createSequence({
-      teamId: team.id,
-      type: "sequence",
-      templateId: template.templateId,
-    });
+    const sequence = await createDraft(team.id);
     await tdb
       .update(sequenceEmails)
       .set({ published: true })
       .where(eq(sequenceEmails.id, sequence.emails[0].id));
-    await updateSequence({
-      teamId: team.id,
-      sequenceId: sequence.sequenceId,
-      title: "Welcome sequence",
-    });
     await startSequence({
       teamId: team.id,
       sequenceId: sequence.sequenceId,
@@ -370,16 +363,7 @@ describe("sequence queries", () => {
   it("rejects starting a broadcast with no matching recipients", async () => {
     const { team } = await seedTeamAndContact(tdb);
     await tdb.delete(contacts).where(eq(contacts.teamId, team.id));
-    const template = await makeTemplate(team.id);
-    const broadcast = await createSequence({
-      teamId: team.id,
-      type: "broadcast",
-      templateId: template.templateId,
-    });
-    await tdb
-      .update(sequenceEmails)
-      .set({ published: true })
-      .where(eq(sequenceEmails.id, broadcast.emails[0].id));
+    const broadcast = await createDraft(team.id, "broadcast");
 
     await expect(
       startSequence({
@@ -400,21 +384,11 @@ describe("sequence queries", () => {
 
   it("does not start or create a rule when no ESP is configured", async () => {
     const { team } = await seedTeamAndContact(tdb);
-    const template = await makeTemplate(team.id);
-    const sequence = await createSequence({
-      teamId: team.id,
-      type: "sequence",
-      templateId: template.templateId,
-    });
+    const sequence = await createDraft(team.id);
     await tdb
       .update(sequenceEmails)
       .set({ published: true })
       .where(eq(sequenceEmails.id, sequence.emails[0].id));
-    await updateSequence({
-      teamId: team.id,
-      sequenceId: sequence.sequenceId,
-      title: "Welcome sequence",
-    });
     await tdb
       .update(teamDeliverySettings)
       .set({ teamEspEnabled: false, defaultSource: null })
@@ -611,12 +585,7 @@ describe("sequence queries", () => {
 
   it("seals image media and stores references when a sequence email image block is added", async () => {
     const { team } = await seedTeamAndContact(tdb);
-    const template = await makeTemplate(team.id);
-    const sequence = await createSequence({
-      teamId: team.id,
-      type: "sequence",
-      templateId: template.templateId,
-    });
+    const sequence = await createDraft(team.id);
 
     await updateMailInSequence({
       teamId: team.id,
@@ -649,12 +618,7 @@ describe("sequence queries", () => {
 
   it("removes only the sequence email reference when an image block is removed", async () => {
     const { team } = await seedTeamAndContact(tdb);
-    const template = await makeTemplate(team.id);
-    const sequence = await createSequence({
-      teamId: team.id,
-      type: "sequence",
-      templateId: template.templateId,
-    });
+    const sequence = await createDraft(team.id);
     await updateMailInSequence({
       teamId: team.id,
       sequenceId: sequence.sequenceId,
@@ -728,10 +692,6 @@ describe("sequence queries", () => {
       .sort();
   }
 
-  async function remainingMediaLitIds() {
-    return (await tdb.select().from(media)).map((row) => row.mediaLitId).sort();
-  }
-
   it("deletes a deleted sequence email's media and keeps media another email uses", async () => {
     const { team } = await seedTeamAndContact(tdb);
     const sequence = await sequenceWithImages(team.id, "sequence", [
@@ -794,23 +754,6 @@ describe("sequence queries", () => {
     expect(await remainingMediaLitIds()).toEqual(["sequence-shared-media"]);
   });
 
-  it("deletes a draft broadcast's media", async () => {
-    const { team } = await seedTeamAndContact(tdb);
-    const broadcast = await sequenceWithImages(team.id, "broadcast", [
-      "broadcast-deleted-media",
-    ]);
-
-    await expect(
-      deleteSequence({ teamId: team.id, sequenceId: broadcast.sequenceId }),
-    ).resolves.toBe(true);
-
-    expect(deletedMediaLitIds()).toEqual(["broadcast-deleted-media"]);
-    expect(sealMedia).not.toHaveBeenCalled();
-    expect(await remainingMediaLitIds()).toEqual([]);
-    expect(await tdb.select().from(mediaReferences)).toHaveLength(0);
-    expect(await getSequenceBySequenceId(team.id, broadcast.sequenceId)).toBeNull();
-  });
-
   it("keeps the media of a sent broadcast", async () => {
     const { team } = await seedTeamAndContact(tdb);
     const broadcast = await sequenceWithImages(team.id, "broadcast", [
@@ -856,12 +799,7 @@ describe("deleteSequence guards and history", () => {
   /** A sequence with one contact enrolled, one delivery and one open. */
   async function sequenceWithHistory(type: "sequence" | "broadcast" = "sequence") {
     const { team, contact } = await seedTeamAndContact(tdb);
-    const template = await makeTemplate(team.id);
-    const sequence = await createSequence({
-      teamId: team.id,
-      type,
-      templateId: template.templateId,
-    });
+    const sequence = await createDraft(team.id, type);
     const email = sequence.emails[0];
     await tdb.insert(ongoingSequences).values({
       teamId: team.id,
@@ -947,12 +885,7 @@ describe("deleteSequence guards and history", () => {
 
   it("deletes a never-started draft", async () => {
     const { team } = await seedTeamAndContact(tdb);
-    const template = await makeTemplate(team.id);
-    const sequence = await createSequence({
-      teamId: team.id,
-      type: "sequence",
-      templateId: template.templateId,
-    });
+    const sequence = await createDraft(team.id);
 
     await expect(
       getSequenceDeletionImpact(team.id, sequence.sequenceId),
@@ -985,12 +918,7 @@ describe("deleteSequence guards and history", () => {
 
   it("keeps the images of an email that was delivered, even after its deliveries go", async () => {
     const { team, contact } = await seedTeamAndContact(tdb);
-    const template = await makeTemplate(team.id);
-    const sequence = await createSequence({
-      teamId: team.id,
-      type: "sequence",
-      templateId: template.templateId,
-    });
+    const sequence = await createDraft(team.id);
     await updateMailInSequence({
       teamId: team.id,
       sequenceId: sequence.sequenceId,
@@ -1009,9 +937,7 @@ describe("deleteSequence guards and history", () => {
     await deleteSequence({ teamId: team.id, sequenceId: sequence.sequenceId });
 
     expect(deleteMedia).not.toHaveBeenCalled();
-    expect((await tdb.select().from(media)).map((row) => row.mediaLitId)).toEqual([
-      "delivered-media",
-    ]);
+    expect(await remainingMediaLitIds()).toEqual(["delivered-media"]);
     expect(await tdb.select().from(mediaReferences)).toHaveLength(0);
   });
 });
@@ -1023,12 +949,7 @@ describe("broadcast delete and archive (#147)", () => {
     mediaId = "broadcast-media",
   ) {
     const { team, contact } = await seedTeamAndContact(tdb);
-    const template = await makeTemplate(team.id);
-    const created = await createSequence({
-      teamId: team.id,
-      type: "broadcast",
-      templateId: template.templateId,
-    });
+    const created = await createDraft(team.id, "broadcast");
     await updateMailInSequence({
       teamId: team.id,
       sequenceId: created.sequenceId,
@@ -1083,12 +1004,9 @@ describe("broadcast delete and archive (#147)", () => {
     return { team, sequence: created };
   }
 
-  const mediaLitIds = async () =>
-    (await tdb.select().from(media)).map((row) => row.mediaLitId);
-
   it("deletes a draft broadcast and its unused image", async () => {
     const { team, sequence } = await broadcast("draft");
-    expect(await mediaLitIds()).toEqual(["broadcast-media"]);
+    expect(await remainingMediaLitIds()).toEqual(["broadcast-media"]);
 
     await expect(
       getSequenceDeletionImpact(team.id, sequence.sequenceId),
@@ -1099,7 +1017,7 @@ describe("broadcast delete and archive (#147)", () => {
 
     expect(await tdb.select().from(sequences)).toHaveLength(0);
     expect(deleteMedia).toHaveBeenCalledWith("broadcast-media");
-    expect(await mediaLitIds()).toEqual([]);
+    expect(await remainingMediaLitIds()).toEqual([]);
     expect(await tdb.select().from(mediaReferences)).toHaveLength(0);
   });
 
@@ -1146,7 +1064,7 @@ describe("broadcast delete and archive (#147)", () => {
     expect(await tdb.select().from(emailEvents)).toHaveLength(1);
     expect(await getSequenceOpenRate(ids.sequenceId)).toBeGreaterThan(0);
     expect(deleteMedia).not.toHaveBeenCalled();
-    expect(await mediaLitIds()).toEqual(["broadcast-media"]);
+    expect(await remainingMediaLitIds()).toEqual(["broadcast-media"]);
     expect(await tdb.select().from(mediaReferences)).toHaveLength(1);
 
     // Hidden from the default list, shown under "Archived".
@@ -1189,12 +1107,7 @@ describe("broadcast delete and archive (#147)", () => {
     ).rejects.toThrow("broadcast_not_sent");
 
     const { team } = await seedTeamAndContact(tdb);
-    const template = await makeTemplate(team.id);
-    const multiStep = await createSequence({
-      teamId: team.id,
-      type: "sequence",
-      templateId: template.templateId,
-    });
+    const multiStep = await createDraft(team.id);
     await expect(
       setBroadcastArchived({
         teamId: team.id,
@@ -1230,12 +1143,7 @@ describe("rescheduling an active broadcast", () => {
   /** An active broadcast scheduled for `sendAt`, and a way to change its time. */
   async function scheduled(sendAt: number) {
     const { team } = await seedTeamAndContact(tdb);
-    const template = await makeTemplate(team.id);
-    const { id, sequenceId, emails } = await createSequence({
-      teamId: team.id,
-      type: "broadcast",
-      templateId: template.templateId,
-    });
+    const { id, sequenceId, emails } = await createDraft(team.id, "broadcast");
     await tdb
       .update(sequenceEmails)
       .set({ delayInMillis: sendAt })
@@ -1315,12 +1223,7 @@ describe("rescheduling an active broadcast", () => {
 
   it("leaves a sequence's rule alone when an email's delay changes", async () => {
     const { team } = await seedTeamAndContact(tdb);
-    const template = await makeTemplate(team.id);
-    const created = await createSequence({
-      teamId: team.id,
-      type: "sequence",
-      templateId: template.templateId,
-    });
+    const created = await createDraft(team.id);
     await tdb
       .update(sequences)
       .set({ status: "active" })

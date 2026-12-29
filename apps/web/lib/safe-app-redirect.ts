@@ -35,9 +35,9 @@ export function safeAppRedirect(redirectTo: string): string {
 }
 
 /** 303 redirect that preserves cookies via `NextResponse`. */
-export function appRedirect(redirectTo: string, status = 303): NextResponse {
+export function appRedirect(redirectTo: string): NextResponse {
   return new NextResponse(null, {
-    status,
+    status: 303,
     headers: { Location: safeAppRedirect(redirectTo) },
   });
 }

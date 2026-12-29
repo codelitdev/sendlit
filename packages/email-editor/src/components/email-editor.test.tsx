@@ -80,6 +80,8 @@ const openInsertMenu = () => {
   return screen.getByRole("menu", { name: "Insert" });
 };
 
+const settle = () => act(() => new Promise((done) => setTimeout(done, 80)));
+
 describe("hosts that mount their own blocks", () => {
   it("works with only a custom block, offering nothing of ours", () => {
     const { last } = mount({
@@ -131,8 +133,6 @@ describe("hosts that mount their own blocks", () => {
       .getAllByRole("menuitem")
       .map((tile) => tile.textContent);
     expect(tiles).toEqual(["Image", "Divider", "Pull quote"]);
-    expect(tiles).not.toContain("Text");
-    expect(tiles).not.toContain("Button");
   });
 
   it("treats a host's own block named text as an ordinary block", () => {
@@ -331,7 +331,6 @@ describe("block settings from the keyboard", () => {
       ]),
       blocks: [Text, Link],
     });
-  const settle = () => act(() => new Promise((done) => setTimeout(done, 80)));
   const popover = () => screen.queryByRole("toolbar", { name: "Button settings" });
   const selectButton = () => screen.getByRole("button", { name: "Button block: Go" });
 
@@ -433,7 +432,6 @@ describe("block settings from the keyboard", () => {
 });
 
 describe("moving around with the keyboard", () => {
-  const settle = () => act(() => new Promise((done) => setTimeout(done, 80)));
   const start = () =>
     mount({
       email: email([

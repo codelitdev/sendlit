@@ -10,16 +10,15 @@ import {
 import { omitInternal } from "../../utils/public";
 import type { SendLitMcpTool } from "../context";
 import { dedicatedTool } from "../tool";
-import { notFound, toolError } from "./responses";
+import { notFound, type ToolError, toolError } from "./responses";
 import { segmentListSchema, segmentSchema } from "./schemas";
 
-function duplicateName(err: any) {
-  return err?.message === "duplicate_name"
-    ? toolError("conflict", {
-        reason: "duplicate_name",
-        message: "A segment with this name already exists",
-      })
-    : null;
+function segmentError(err: any): ToolError {
+  if (err?.message !== "duplicate_name") throw err;
+  return toolError("conflict", {
+    reason: "duplicate_name",
+    message: "A segment with this name already exists",
+  });
 }
 
 export const segmentTools = (): SendLitMcpTool[] => [
@@ -76,10 +75,8 @@ export const segmentTools = (): SendLitMcpTool[] => [
           filter: args.filter,
         });
         return omitInternal(segment);
-      } catch (err: any) {
-        const mapped = duplicateName(err);
-        if (mapped) return mapped;
-        throw err;
+      } catch (err) {
+        return segmentError(err);
       }
     },
   }),
@@ -104,13 +101,11 @@ export const segmentTools = (): SendLitMcpTool[] => [
           teamId: context.teamId,
           segmentId,
           ...patch,
-        } as Parameters<typeof updateSegment>[0]);
+        });
         if (!segment) return notFound();
         return omitInternal(segment);
-      } catch (err: any) {
-        const mapped = duplicateName(err);
-        if (mapped) return mapped;
-        throw err;
+      } catch (err) {
+        return segmentError(err);
       }
     },
   }),

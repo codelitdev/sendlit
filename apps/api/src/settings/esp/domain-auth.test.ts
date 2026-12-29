@@ -124,23 +124,20 @@ describe("checkDomainAuthentication", () => {
   });
 
   it("checks a custom DKIM selector and the parent domain's DMARC", async () => {
+    const lookups = dns({
+      "news.example.com": ["v=spf1 a ~all"],
+      "custom1._domainkey.news.example.com": [`v=DKIM1; k=rsa; ${KEY}`],
+      "_dmarc.example.com": ["v=DMARC1; p=none"],
+    });
     const result = await checkDomainAuthentication(
       esp("smtp", "a@news.example.com"),
-      dns({
-        "news.example.com": ["v=spf1 a ~all"],
-        "custom1._domainkey.news.example.com": [`v=DKIM1; k=rsa; ${KEY}`],
-        "_dmarc.example.com": ["v=DMARC1; p=none"],
-      }),
+      lookups,
     );
     expect(result?.dkim.status).toBe("fail");
     const withSelector = await checkDomainAuthentication(
       esp("smtp", "a@news.example.com"),
       {
-        ...dns({
-          "news.example.com": ["v=spf1 a ~all"],
-          "custom1._domainkey.news.example.com": [`v=DKIM1; k=rsa; ${KEY}`],
-          "_dmarc.example.com": ["v=DMARC1; p=none"],
-        }),
+        ...lookups,
         dkimSelector: "custom1",
       },
     );

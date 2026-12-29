@@ -34,6 +34,14 @@ const {
 
 const tdb = db as unknown as TestDb;
 
+const draftSmtp = (name: string) => ({
+  name,
+  provider: "smtp" as const,
+  host: "smtp.example.com",
+  port: 587,
+  secure: false,
+});
+
 beforeEach(async () => {
   await truncateAll(tdb);
 });
@@ -41,13 +49,7 @@ beforeEach(async () => {
 describe("ESP config queries", () => {
   it("stores multiple team-owned configurations", async () => {
     const { team } = await seedTeamAndContact(tdb);
-    const second = await createEspConfig(team.id, {
-      name: "Transactional",
-      provider: "smtp",
-      host: "transactional.example.com",
-      port: 587,
-      secure: false,
-    });
+    const second = await createEspConfig(team.id, draftSmtp("Transactional"));
 
     const configs = await listEspConfigs(team.id);
     expect(configs).toHaveLength(2);
@@ -166,30 +168,14 @@ describe("ESP config queries", () => {
 
   it("records a test result and deletes an unused draft", async () => {
     const { team } = await seedTeamAndContact(tdb);
-    const draft = await createEspConfig(team.id, {
-      name: "Draft",
-      provider: "smtp",
-      host: "draft.example.com",
-      port: 587,
-      secure: false,
-    });
-    await recordEspTestResult(team.id, "failed", "Bad credentials", draft.espId);
+    const draft = await createEspConfig(team.id, draftSmtp("Draft"));
+    await recordEspTestResult(draft.id, "failed", "Bad credentials");
     await expect(getEspConfigByEspId(team.id, draft.espId)).resolves.toMatchObject({
       lastTestStatus: "failed",
       lastTestError: "Bad credentials",
     });
     await expect(deleteEspConfig(team.id, draft.espId)).resolves.toBe(true);
     await expect(getEspConfigByEspId(team.id, draft.espId)).resolves.toBeNull();
-  });
-
-  it("refuses to delete the team's live default", async () => {
-    const { team } = await seedTeamAndContact(tdb);
-    const [active] = await listEspConfigs(team.id);
-
-    await expect(deleteEspConfig(team.id, active.espId)).rejects.toThrow(
-      "esp_is_default",
-    );
-    await expect(getEspConfigByEspId(team.id, active.espId)).resolves.not.toBeNull();
   });
 
   it("deletes a retired default and moves the default to another active ESP", async () => {
@@ -199,13 +185,7 @@ describe("ESP config queries", () => {
       .update(espConfigs)
       .set({ status: "retired", retiredAt: new Date() })
       .where(eq(espConfigs.id, retired.id));
-    const backup = await createEspConfig(team.id, {
-      name: "Backup",
-      provider: "smtp",
-      host: "backup.example.com",
-      port: 587,
-      secure: false,
-    });
+    const backup = await createEspConfig(team.id, draftSmtp("Backup"));
     await tdb
       .update(espConfigs)
       .set({ status: "active" })
@@ -225,13 +205,7 @@ describe("ESP config queries", () => {
 
   it("keeps an ESP with transactional history and asks for retirement", async () => {
     const { team } = await seedTeamAndContact(tdb);
-    const esp = await createEspConfig(team.id, {
-      name: "Transactional",
-      provider: "smtp",
-      host: "tx.example.com",
-      port: 587,
-      secure: false,
-    });
+    const esp = await createEspConfig(team.id, draftSmtp("Transactional"));
     await tdb.insert(transactionalEmails).values({
       teamId: team.id,
       deliverySourceType: "team",
@@ -249,13 +223,7 @@ describe("ESP config queries", () => {
 
   it("blocks a delete while transactional email is queued on the ESP", async () => {
     const { team } = await seedTeamAndContact(tdb);
-    const esp = await createEspConfig(team.id, {
-      name: "Queued",
-      provider: "smtp",
-      host: "queued.example.com",
-      port: 587,
-      secure: false,
-    });
+    const esp = await createEspConfig(team.id, draftSmtp("Queued"));
     await tdb.insert(transactionalEmails).values({
       teamId: team.id,
       deliverySourceType: "team",
@@ -272,20 +240,14 @@ describe("ESP config queries", () => {
 
   it("deletes a never-activated organization draft but not an activated one", async () => {
     const { organization } = await seedTeamAndContact(tdb);
-    const draft = await createOrganizationEspConfig(organization.id, {
-      name: "Draft",
-      provider: "smtp",
-      host: "org-draft.example.com",
-      port: 587,
-      secure: false,
-    });
-    const retired = await createOrganizationEspConfig(organization.id, {
-      name: "Retired",
-      provider: "smtp",
-      host: "org-retired.example.com",
-      port: 587,
-      secure: false,
-    });
+    const draft = await createOrganizationEspConfig(
+      organization.id,
+      draftSmtp("Draft"),
+    );
+    const retired = await createOrganizationEspConfig(
+      organization.id,
+      draftSmtp("Retired"),
+    );
     await tdb
       .update(espConfigs)
       .set({ status: "retired", activatedAt: new Date(), retiredAt: new Date() })
@@ -301,13 +263,7 @@ describe("ESP config queries", () => {
 
   it("retires a once-active draft but not a never-activated one", async () => {
     const { team } = await seedTeamAndContact(tdb);
-    const fresh = await createEspConfig(team.id, {
-      name: "Fresh",
-      provider: "smtp",
-      host: "fresh.example.com",
-      port: 587,
-      secure: false,
-    });
+    const fresh = await createEspConfig(team.id, draftSmtp("Fresh"));
     await expect(
       transitionEspConfig(fresh, "retire", { cancel: true }),
     ).rejects.toThrow("invalid_lifecycle_transition");

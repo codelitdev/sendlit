@@ -65,6 +65,7 @@ import { getTeam } from "../team/queries";
 import { resolveStartingTemplate } from "../templates/queries";
 import {
   broadcastArchiveBlocker,
+  broadcastStarted,
   type SequenceDeleteBlocker,
   sequenceDeleteBlocker,
 } from "./delete-blockers";
@@ -131,6 +132,31 @@ async function hydrate(sequence: Sequence): Promise<HydratedSequence> {
   return { ...sequence, emails, deliverySource };
 }
 
+async function insertEmailFromTemplate(
+  sequence: Sequence,
+  template: { content: unknown },
+  values: Pick<SequenceEmail, "subject" | "delayInMillis" | "published">,
+): Promise<SequenceEmail> {
+  const content = (template.content as EmailContent) || defaultEmailContent;
+  const [email] = await db
+    .insert(sequenceEmails)
+    .values({ sequenceId: sequence.id, content, ...values })
+    .returning();
+
+  const reconciledContent = await syncEmailContentMediaReferences({
+    teamId: sequence.teamId,
+    content,
+    resource: emailMediaResource(sequence, email),
+  });
+  if (reconciledContent) {
+    await db
+      .update(sequenceEmails)
+      .set({ content: reconciledContent, updatedAt: new Date() })
+      .where(eq(sequenceEmails.id, email.id));
+  }
+  return email;
+}
+
 export async function createSequence({
   teamId,
   type,
@@ -163,32 +189,13 @@ export async function createSequence({
     })
     .returning();
 
-  const content = (template.content as EmailContent) || defaultEmailContent;
-
-  const [email] = await db
-    .insert(sequenceEmails)
-    .values({
-      sequenceId: sequence.id,
-      content: content as any,
-      subject: type === "broadcast" ? sequence.title : template.title || "New email",
-      delayInMillis: 0,
-      // Broadcasts always send their single email, so it's published
-      // by definition; drip/automation emails start unpublished.
-      published: type === "broadcast",
-    })
-    .returning();
-
-  const reconciledContent = await syncEmailContentMediaReferences({
-    teamId,
-    content,
-    resource: emailMediaResource(sequence, email),
+  const email = await insertEmailFromTemplate(sequence, template, {
+    subject: type === "broadcast" ? sequence.title : template.title || "New email",
+    delayInMillis: 0,
+    // Broadcasts always send their single email, so it's published
+    // by definition; drip/automation emails start unpublished.
+    published: type === "broadcast",
   });
-  if (reconciledContent) {
-    await db
-      .update(sequenceEmails)
-      .set({ content: reconciledContent as any, updatedAt: new Date() })
-      .where(eq(sequenceEmails.id, email.id));
-  }
 
   const [updated] = await db
     .update(sequences)
@@ -390,13 +397,13 @@ export async function updateSequence({
     });
     patch.triggerType = trigger.triggerType;
     patch.triggerData = trigger.triggerData;
-    patch.triggerFilter = trigger.triggerFilter as any;
+    patch.triggerFilter = trigger.triggerFilter;
     patch.reentry = trigger.reentry;
     patch.reentryPeriodDays = trigger.reentryPeriodDays;
   }
-  if (filter !== undefined) patch.filter = filter as any;
+  if (filter !== undefined) patch.filter = filter;
   if (excludeFilter !== undefined) {
-    patch.excludeFilter = excludeFilter?.filters.length ? (excludeFilter as any) : null;
+    patch.excludeFilter = excludeFilter?.filters.length ? excludeFilter : null;
   }
   if (emailsOrder !== undefined) patch.emailsOrder = emailsOrder;
   // Allowed at any time, even after a broadcast went out: turning it off is
@@ -406,7 +413,7 @@ export async function updateSequence({
     if (!["draft", "paused"].includes(current.status)) {
       throw new Error("esp_cannot_change_after_start");
     }
-    patch.deliverySourceIntent = deliverySource as any;
+    patch.deliverySourceIntent = deliverySource;
   }
 
   // An active sequence fires on its `rules` row, so a trigger edit has to
@@ -458,7 +465,7 @@ export async function updateSequence({
             : {
                 subject: title,
                 // An open draft keeps its content, now saved directly.
-                content: workingCopy(broadcastEmail).content as any,
+                content: workingCopy(broadcastEmail).content,
                 ...noDraft,
               }),
           updatedAt: new Date(),
@@ -500,29 +507,11 @@ export async function addMailToSequence({
     throw new Error(responses.item_not_found);
   }
 
-  const content = (template.content as EmailContent) || defaultEmailContent;
-
-  const [email] = await db
-    .insert(sequenceEmails)
-    .values({
-      sequenceId: sequence.id,
-      content: content as any,
-      subject: template.title || "New email",
-      delayInMillis: sequenceDelayBetweenMailsInMillis,
-    })
-    .returning();
-
-  const reconciledContent = await syncEmailContentMediaReferences({
-    teamId,
-    content,
-    resource: emailMediaResource(sequence, email),
+  const email = await insertEmailFromTemplate(sequence, template, {
+    subject: template.title || "New email",
+    delayInMillis: sequenceDelayBetweenMailsInMillis,
+    published: false,
   });
-  if (reconciledContent) {
-    await db
-      .update(sequenceEmails)
-      .set({ content: reconciledContent as any, updatedAt: new Date() })
-      .where(eq(sequenceEmails.id, email.id));
-  }
 
   const [row] = await db
     .update(sequences)
@@ -564,11 +553,10 @@ export function emailMediaResource(
 export function isBroadcastLocked(
   sequence: Pick<HydratedSequence, "type" | "status" | "report">,
 ): boolean {
-  const report = (sequence.report || {}) as any;
   return (
     sequence.type === "broadcast" &&
     ["active", "completed"].includes(sequence.status) &&
-    Boolean(report?.broadcast?.lockedAt)
+    broadcastStarted(sequence.report)
   );
 }
 
@@ -641,13 +629,13 @@ export async function updateMailInSequence({
     // editor showed, so it's folded in.
     const working = workingCopy(email);
     patch.subject = subject ?? working.subject;
-    patch.content = (content ?? working.content) as any;
+    patch.content = content ?? working.content;
     Object.assign(patch, noDraft);
   }
   if (delayInMillis !== undefined) patch.delayInMillis = delayInMillis;
   if (templateId !== undefined) patch.templateId = templateId;
   if (actionType !== undefined) patch.actionType = actionType;
-  if (actionData !== undefined) patch.actionData = actionData as any;
+  if (actionData !== undefined) patch.actionData = actionData;
 
   await db.transaction(async (tx) => {
     if (sequence.type === "broadcast" && delayInMillis !== undefined) {
@@ -993,8 +981,7 @@ export async function startSequence({
   if (
     sequence.type === "broadcast" &&
     sequence.status === "paused" &&
-    (sequence.report as { broadcast?: { lockedAt?: number | null } } | null)?.broadcast
-      ?.lockedAt
+    broadcastStarted(sequence.report)
   ) {
     const [resumed] = await db
       .update(sequences)
@@ -1027,9 +1014,8 @@ export async function startSequence({
   );
 
   if (sequence.type === "sequence") {
-    // Sender identity is no longer stored per-sequence — the send path
-    // always resolves one (sequence outbox -> team esp config -> team
-    // name/owner email), so only title/trigger completeness is checked.
+    // The delivery source supplies the sender, so only the title and
+    // trigger are checked here.
     if (!sequence.title || !sequence.triggerType) {
       throw new Error(`${responses.sequence_details_missing}: basics`);
     }
@@ -1149,10 +1135,10 @@ export async function pauseSequence({
     throw new Error(responses.sequence_not_active);
   }
 
-  const report = (sequence.report || {}) as any;
   if (
     sequence.type === "broadcast" &&
-    (report?.broadcast?.lockedAt || sequence.emails[0].delayInMillis <= Date.now())
+    (broadcastStarted(sequence.report) ||
+      sequence.emails[0].delayInMillis <= Date.now())
   ) {
     throw new Error(responses.mail_already_sent);
   }
@@ -1178,10 +1164,8 @@ export async function pauseSequence({
   return hydrate(row);
 }
 
-/** All of these take the **public** `sequenceId` (unchanged external
- * signature for their route/mcp-tool callers) and resolve to the internal id
- * via a join through `sequences`, since `email_deliveries`/`email_events` now
- * store internal-id FKs. */
+// The stats queries below take the public `sequenceId` and join through
+// `sequences`, as `email_deliveries` and `email_events` reference its internal id.
 
 export async function getEmailSentCount(sequenceId: string): Promise<number> {
   const [row] = await db
@@ -1393,34 +1377,22 @@ export async function getWaitingContacts(
   };
 }
 
-async function countDistinctContactsWithEvent(
-  sequenceId: string,
-  action: string,
-): Promise<number> {
+/** The share of a sequence's recipients with at least one `action` event. */
+async function engagementRate(sequenceId: string, action: string): Promise<number> {
+  const recipients = await getSubscribersCount(sequenceId);
+  if (!recipients) return 0;
   const rows = await db
     .selectDistinct({ contactId: emailEvents.contactId })
     .from(emailEvents)
     .innerJoin(sequences, eq(sequences.id, emailEvents.sequenceId))
     .where(and(eq(sequences.sequenceId, sequenceId), eq(emailEvents.action, action)));
-  return rows.length;
+  return rows.length / recipients;
 }
 
-export async function getSequenceOpenRate(sequenceId: string): Promise<number> {
-  const recipients = await getSubscribersCount(sequenceId);
-  if (!recipients) return 0;
-  const openers = await countDistinctContactsWithEvent(
-    sequenceId,
-    EmailEventAction.OPEN,
-  );
-  return openers / recipients;
+export function getSequenceOpenRate(sequenceId: string): Promise<number> {
+  return engagementRate(sequenceId, EmailEventAction.OPEN);
 }
 
-export async function getSequenceClickThroughRate(sequenceId: string): Promise<number> {
-  const recipients = await getSubscribersCount(sequenceId);
-  if (!recipients) return 0;
-  const clickers = await countDistinctContactsWithEvent(
-    sequenceId,
-    EmailEventAction.CLICK,
-  );
-  return clickers / recipients;
+export function getSequenceClickThroughRate(sequenceId: string): Promise<number> {
+  return engagementRate(sequenceId, EmailEventAction.CLICK);
 }

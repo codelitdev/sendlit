@@ -18,7 +18,8 @@ import { successMessageSchema, systemTemplateSchema, templateSchema } from "./sc
 
 /** Template content the purpose's rules reject, with the variables at fault
  * (comma-separated, as safe details are flat). */
-function templateValidationError(error: TemplateValidationError): ToolError {
+function templateValidationError(error: unknown): ToolError {
+  if (!(error instanceof TemplateValidationError)) throw error;
   return toolError("validation_failed", {
     reason: error.message,
     ...(error.variables?.length ? { variables: error.variables.join(", ") } : {}),
@@ -103,10 +104,7 @@ export const templateTools = (): SendLitMcpTool[] => [
         });
         return omitInternal(template);
       } catch (error) {
-        if (error instanceof TemplateValidationError) {
-          return templateValidationError(error);
-        }
-        throw error;
+        return templateValidationError(error);
       }
     },
   }),
@@ -141,10 +139,7 @@ export const templateTools = (): SendLitMcpTool[] => [
             message: "A template with this title already exists.",
           });
         }
-        if (error instanceof TemplateValidationError) {
-          return templateValidationError(error);
-        }
-        throw error;
+        return templateValidationError(error);
       }
     },
   }),
@@ -172,10 +167,7 @@ export const templateTools = (): SendLitMcpTool[] => [
         if (!template) return notFound();
         return omitInternal(template);
       } catch (error) {
-        if (error instanceof TemplateValidationError) {
-          return templateValidationError(error);
-        }
-        throw error;
+        return templateValidationError(error);
       }
     },
   }),

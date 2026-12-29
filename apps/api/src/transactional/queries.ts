@@ -1,4 +1,4 @@
-import { isValidSenderName, MAX_HEADER_VALUE_LENGTH } from "@sendlit/api-contract";
+import { emailHeadersSchema, isValidSenderName } from "@sendlit/api-contract";
 import type { Email as EmailContent } from "@sendlit/email-editor";
 import { and, count, desc, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
 import { reserveSend } from "../billing/entitlements";
@@ -25,6 +25,7 @@ import { MissingTemplateVariablesError, renderEmailContent } from "../mail/rende
 import { captureEvent } from "../observability";
 import { getTeam } from "../team/queries";
 import { getTemplate } from "../templates/queries";
+import { PLATFORM_VARIABLE_ROOTS } from "../templates/validation";
 import { normalizeEmail } from "../utils/email";
 import { getEmailFrom } from "../utils/mail";
 import { generateRfcMessageId } from "../utils/rfc-message-id";
@@ -70,8 +71,9 @@ export function toPublicTransactionalEmail(
 export async function findTransactionalEmailByIdempotencyKey(
   teamId: string,
   idempotencyKey: string,
+  executor: Pick<typeof db, "select"> = db,
 ): Promise<TransactionalEmail | null> {
-  const [row] = await db
+  const [row] = await executor
     .select()
     .from(transactionalEmails)
     .where(
@@ -95,30 +97,18 @@ export async function getTransactionalEmailByTxeId(
   return row ?? null;
 }
 
-/** Internal-id lookup — used by the worker, whose job payload only carries
- * the row's internal `id` (see `mail/queue.ts#addTransactionalMailJob`). */
-export async function getTransactionalEmailById(
-  id: string,
-): Promise<TransactionalEmail | null> {
-  const [row] = await db
-    .select()
-    .from(transactionalEmails)
-    .where(eq(transactionalEmails.id, id))
-    .limit(1);
-  return row ?? null;
-}
+type TransactionalEmailFilters = {
+  status?: TransactionalEmailStatus;
+  createdAfter?: number;
+  createdBefore?: number;
+};
 
 function listTransactionalEmailsConditions({
   teamId,
   status,
   createdAfter,
   createdBefore,
-}: {
-  teamId: string;
-  status?: TransactionalEmailStatus;
-  createdAfter?: number;
-  createdBefore?: number;
-}) {
+}: TransactionalEmailFilters & { teamId: string }) {
   const conditions = [eq(transactionalEmails.teamId, teamId)];
   if (status) conditions.push(eq(transactionalEmails.status, status));
   if (createdAfter !== undefined) {
@@ -131,17 +121,11 @@ function listTransactionalEmailsConditions({
 }
 
 export async function listTransactionalEmails({
-  teamId,
-  status,
-  createdAfter,
-  createdBefore,
   offset = 1,
   rowsPerPage = itemsPerPage,
-}: {
+  ...filters
+}: TransactionalEmailFilters & {
   teamId: string;
-  status?: TransactionalEmailStatus;
-  createdAfter?: number;
-  createdBefore?: number;
   offset?: number;
   rowsPerPage?: number;
 }): Promise<TransactionalEmail[]> {
@@ -149,14 +133,7 @@ export async function listTransactionalEmails({
   return db
     .select()
     .from(transactionalEmails)
-    .where(
-      listTransactionalEmailsConditions({
-        teamId,
-        status,
-        createdAfter,
-        createdBefore,
-      }),
-    )
+    .where(listTransactionalEmailsConditions(filters))
     .orderBy(desc(transactionalEmails.createdAt))
     .limit(pageSize)
     .offset((Math.max(offset, 1) - 1) * pageSize);
@@ -164,11 +141,7 @@ export async function listTransactionalEmails({
 
 export async function countTransactionalEmails(
   teamId: string,
-  opts: {
-    status?: TransactionalEmailStatus;
-    createdAfter?: number;
-    createdBefore?: number;
-  } = {},
+  opts: TransactionalEmailFilters = {},
 ): Promise<number> {
   const [row] = await db
     .select({ value: count() })
@@ -233,22 +206,16 @@ export async function createTransactionalEmail({
   }
   if (
     templateId &&
-    [
-      "address",
-      "unsubscribe_link",
-      "view_in_browser_url",
-      "web_version_url",
-      "subscriber",
-    ].some((key) => Object.hasOwn(variables, key))
+    Object.keys(variables).some((key) => PLATFORM_VARIABLE_ROOTS.has(key))
   ) {
     throw new Error("marketing_variables_not_allowed");
   }
-  // The ts-rest contract (`emailHeadersSchema`) already rejects these for
-  // REST callers; re-checked here because MCP callers never pass through
-  // that schema. CR/LF would allow SMTP header injection; the reserved
-  // names are owned by the pipeline (sender identity is resolved
-  // server-side — see the PRD's validation notes).
-  assertValidHeaders(headers);
+  // REST and MCP input already passed this schema; checked again for in-process
+  // callers, since CR/LF would allow SMTP header injection and the reserved
+  // names are owned by the pipeline.
+  if (headers && !emailHeadersSchema.safeParse(headers).success) {
+    throw new Error("invalid_headers");
+  }
   if (fromName !== undefined && !isValidSenderName(fromName)) {
     throw new Error("invalid_from_name");
   }
@@ -360,7 +327,7 @@ export async function createTransactionalEmail({
   // check-then-insert (see docs/transactional-emails.md#post-emails).
   const connection = await getActiveFeedbackConnectionForEspConfig(pin.espConfigId);
   const row = await db.transaction(async (tx) => {
-    let [created] = idempotencyKey
+    const [created] = idempotencyKey
       ? await tx
           .insert(transactionalEmails)
           .values(insertValues)
@@ -371,18 +338,13 @@ export async function createTransactionalEmail({
           .returning()
       : await tx.insert(transactionalEmails).values(insertValues).returning();
     if (!created && idempotencyKey) {
-      [created] = await tx
-        .select()
-        .from(transactionalEmails)
-        .where(
-          and(
-            eq(transactionalEmails.teamId, teamId),
-            eq(transactionalEmails.idempotencyKey, idempotencyKey),
-          ),
-        )
-        .limit(1);
-      if (!created) throw new Error("idempotency_conflict");
-      return created;
+      const existing = await findTransactionalEmailByIdempotencyKey(
+        teamId,
+        idempotencyKey,
+        tx,
+      );
+      if (!existing) throw new Error("idempotency_conflict");
+      return existing;
     }
     const [outbound] = await tx
       .insert(outboundMessages)
@@ -430,26 +392,8 @@ export async function createTransactionalEmail({
   return row;
 }
 
-const RESERVED_HEADERS = new Set(["from", "to", "subject", "content-type"]);
-
-function assertValidHeaders(headers?: Record<string, string>): void {
-  if (!headers) return;
-  for (const [name, value] of Object.entries(headers)) {
-    if (
-      /[\r\n]/.test(name) ||
-      /[\r\n]/.test(value) ||
-      value.length > MAX_HEADER_VALUE_LENGTH ||
-      RESERVED_HEADERS.has(name.toLowerCase())
-    ) {
-      throw new Error("invalid_headers");
-    }
-  }
-}
-
-export async function markTransactionalEmailSent(
-  id: string,
-): Promise<TransactionalEmail | null> {
-  const [row] = await db
+export async function markTransactionalEmailSent(id: string): Promise<void> {
+  await db
     .update(transactionalEmails)
     .set({
       status: "sent",
@@ -457,16 +401,14 @@ export async function markTransactionalEmailSent(
       processingStartedAt: null,
       updatedAt: new Date(),
     })
-    .where(eq(transactionalEmails.id, id))
-    .returning();
-  return row ?? null;
+    .where(eq(transactionalEmails.id, id));
 }
 
 export async function markTransactionalEmailFailed(
   id: string,
   error: string,
-): Promise<TransactionalEmail | null> {
-  const [row] = await db
+): Promise<void> {
+  await db
     .update(transactionalEmails)
     .set({
       status: "failed",
@@ -474,16 +416,14 @@ export async function markTransactionalEmailFailed(
       processingStartedAt: null,
       updatedAt: new Date(),
     })
-    .where(eq(transactionalEmails.id, id))
-    .returning();
-  return row ?? null;
+    .where(eq(transactionalEmails.id, id));
 }
 
 export async function markTransactionalEmailBounced(
   id: string,
   error: string,
-): Promise<TransactionalEmail | null> {
-  const [row] = await db
+): Promise<void> {
+  await db
     .update(transactionalEmails)
     .set({
       status: "bounced",
@@ -491,9 +431,7 @@ export async function markTransactionalEmailBounced(
       processingStartedAt: null,
       updatedAt: new Date(),
     })
-    .where(eq(transactionalEmails.id, id))
-    .returning();
-  return row ?? null;
+    .where(eq(transactionalEmails.id, id));
 }
 
 /** A queued job that becomes suppressed between enqueue and transport (a
@@ -502,10 +440,8 @@ export async function markTransactionalEmailBounced(
  * `docs/bounces-and-complaints.md#8-suppression-model`. Only transitions a
  * still-`queued` row, so a duplicate delivery of the same job can't
  * re-suppress an already-terminal row. */
-export async function markTransactionalEmailSuppressed(
-  id: string,
-): Promise<TransactionalEmail | null> {
-  const [row] = await db
+export async function markTransactionalEmailSuppressed(id: string): Promise<void> {
+  await db
     .update(transactionalEmails)
     .set({
       status: "suppressed",
@@ -514,9 +450,7 @@ export async function markTransactionalEmailSuppressed(
     })
     .where(
       and(eq(transactionalEmails.id, id), eq(transactionalEmails.status, "queued")),
-    )
-    .returning();
-  return row ?? null;
+    );
 }
 
 const PROCESSING_LEASE_MS = 10 * 60 * 1000;

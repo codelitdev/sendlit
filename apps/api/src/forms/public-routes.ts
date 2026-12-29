@@ -66,7 +66,6 @@ router.get("/f/confirm/:token", (_req: Request, res: Response) => {
     );
 });
 
-// The click on the confirmation page; a GET (as link scanners do) never subscribes.
 router.post("/f/confirm/:token", async (req: Request, res: Response) => {
   try {
     const { status, form } = await confirmSignup(req.params.token, undefined, {
@@ -97,7 +96,6 @@ router.post("/f/confirm/:token", async (req: Request, res: Response) => {
   }
 });
 
-// Hosted signup page.
 router.get("/f/:formId", async (req: Request, res: Response) => {
   const found = await getPublicForm(req.params.formId);
   if (found?.teamStatus !== "active") {

@@ -240,3 +240,15 @@ export const sendingDomainSchema = z.object({
 export const createSendingDomainBodySchema = z.object({
   domain: z.string().trim().min(1).max(253),
 });
+
+export type BillingCatalog = z.infer<typeof billingCatalogSchema>;
+export type OrganizationBilling = z.infer<typeof organizationBillingSchema>;
+export type BillingAction = z.infer<typeof billingActionSchema>;
+export type OrganizationCancellationResult = z.infer<
+  typeof billingCancellationResponseSchema
+>;
+export type OrganizationPlanChangeQuote = z.infer<
+  typeof billingPlanChangePreviewResponseSchema
+>;
+export type OrganizationPlanChange = z.infer<typeof billingPlanChangeResponseSchema>;
+export type SendingDomain = z.infer<typeof sendingDomainSchema>;

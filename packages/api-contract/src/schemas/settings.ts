@@ -61,3 +61,5 @@ export const updateTrackingDomainBodySchema = z.object({
 });
 
 export type TrackingDomain = z.infer<typeof trackingDomainSchema>;
+
+export type GeneralSettings = z.infer<typeof generalSettingsSchema>;

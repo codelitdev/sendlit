@@ -25,10 +25,10 @@ mock.module("../auth/middleware", () => ({
 }));
 
 const { db } = await import("../db/client");
-const { espConfigs, espConfigTeamGrants, outboundMessages, teamSendingControls, user } =
+const { espConfigs, espConfigTeamGrants, outboundMessages, teamSendingControls } =
   await import("../db/schema");
 const { createTeam } = await import("../team/queries");
-const { truncateAll } = await import("../test/db");
+const { seedUser, truncateAll } = await import("../test/db");
 type TestDb = import("../test/db").TestDb;
 const { requestApp } = await import("../test/http");
 const { addOrganizationMemberByEmail, createOrganization } = await import("./queries");
@@ -41,21 +41,6 @@ function app() {
   instance.use(express.json());
   instance.use(organizationRoutes);
   return instance;
-}
-
-async function insertUser(name: string) {
-  const [account] = await tdb
-    .insert(user)
-    .values({
-      id: crypto.randomUUID(),
-      name,
-      email: `${name.toLowerCase().replace(/\s+/g, "-")}-${crypto.randomUUID()}@example.com`,
-      emailVerified: true,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    })
-    .returning();
-  return account;
 }
 
 async function attachTeamEsp(teamId: string) {
@@ -112,7 +97,7 @@ beforeEach(async () => {
 
 describe("GET /organizations/:organizationId/mail-activity", () => {
   it("returns per-team and total transactional counts, including quiet teams", async () => {
-    const owner = await insertUser("Owner");
+    const owner = await seedUser(tdb, { name: "Owner" });
     const organization = await createOrganization(owner.id, "Acme");
     const bravo = await createTeam({
       organizationId: organization.id,
@@ -185,12 +170,11 @@ describe("GET /organizations/:organizationId/mail-activity", () => {
       name: "Bravo",
       mail: { sent: 0, queued: 0, failed: 0, bounced: 0, complained: 0 },
     });
-    expect(response.body).not.toContain("recipient@example.com");
     expect(JSON.stringify(body)).not.toMatch(/html|subject|toEmail|recipient/);
   });
 
   it("honors rangeDays=1 and defaults to 7", async () => {
-    const owner = await insertUser("Owner");
+    const owner = await seedUser(tdb, { name: "Owner" });
     const organization = await createOrganization(owner.id, "Acme");
     const team = await createTeam({
       organizationId: organization.id,
@@ -224,8 +208,8 @@ describe("GET /organizations/:organizationId/mail-activity", () => {
   });
 
   it("rejects organization members and unknown organizations", async () => {
-    const owner = await insertUser("Owner");
-    const member = await insertUser("Member");
+    const owner = await seedUser(tdb, { name: "Owner" });
+    const member = await seedUser(tdb, { name: "Member" });
     const organization = await createOrganization(owner.id, "Acme");
     await addOrganizationMemberByEmail(organization.id, member.email, "member");
     authState.userId = member.id;
@@ -245,7 +229,7 @@ describe("GET /organizations/:organizationId/mail-activity", () => {
   });
 
   it("allows an organization key with usage:read and leaves /usage as quota", async () => {
-    const owner = await insertUser("Owner");
+    const owner = await seedUser(tdb, { name: "Owner" });
     const organization = await createOrganization(owner.id, "Acme");
     const team = await createTeam({
       organizationId: organization.id,
@@ -295,7 +279,7 @@ describe("GET /organizations/:organizationId/mail-activity", () => {
   });
 
   it("shows each team's health and shared-mailbox quota in one call", async () => {
-    const owner = await insertUser("Owner");
+    const owner = await seedUser(tdb, { name: "Owner" });
     const organization = await createOrganization(owner.id, "Acme");
     const paused = await createTeam({ organizationId: organization.id, name: "Alpha" });
     const clean = await createTeam({ organizationId: organization.id, name: "Bravo" });

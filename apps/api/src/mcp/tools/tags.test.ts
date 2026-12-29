@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, mock, vi } from "bun:test";
+import { oauthContext, toolHarness } from "../../test/mcp";
 
 const mocks = {
   listTags: vi.fn(),
@@ -10,32 +11,14 @@ mock.module("../../contacts/tags-queries", () => mocks);
 
 const { tagTools } = await import("./tags");
 
-const signal = new AbortController().signal;
-const context = {
-  authKind: "team_key" as const,
-  teamId: "team-1",
-  user: null,
-  scopes: [] as string[],
-  requestId: "",
-};
-const tools = new Map(tagTools().map((tool) => [tool.name, tool]));
-function call(name: string, args: unknown, ctx: any = context): Promise<any> {
-  return tools.get(name)!.handler({ context: ctx, args, signal });
-}
+const { tools, call } = toolHarness(tagTools());
 
 beforeEach(() => {
   for (const fn of Object.values(mocks)) fn.mockReset();
 });
 
 describe("MCP tag tools", () => {
-  it("has one titled tool per tag operation", () => {
-    expect([...tools.keys()]).toEqual([
-      "list_tags",
-      "get_tag_references",
-      "rename_tag",
-      "delete_tag",
-    ]);
-    for (const tool of tools.values()) expect(tool.title).toBeTruthy();
+  it("classes each tool by risk and confirms deletion", () => {
     expect(tools.get("list_tags")!.risk).toBe("read");
     expect(tools.get("rename_tag")!.risk).toBe("write");
     expect(tools.get("delete_tag")!.risk).toBe("destructive");
@@ -99,11 +82,7 @@ describe("MCP tag tools", () => {
 
   it("needs contacts:write to rename over OAuth", async () => {
     await expect(
-      call(
-        "rename_tag",
-        { tag: "vip", name: "gold" },
-        { ...context, authKind: "oauth", scopes: ["contacts:read"] },
-      ),
+      call("rename_tag", { tag: "vip", name: "gold" }, oauthContext(["contacts:read"])),
     ).resolves.toMatchObject({
       error: { code: "forbidden", safeDetails: { reason: "insufficient_scope" } },
     });

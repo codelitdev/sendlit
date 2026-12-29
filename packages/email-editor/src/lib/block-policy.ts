@@ -57,31 +57,18 @@ export function resolveInsertionIndex(
   const capabilities = getBlockCapabilities(blockType, blockRegistry);
   if (!capabilities.insertable) return null;
 
-  if (capabilities.placement === "first") {
-    return content.some(
+  const indexOfPlacement = (placement: BlockCapabilities["placement"]) =>
+    content.findIndex(
       (block) =>
-        getBlockCapabilities(block.blockType, blockRegistry).placement === "first",
-    )
-      ? null
-      : 0;
-  }
+        getBlockCapabilities(block.blockType, blockRegistry).placement === placement,
+    );
+  const firstIndex = indexOfPlacement("first");
+  const lastIndex = indexOfPlacement("last");
+  if (capabilities.placement === "first") return firstIndex === -1 ? 0 : null;
   if (capabilities.placement === "last") {
-    return content.some(
-      (block) =>
-        getBlockCapabilities(block.blockType, blockRegistry).placement === "last",
-    )
-      ? null
-      : content.length;
+    return lastIndex === -1 ? content.length : null;
   }
 
-  const firstIndex = content.findIndex(
-    (block) =>
-      getBlockCapabilities(block.blockType, blockRegistry).placement === "first",
-  );
-  const lastIndex = content.findIndex(
-    (block) =>
-      getBlockCapabilities(block.blockType, blockRegistry).placement === "last",
-  );
   const lowerBound = firstIndex === -1 ? 0 : firstIndex + 1;
   const upperBound = lastIndex === -1 ? content.length : lastIndex;
   return Math.max(lowerBound, Math.min(requestedIndex, upperBound));
@@ -146,10 +133,7 @@ export function reorderBlocks(
   }
   const next = [...content];
   const [moved] = next.splice(from, 1);
-  const to = Math.max(
-    0,
-    Math.min(from < targetIndex ? targetIndex - 1 : targetIndex, next.length),
-  );
+  const to = from < targetIndex ? targetIndex - 1 : targetIndex;
   if (to === from) return null;
   next.splice(to, 0, moved);
   return hasValidPlacement(next, blockRegistry) ? next : null;

@@ -252,7 +252,7 @@ async function processTransactionalJob(job: Job, token?: string) {
       if (outbound) {
         await markOutboundBounced(outbound.id);
         await evaluateTeamReputation(row.teamId).catch(() => undefined);
-        await evaluateSharedEspSoon(outbound).catch(() => undefined);
+        await evaluateSharedEspSoon(outbound);
         await releaseQuotaForOutbound(outbound.id, "provider_rejected");
         await releaseSendReservation(outbound.id);
       }
@@ -275,7 +275,6 @@ async function processTransactionalJob(job: Job, token?: string) {
         teamId: row.teamId,
         context: { ...logContext, queue_name: "mail" },
       });
-      // No point retrying a permanent rejection.
       throw new UnrecoverableError(err.message);
     }
 

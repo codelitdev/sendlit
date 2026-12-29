@@ -50,9 +50,9 @@ function changeSummary(email: SequenceEmail): string {
 }
 
 /** "Unpublished changes": amber with words, for a sequence, step or broadcast. */
-export function UnpublishedChangesBadge({ className }: { className?: string }) {
+export function UnpublishedChangesBadge() {
   return (
-    <Badge variant="warning" dot className={className}>
+    <Badge variant="warning" dot>
       Unpublished changes
     </Badge>
   );

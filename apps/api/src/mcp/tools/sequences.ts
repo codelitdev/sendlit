@@ -1,6 +1,7 @@
 import {
   archivedFilters,
   contactFilterSchema,
+  deliverySourceSelectionSchema,
   discardSequenceChangesBodySchema,
   emailContentInputSchema,
   publishSequenceChangesBodySchema,
@@ -12,7 +13,6 @@ import {
 } from "@sendlit/api-contract";
 import { z } from "zod";
 import { broadcastPacing } from "../../abuse/pacing-status";
-import { sequenceDeliveryRates } from "../../automation/sending-health";
 import { emailActionTypes, mailTypes } from "../../config/constants";
 import { responses } from "../../config/strings";
 import { listSequenceDeliveries } from "../../delivery-feedback/delivery-outcomes";
@@ -37,11 +37,8 @@ import {
   createSequence,
   deleteMailFromSequence,
   deleteSequence,
-  getEmailSentCount,
   getSequenceBySequenceId,
-  getSequenceClickThroughRate,
   getSequenceDeletionImpact,
-  getSequenceOpenRate,
   getSequenceSchedule,
   getSubscribers,
   getSubscribersCount,
@@ -54,10 +51,10 @@ import {
   updateMailInSequence,
   updateSequence,
 } from "../../sequences/queries";
+import { getSequenceStats } from "../../sequences/stats";
 import { sendSequenceEmailTest } from "../../sequences/test-send";
 import { MAILING_ADDRESS_REQUIRED } from "../../settings/general/constants";
 import { omitInternal } from "../../utils/public";
-import { serializeDates } from "../../utils/serialize";
 import type { SendLitMcpTool } from "../context";
 import { dedicatedTool } from "../tool";
 import {
@@ -165,13 +162,16 @@ function sequenceError(err: unknown): ToolError {
   return toolError("validation_failed", details);
 }
 
-const deliverySourceSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("organization") }),
-  z.object({
-    type: z.literal("team"),
-    espId: z.string().min(1).optional(),
-  }),
-]);
+/** Runs a sequence query and returns its sequence, `not_found` for null, or
+ * its failure as a tool error. */
+async function runSequence(query: () => Promise<HydratedSequence | null>) {
+  try {
+    const sequence = await query();
+    return sequence ? toPublicSequence(sequence) : notFound();
+  } catch (err) {
+    return sequenceError(err);
+  }
+}
 
 export const sequenceTools = (): SendLitMcpTool[] => [
   dedicatedTool({
@@ -234,22 +234,18 @@ export const sequenceTools = (): SendLitMcpTool[] => [
     inputSchema: z.object({
       type: z.enum(mailTypes),
       templateId: z.string().min(1),
-      deliverySource: deliverySourceSchema.optional(),
+      deliverySource: deliverySourceSelectionSchema.optional(),
     }),
     outputSchema: sequenceSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
-      try {
-        const sequence = await createSequence({
+      return runSequence(() =>
+        createSequence({
           teamId: context.teamId,
           type: args.type,
           templateId: args.templateId,
           deliverySource: args.deliverySource,
-        });
-        return toPublicSequence(sequence);
-      } catch (err) {
-        return sequenceError(err);
-      }
+        }),
+      );
     },
   }),
 
@@ -284,7 +280,7 @@ export const sequenceTools = (): SendLitMcpTool[] => [
           "Contacts matching this filter never receive the email, even if they match `filter` (e.g. leave out customers). null clears it.",
         ),
       emailsOrder: z.array(z.string()).optional(),
-      deliverySource: deliverySourceSchema.nullable().optional(),
+      deliverySource: deliverySourceSelectionSchema.nullable().optional(),
       viewInBrowser: z
         .boolean()
         .optional()
@@ -293,20 +289,15 @@ export const sequenceTools = (): SendLitMcpTool[] => [
         ),
     }),
     outputSchema: sequenceSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       const { sequenceId, ...patch } = args;
-      try {
-        const sequence = await updateSequence({
+      return runSequence(() =>
+        updateSequence({
           teamId: context.teamId,
           sequenceId,
           ...patch,
-        } as Parameters<typeof updateSequence>[0]);
-        if (!sequence) return notFound();
-        return toPublicSequence(sequence);
-      } catch (err) {
-        return sequenceError(err);
-      }
+        } as Parameters<typeof updateSequence>[0]),
+      );
     },
   }),
 
@@ -322,19 +313,14 @@ export const sequenceTools = (): SendLitMcpTool[] => [
       templateId: z.string().min(1),
     }),
     outputSchema: sequenceSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
-      try {
-        const sequence = await addMailToSequence({
+      return runSequence(() =>
+        addMailToSequence({
           teamId: context.teamId,
           sequenceId: args.sequenceId,
           templateId: args.templateId,
-        });
-        if (!sequence) return notFound();
-        return toPublicSequence(sequence);
-      } catch (err) {
-        return sequenceError(err);
-      }
+        }),
+      );
     },
   }),
 
@@ -364,21 +350,16 @@ export const sequenceTools = (): SendLitMcpTool[] => [
         .describe("Must be true before the sequence/broadcast can be started"),
     }),
     outputSchema: sequenceSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       const { sequenceId, emailId, ...patch } = args;
-      try {
-        const sequence = await updateMailInSequence({
+      return runSequence(() =>
+        updateMailInSequence({
           teamId: context.teamId,
           sequenceId,
           emailId,
           ...patch,
-        } as Parameters<typeof updateMailInSequence>[0]);
-        if (!sequence) return notFound();
-        return toPublicSequence(sequence);
-      } catch (err) {
-        return sequenceError(err);
-      }
+        }),
+      );
     },
   }),
 
@@ -395,18 +376,13 @@ export const sequenceTools = (): SendLitMcpTool[] => [
       scope: publishSequenceChangesBodySchema.shape.scope,
     }),
     outputSchema: sequenceSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
-      try {
-        const sequence = await publishEmailChanges({
+      return runSequence(() =>
+        publishEmailChanges({
           teamId: context.teamId,
           ...args,
-        });
-        if (!sequence) return notFound();
-        return toPublicSequence(sequence);
-      } catch (err) {
-        return sequenceError(err);
-      }
+        }),
+      );
     },
   }),
 
@@ -422,18 +398,13 @@ export const sequenceTools = (): SendLitMcpTool[] => [
       emailIds: discardSequenceChangesBodySchema.shape.emailIds,
     }),
     outputSchema: sequenceSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
-      try {
-        const sequence = await discardEmailChanges({
+      return runSequence(() =>
+        discardEmailChanges({
           teamId: context.teamId,
           ...args,
-        });
-        if (!sequence) return notFound();
-        return toPublicSequence(sequence);
-      } catch (err) {
-        return sequenceError(err);
-      }
+        }),
+      );
     },
   }),
 
@@ -446,14 +417,13 @@ export const sequenceTools = (): SendLitMcpTool[] => [
       "Lists the versions a broadcast or sequence email has been published with: the live one first, then earlier ones newest first (at most 20), with their subject and content. Restore one with restore_sequence_email_version.",
     inputSchema: z.object({ sequenceId: z.string(), emailId: z.string() }),
     outputSchema: z.object({ items: z.array(sequenceEmailVersionSchema) }),
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       const versions = await listEmailVersions({
         teamId: context.teamId,
         ...args,
       });
       if (!versions) return notFound();
-      return { items: serializeDates(versions) };
+      return { items: versions };
     },
   }),
 
@@ -470,18 +440,13 @@ export const sequenceTools = (): SendLitMcpTool[] => [
       versionId: z.string(),
     }),
     outputSchema: sequenceSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
-      try {
-        const sequence = await restoreEmailVersion({
+      return runSequence(() =>
+        restoreEmailVersion({
           teamId: context.teamId,
           ...args,
-        });
-        if (!sequence) return notFound();
-        return toPublicSequence(sequence);
-      } catch (err) {
-        return sequenceError(err);
-      }
+        }),
+      );
     },
   }),
 
@@ -526,19 +491,14 @@ export const sequenceTools = (): SendLitMcpTool[] => [
       "Removes an email from a sequence. Broadcasts cannot have their only email removed. Images only this email used are deleted from the media library, unless it was already sent.",
     inputSchema: z.object({ sequenceId: z.string(), emailId: z.string() }),
     outputSchema: sequenceSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
-      try {
-        const sequence = await deleteMailFromSequence({
+      return runSequence(() =>
+        deleteMailFromSequence({
           teamId: context.teamId,
           sequenceId: args.sequenceId,
           emailId: args.emailId,
-        });
-        if (!sequence) return notFound();
-        return toPublicSequence(sequence);
-      } catch (err) {
-        return sequenceError(err);
-      }
+        }),
+      );
     },
   }),
 
@@ -551,7 +511,6 @@ export const sequenceTools = (): SendLitMcpTool[] => [
       "Shows what delete_sequence would remove without changing anything: how many contacts are enrolled, how many emails it has sent, and whether it can be deleted now (blocker sequence_active means pause it first; broadcast_sent means archive the broadcast with archive_broadcast instead).",
     inputSchema: z.object({ sequenceId: z.string() }),
     outputSchema: sequenceDeletionPreviewSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       const preview = await getSequenceDeletionImpact(context.teamId, args.sequenceId);
       if (!preview) return notFound();
@@ -568,7 +527,6 @@ export const sequenceTools = (): SendLitMcpTool[] => [
       "Permanently deletes a broadcast or sequence with its emails and triggers. An active sequence or sending broadcast must be paused first (pause_sequence). A draft or scheduled broadcast can be deleted; a broadcast that has started sending can't (broadcast_sent): use archive_broadcast. Contacts still enrolled leave it, and its delivery, open and click history (its stats) is deleted and can't be recovered; call preview_sequence_deletion first and confirm with the user. Images only it used are deleted; images in sent mail are kept.",
     inputSchema: z.object({ sequenceId: z.string() }),
     outputSchema: successMessageSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       try {
         const deleted = await deleteSequence({
@@ -596,17 +554,13 @@ export const sequenceTools = (): SendLitMcpTool[] => [
       outputSchema: sequenceSchema,
       annotations: { idempotentHint: true, openWorldHint: false },
       async handler({ context, args }) {
-        try {
-          const sequence = await setBroadcastArchived({
+        return runSequence(() =>
+          setBroadcastArchived({
             teamId: context.teamId,
             sequenceId: args.sequenceId,
             archived,
-          });
-          if (!sequence) return notFound();
-          return toPublicSequence(sequence);
-        } catch (err) {
-          return sequenceError(err);
-        }
+          }),
+        );
       },
     }),
   ),
@@ -620,17 +574,13 @@ export const sequenceTools = (): SendLitMcpTool[] => [
       "Starts a broadcast (schedules it for delivery) or activates a sequence (begins enrolling contacts on its trigger). Requires a mailing address and at least one published email. On SendLit Cloud, a new organization's first broadcast to 1,000 or more contacts through its own ESP is reviewed once first (error `broadcast_held_for_review`); start it again once approved.",
     inputSchema: z.object({ sequenceId: z.string() }),
     outputSchema: sequenceSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
-      try {
-        const sequence = await startSequence({
+      return runSequence(() =>
+        startSequence({
           teamId: context.teamId,
           sequenceId: args.sequenceId,
-        });
-        return toPublicSequence(sequence);
-      } catch (err) {
-        return sequenceError(err);
-      }
+        }),
+      );
     },
   }),
 
@@ -643,17 +593,13 @@ export const sequenceTools = (): SendLitMcpTool[] => [
       "Pauses an active sequence, or an active broadcast that hasn't sent yet.",
     inputSchema: z.object({ sequenceId: z.string() }),
     outputSchema: sequenceSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
-      try {
-        const sequence = await pauseSequence({
+      return runSequence(() =>
+        pauseSequence({
           teamId: context.teamId,
           sequenceId: args.sequenceId,
-        });
-        return toPublicSequence(sequence);
-      } catch (err) {
-        return sequenceError(err);
-      }
+        }),
+      );
     },
   }),
 
@@ -670,22 +616,7 @@ export const sequenceTools = (): SendLitMcpTool[] => [
     async handler({ context, args }) {
       const sequence = await getSequenceBySequenceId(context.teamId, args.sequenceId);
       if (!sequence) return notFound();
-      const [sent, openRate, clickThroughRate, subscribersCount, rates] =
-        await Promise.all([
-          getEmailSentCount(args.sequenceId),
-          getSequenceOpenRate(args.sequenceId),
-          getSequenceClickThroughRate(args.sequenceId),
-          getSubscribersCount(args.sequenceId),
-          sequenceDeliveryRates(sequence.id),
-        ]);
-      return {
-        sent,
-        openRate,
-        clickThroughRate,
-        subscribersCount,
-        bounceRate: rates.bounceRate,
-        complaintRate: rates.complaintRate,
-      };
+      return getSequenceStats(sequence);
     },
   }),
   dedicatedTool({

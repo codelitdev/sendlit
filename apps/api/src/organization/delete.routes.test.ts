@@ -36,7 +36,7 @@ const schema = await import("../db/schema");
 const { createUploadedMedia } = await import("../media/queries");
 const { deleteMedia } = await import("../media/service");
 const { createTeam } = await import("../team/queries");
-const { truncateAll } = await import("../test/db");
+const { seedUser, truncateAll } = await import("../test/db");
 const {
   activateFakeCatalog,
   clearCloudFakeBillingEnv,
@@ -57,21 +57,6 @@ function app() {
   instance.use(express.json());
   instance.use(organizationRoutes);
   return instance;
-}
-
-async function insertUser(name: string) {
-  const [account] = await tdb
-    .insert(schema.user)
-    .values({
-      id: crypto.randomUUID(),
-      name,
-      email: `${name.toLowerCase()}-${crypto.randomUUID()}@example.com`,
-      emailVerified: true,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    })
-    .returning();
-  return account;
 }
 
 /** An organization with two teams, keys, a domain, ESPs, media and a
@@ -180,7 +165,7 @@ afterEach(() => {
 
 describe("DELETE /organizations/:organizationId", () => {
   it("deletes the organization and retires everything it owned", async () => {
-    const owner = await insertUser("Owner");
+    const owner = await seedUser(tdb, { name: "Owner" });
     const { organization, teams, mediaLitIds } = await seedOrganization(owner, "acme");
     const other = await seedOrganization(owner, "other");
     authState.userId = owner.id;
@@ -251,8 +236,8 @@ describe("DELETE /organizations/:organizationId", () => {
   });
 
   it("hides a deleted organization from its members", async () => {
-    const owner = await insertUser("Owner");
-    const admin = await insertUser("Admin");
+    const owner = await seedUser(tdb, { name: "Owner" });
+    const admin = await seedUser(tdb, { name: "Admin" });
     const { organization } = await seedOrganization(owner, "acme");
     await addOrganizationMemberByEmail(organization.id, admin.email, "admin");
     authState.userId = owner.id;
@@ -277,7 +262,7 @@ describe("DELETE /organizations/:organizationId", () => {
   });
 
   it("still deletes when MediaLit fails, queueing the failed file for retry", async () => {
-    const owner = await insertUser("Owner");
+    const owner = await seedUser(tdb, { name: "Owner" });
     const { organization, mediaLitIds } = await seedOrganization(owner, "acme");
     deleteMediaMock.mockImplementation(async (id: string) => {
       if (id === mediaLitIds[0]) throw new Error("medialit down");
@@ -297,8 +282,8 @@ describe("DELETE /organizations/:organizationId", () => {
   });
 
   it("is owner only", async () => {
-    const owner = await insertUser("Owner");
-    const admin = await insertUser("Admin");
+    const owner = await seedUser(tdb, { name: "Owner" });
+    const admin = await seedUser(tdb, { name: "Admin" });
     const { organization } = await seedOrganization(owner, "acme");
     await addOrganizationMemberByEmail(organization.id, admin.email, "admin");
     authState.userId = admin.id;
@@ -316,8 +301,8 @@ describe("DELETE /organizations/:organizationId", () => {
   });
 
   it("hides the organization from people outside it", async () => {
-    const owner = await insertUser("Owner");
-    const stranger = await insertUser("Stranger");
+    const owner = await seedUser(tdb, { name: "Owner" });
+    const stranger = await seedUser(tdb, { name: "Stranger" });
     const { organization } = await seedOrganization(owner, "acme");
     authState.userId = stranger.id;
 
@@ -332,7 +317,7 @@ describe("DELETE /organizations/:organizationId", () => {
   it("is blocked while a paid subscription is active", async () => {
     useCloudFakeBillingEnv();
     await activateFakeCatalog();
-    const owner = await insertUser("Owner");
+    const owner = await seedUser(tdb, { name: "Owner" });
     const { organization } = await seedOrganization(owner, "acme", (organizationId) =>
       seedPaidSubscription(tdb, { organizationId, payerId: owner.id }),
     );
@@ -356,8 +341,8 @@ describe("DELETE /organizations/:organizationId", () => {
   });
 
   it("lists organizations with the caller's role", async () => {
-    const owner = await insertUser("Owner");
-    const admin = await insertUser("Admin");
+    const owner = await seedUser(tdb, { name: "Owner" });
+    const admin = await seedUser(tdb, { name: "Admin" });
     const { organization } = await seedOrganization(owner, "acme");
     await addOrganizationMemberByEmail(organization.id, admin.email, "admin");
     authState.userId = admin.id;

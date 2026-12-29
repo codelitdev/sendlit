@@ -21,7 +21,6 @@ export type SendLitMcpContext = {
   apiKeyId?: string | null;
   /** OAuth scopes granted to the token; empty for a team API key. */
   scopes: readonly string[];
-  requestId: string;
 };
 
 export type SendLitMcpTool = McpToolDefinition<SendLitMcpContext>;
@@ -32,11 +31,6 @@ const authByRequest = new AsyncLocalStorage<{ auth?: AuthResult }>();
 
 export function runMcpRequest<T>(handle: () => Promise<T>): Promise<T> {
   return authByRequest.run({}, handle);
-}
-
-function headerValue(headers: HeaderMap, name: string): string | undefined {
-  const value = headers[name];
-  return Array.isArray(value) ? value[0] : value;
 }
 
 /** MCP accepts an OAuth bearer token or a team API key (sent as
@@ -143,7 +137,6 @@ export async function resolveMcpContext({
       user: auth.user,
       apiKeyId: auth.kind === "team_key" ? auth.apiKeyId : null,
       scopes: auth.kind === "oauth" ? auth.scopes : [],
-      requestId: headerValue(headers, "x-request-id") ?? "",
     },
   };
 }

@@ -156,3 +156,11 @@ export const setTeamSendingDomainBodySchema = z.object({
   /** The team's From address; its domain is registered with the shared ESP. */
   fromEmail: z.string().email().max(MAX_EMAIL_LENGTH),
 });
+
+export type OrganizationDeliveryPolicy = z.infer<
+  typeof organizationDeliveryPolicySchema
+>;
+export type OrganizationEspGrant = z.infer<typeof espGrantSchema>;
+export type DeliverySourceSelection = z.infer<typeof deliverySourceSelectionSchema>;
+export type SendingOption = z.infer<typeof sendingOptionSchema>;
+export type TeamSendingDomain = z.infer<typeof teamSendingDomainSchema>;

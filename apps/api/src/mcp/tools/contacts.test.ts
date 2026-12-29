@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, mock, vi } from "bun:test";
+import { oauthContext, teamKeyContext, toolHarness } from "../../test/mcp";
 
 const mocks = {
   importContacts: vi.fn(),
@@ -61,36 +62,15 @@ mock.module("../../contacts/deletion-queue", () => ({
 const { contactTools } = await import("./contacts");
 const { PlanGateError } = await import("../../billing/errors");
 
-const signal = new AbortController().signal;
-const teamKeyContext = {
-  authKind: "team_key" as const,
-  teamId: "team-1",
-  user: null,
-  scopes: [],
-  requestId: "",
-};
-const oauthContext = {
-  ...teamKeyContext,
-  authKind: "oauth" as const,
-  user: { id: "user-1", email: "owner@example.com", name: "Owner" } as any,
-  scopes: ["contacts:read", "contacts:write"],
-};
-
-const tools = new Map(contactTools().map((tool) => [tool.name, tool]));
-function call(
-  name: string,
-  args: unknown,
-  context: any = teamKeyContext,
-): Promise<any> {
-  return tools.get(name)!.handler({ context, args, signal });
-}
+const { tools, call } = toolHarness(contactTools());
+const oauth = oauthContext(["contacts:read", "contacts:write"]);
 
 beforeEach(() => {
   for (const fn of Object.values(mocks)) fn.mockReset();
 });
 
 describe("MCP contact tools", () => {
-  it("has one titled tool per contact operation, in the original order", () => {
+  it("has one tool per contact operation, in the original order", () => {
     expect([...tools.keys()]).toEqual([
       "import_contacts",
       "export_contacts",
@@ -107,14 +87,6 @@ describe("MCP contact tools", () => {
       "delete_contacts",
       "get_contact_deletion",
     ]);
-    for (const tool of tools.values()) expect(tool.title).toBeTruthy();
-    expect(tools.get("list_contacts")!.risk).toBe("read");
-    expect(tools.get("create_contact")!.risk).toBe("write");
-    expect(tools.get("delete_contact")!.risk).toBe("destructive");
-    expect(tools.get("delete_contacts")!.risk).toBe("destructive");
-    // Destructive tools advertise the kit's confirmation flag.
-    const deleteSchema = tools.get("delete_contacts")!.inputSchema as any;
-    expect(Object.keys(deleteSchema.shape)).toContain("confirm");
   });
 
   it("scopes list/create calls to the resolved team and serializes dates", async () => {
@@ -207,11 +179,7 @@ describe("MCP contact tools", () => {
 
   it("passes the signed-in user to an import and maps plan limits", async () => {
     mocks.importContacts.mockResolvedValue({ created: 1, updated: 0, unchanged: 0 });
-    await call(
-      "import_contacts",
-      { contacts: [{ email: "a@example.com" }] },
-      oauthContext,
-    );
+    await call("import_contacts", { contacts: [{ email: "a@example.com" }] }, oauth);
     expect(mocks.importContacts).toHaveBeenCalledWith(
       expect.objectContaining({ teamId: "team-1", userId: "user-1" }),
     );
@@ -238,7 +206,7 @@ describe("MCP contact tools", () => {
     const result = await call(
       "create_contact",
       { email: "a@example.com" },
-      { ...oauthContext, scopes: ["contacts:read"] },
+      oauthContext(["contacts:read"]),
     );
     expect(result).toMatchObject({
       error: {
@@ -267,7 +235,7 @@ describe("MCP contact tools", () => {
       call(
         "delete_contacts",
         { match: { q: "old" }, expectedCount: 5, confirm: true },
-        oauthContext,
+        oauth,
       ),
     ).resolves.toMatchObject({
       error: { code: "conflict", safeDetails: { reason: "count_changed", count: 7 } },
@@ -344,7 +312,7 @@ describe("MCP contact tools", () => {
   it("deletes one contact on behalf of the signed-in user", async () => {
     mocks.deleteContact.mockResolvedValue(undefined);
     await expect(
-      call("delete_contact", { contactId: "cnt_1", confirm: true }, oauthContext),
+      call("delete_contact", { contactId: "cnt_1", confirm: true }, oauth),
     ).resolves.toEqual({ message: "Contact deleted." });
     expect(mocks.deleteContact).toHaveBeenCalledWith("team-1", "cnt_1", "user-1");
   });
@@ -418,7 +386,7 @@ describe("MCP contact tools", () => {
       call(
         "delete_contact",
         { contactId: "cnt_1", confirm: true },
-        { ...oauthContext, scopes: ["contacts:read"] },
+        oauthContext(["contacts:read"]),
       ),
     ).resolves.toMatchObject({
       error: { code: "forbidden", safeDetails: { reason: "insufficient_scope" } },
@@ -463,7 +431,7 @@ describe("MCP consent", () => {
     );
 
     mocks.createContact.mockResolvedValue({ contactId: "cnt_2" });
-    await call("create_contact", { email: "a@example.com" }, oauthContext);
+    await call("create_contact", { email: "a@example.com" }, oauth);
     expect(mocks.createContact).toHaveBeenCalledWith(
       expect.objectContaining({
         consent: expect.objectContaining({

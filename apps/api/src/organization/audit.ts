@@ -10,7 +10,7 @@ import {
 /** Keep audit writes explicit and secret-free. Callers normally pass their
  * surrounding transaction so the recorded action cannot diverge from state. */
 export async function recordOrganizationAuditEvent(
-  tx: any,
+  tx: Pick<typeof db, "insert">,
   input: {
     organizationId: string;
     actor: {

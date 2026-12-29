@@ -140,3 +140,13 @@ export const organizationAuditEventSchema = z.object({
   metadata: z.record(z.any()),
   createdAt: z.string(),
 });
+
+export type OrganizationMember = z.infer<typeof organizationMemberSchema>;
+export type OrganizationApiKey = z.infer<typeof organizationApiKeySchema>;
+export type CreatedOrganizationApiKey = z.infer<typeof createdOrganizationApiKeySchema>;
+export type OrganizationUsage = z.infer<typeof organizationUsageSchema>;
+export type OrganizationMailActivity = z.infer<typeof organizationMailActivitySchema>;
+export type OrganizationEnterTeamResult = z.infer<
+  typeof organizationEnterTeamResponseSchema
+>;
+export type OrganizationAuditEvent = z.infer<typeof organizationAuditEventSchema>;

@@ -15,15 +15,13 @@ const {
   organizations,
   teams,
   trialClaims,
-  user,
 } = await import("../db/schema");
-const { truncateAll } = await import("../test/db");
-const { activateFakeCatalog, fakeProvider, useCloudFakeBillingEnv } = await import(
-  "../test/billing"
-);
+const { seedUser, truncateAll } = await import("../test/db");
+const { activateFakeCatalog, fakeProvider, issueBillingGrant, useCloudFakeBillingEnv } =
+  await import("../test/billing");
 type TestDb = import("../test/db").TestDb;
 const { createOrganizationCheckout } = await import("./checkout");
-const { getBillingActionGrants, getBillingEngine } = await import("./engine");
+const { getBillingEngine } = await import("./engine");
 const { getOrganizationEntitlements } = await import("./entitlements");
 const { applySendLitProjectionEffects } = await import("./product-effects");
 const { PAST_DUE_GRACE_MS } = await import("./policies");
@@ -38,15 +36,7 @@ beforeEach(async () => {
 });
 
 async function pendingOrganization() {
-  const userId = crypto.randomUUID();
-  await tdb.insert(user).values({
-    id: userId,
-    name: "Owner",
-    email: `${userId}@example.com`,
-    emailVerified: true,
-    createdAt: new Date(),
-    updatedAt: new Date(),
-  });
+  const { id: userId } = await seedUser(tdb);
   const [organization] = await tdb
     .insert(organizations)
     .values({
@@ -66,28 +56,16 @@ async function checkout(
   organizationId: string,
   plan: "pro" | "business" = "pro",
 ) {
-  const grants = getBillingActionGrants();
-  const target = { kind: "organization", id: organizationId };
-  const issued = await grants.issue({
-    actorId: userId,
-    sessionId: "session-1",
-    sessionCreatedAt: new Date(),
-    action: "checkout",
-    target,
-  });
-  if (!issued.ok) throw new Error("grant_not_issued");
   await createOrganizationCheckout({
     organizationId,
     payerId: userId,
     plan,
     interval: "month",
     catalogRevision: 1,
-    grant: grants.grant({
-      token: issued.token,
+    grant: await issueBillingGrant({
       actorId: userId,
-      sessionId: "session-1",
+      organizationId,
       action: "checkout",
-      target,
     }),
   });
   const [attempt] = await tdb

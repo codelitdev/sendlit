@@ -5,7 +5,7 @@ import Link from "next/link";
 import { type ReactNode, useState } from "react";
 import { Banner } from "@/components/dashboard/banner";
 import { DialogSection } from "@/components/dashboard/dialog-section";
-import { CopyButton } from "@/components/dashboard/domain-authentication-dialog";
+import { CopyButton } from "@/components/dashboard/dns-records-table";
 import { MCP_DOCS_URL, useMcpUrl } from "@/components/dashboard/mcp-url";
 import { Badge } from "@/components/ui/codelit/badge";
 import { Card, CardContent } from "@/components/ui/codelit/card";

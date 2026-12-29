@@ -121,7 +121,6 @@ cp apps/web/.env.example apps/web/.env.local
 
 bun run dev:api    # API
 bun run dev:web    # Dashboard on http://localhost:3000
-bun run dev:docs   # Docs site
 ```
 
 The local Compose file publishes Postgres on `5434`, Redis on `6380` and Mailpit on `1027` (SMTP) and `8027` (UI), so it can run next to the CourseLit and FrontLit local stacks. `apps/api/.env.example` already points at those ports. Bun loads `apps/api/.env` automatically.

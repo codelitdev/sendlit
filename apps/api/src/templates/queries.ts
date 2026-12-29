@@ -46,6 +46,30 @@ function withListRequiredVariables(template: StoredEmailTemplate): EmailTemplate
   }
 }
 
+type SourceTemplate = {
+  title: string;
+  content: EmailContent;
+  purpose: TemplatePurpose;
+};
+
+/** A copy of a system template or one of the team's own. */
+async function findSourceTemplate(
+  teamId: string,
+  templateId: string,
+): Promise<SourceTemplate | null> {
+  let template: SourceTemplate | null = getSystemTemplate(templateId);
+  if (!template) {
+    const own = await getTemplate(templateId);
+    if (!own || own.teamId !== teamId) return null;
+    template = own as SourceTemplate;
+  }
+  return {
+    title: template.title,
+    content: structuredClone(template.content),
+    purpose: template.purpose,
+  };
+}
+
 /**
  * Resolves a starting point for a new broadcast/sequence/sequence-email:
  * either one of the built-in system templates (`templates/system-templates.ts`,
@@ -57,36 +81,9 @@ export async function resolveStartingTemplate(
   teamId: string,
   templateId: string,
   purpose: TemplatePurpose,
-): Promise<{
-  title: string;
-  content: EmailContent;
-  purpose: TemplatePurpose;
-} | null> {
-  const system = getSystemTemplate(templateId);
-  if (system) {
-    if (system.purpose !== purpose) {
-      captureEvent({
-        event: "template_purpose_mismatch",
-        source: "templates.resolve",
-        teamId,
-        properties: {
-          template_id: templateId,
-          template_purpose: system.purpose,
-          requested_purpose: purpose,
-        },
-      });
-      throw new Error(`template_not_${purpose}`);
-    }
-    return {
-      title: system.title,
-      content: system.content,
-      purpose: system.purpose,
-    };
-  }
-
-  const template = await getTemplate(templateId);
-  if (!template || template.teamId !== teamId) return null;
-  if (template.purpose !== purpose) {
+): Promise<SourceTemplate | null> {
+  const template = await findSourceTemplate(teamId, templateId);
+  if (template && template.purpose !== purpose) {
     captureEvent({
       event: "template_purpose_mismatch",
       source: "templates.resolve",
@@ -99,11 +96,7 @@ export async function resolveStartingTemplate(
     });
     throw new Error(`template_not_${purpose}`);
   }
-  return {
-    title: template.title,
-    content: template.content as EmailContent,
-    purpose: template.purpose,
-  };
+  return template;
 }
 
 export async function getUniqueTemplateTitle(
@@ -247,8 +240,8 @@ export async function updateTemplate({
       content,
       resource: {
         resourceType: "TEMPLATE",
-        resourceInternalId: existing!.id,
-        resourcePublicId: existing!.templateId,
+        resourceInternalId: existing.id,
+        resourcePublicId: existing.templateId,
       },
     });
     patch.content = (reconciledContent || content) as any;
@@ -281,35 +274,14 @@ export async function duplicateTemplate({
   templateId: string;
   title?: string;
 }): Promise<EmailTemplate | null> {
-  const system = getSystemTemplate(templateId);
-  let source: {
-    title: string;
-    content: EmailContent;
-    purpose: TemplatePurpose;
-  };
-  if (system) {
-    source = {
-      title: system.title,
-      content: structuredClone(system.content),
-      purpose: system.purpose,
-    };
-  } else {
-    const teamTemplate = await getTemplate(templateId);
-    if (!teamTemplate || teamTemplate.teamId !== teamId) return null;
-    source = {
-      title: teamTemplate.title,
-      content: structuredClone(teamTemplate.content) as EmailContent,
-      purpose: teamTemplate.purpose,
-    };
-  }
+  const source = await findSourceTemplate(teamId, templateId);
+  if (!source) return null;
 
-  const content = structuredClone(source.content);
-  validateTemplateInputContent(content, source.purpose);
   const duplicate = await createTemplate({
     teamId,
     title: title ?? `${source.title} (Copy)`,
     purpose: source.purpose,
-    content,
+    content: source.content,
   });
   captureEvent({
     event: "template_duplicated",

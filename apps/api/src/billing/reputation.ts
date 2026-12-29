@@ -14,18 +14,13 @@ import { notifyReputationChange } from "./notifications";
 import { readReputationConfig } from "./reputation-config";
 import {
   advanceControlState,
+  type ControlStatus,
   type ReputationMetrics,
   reputationDecision,
   utcDayStart,
 } from "./reputation-policy";
 
 export { readReputationConfig } from "./reputation-config";
-
-export type SendingControlStatus =
-  | "normal"
-  | "warned"
-  | "marketing_paused"
-  | "all_paused";
 
 const WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -57,7 +52,7 @@ export async function ledgerCounts(options: {
   const windowStart = new Date(now.getTime() - WINDOW_MS);
   const since =
     options.since && options.since > windowStart ? options.since : windowStart;
-  const rows = await (options.executor ?? db)
+  return (options.executor ?? db)
     .select({
       teamId: outboundMessages.teamId,
       accepted: count(),
@@ -86,19 +81,12 @@ export async function ledgerCounts(options: {
       ),
     )
     .groupBy(outboundMessages.teamId);
-  return rows.map((row) => ({
-    teamId: row.teamId,
-    accepted: Number(row.accepted),
-    bounced: Number(row.bounced),
-    complained: Number(row.complained),
-  }));
 }
 
 /**
  * Re-evaluates one team's seven-day reputation window. The state transition is
  * idempotent and row-locked; all-pause is deliberately sticky until an
- * operator releases it. Metrics are based on the deduplicated outbound ledger
- * projection, so retries and duplicate provider events cannot inflate rates.
+ * operator releases it.
  */
 export async function evaluateTeamReputation(
   teamId: string,
@@ -159,7 +147,7 @@ export async function evaluateTeamReputation(
     // its minimum hold has elapsed (72 hours plus seven clean days).
     const transition = advanceControlState(
       {
-        status: control.status as SendingControlStatus,
+        status: control.status as ControlStatus,
         reasonCode: control.reasonCode,
         evaluatedAt: control.evaluatedAt,
         cleanEvaluationDays: control.cleanEvaluationDays,
@@ -247,7 +235,7 @@ export async function evaluateAllTeamReputations(now = new Date()): Promise<void
  * independent final authority and are never changed by this operation. */
 export async function applyTeamSendingControl(
   teamId: string,
-  status: SendingControlStatus,
+  status: ControlStatus,
   operatorUserId: string,
   operatorReason: string,
 ): Promise<boolean> {

@@ -95,6 +95,26 @@ export function requestConsentContext(
   );
 }
 
+/** The consent context of an MCP tool call (see `consentContextFor`). */
+export function mcpConsentContext(
+  context: {
+    authKind: string;
+    user: { id: string } | null;
+    apiKeyId?: string | null;
+  },
+  input?: ConsentInput | null,
+): ConsentContext {
+  return consentContextFor(
+    {
+      authKind: context.authKind,
+      userId: context.user?.id,
+      apiKeyId: context.apiKeyId,
+    },
+    "mcp",
+    input,
+  );
+}
+
 /** A suppression's consent context: SendLit itself, or the member who
  * suppressed the address by hand. */
 export function suppressionConsentContext(

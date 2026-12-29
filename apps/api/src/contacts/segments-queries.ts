@@ -1,30 +1,11 @@
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "../db/client";
 import { segments } from "../db/schema";
 import type { ContactFilterWithAggregator } from "./segment";
 
 export type Segment = typeof segments.$inferSelect;
 
-async function assertUniqueName(
-  teamId: string,
-  name: string,
-  excludeSegmentId?: string,
-): Promise<void> {
-  const conditions = [eq(segments.teamId, teamId), eq(segments.name, name)];
-  if (excludeSegmentId) {
-    conditions.push(ne(segments.segmentId, excludeSegmentId));
-  }
-  const [clash] = await db
-    .select({ segmentId: segments.segmentId })
-    .from(segments)
-    .where(and(...conditions))
-    .limit(1);
-  if (clash) {
-    throw new Error("duplicate_name");
-  }
-}
-
-/** Reports a name that another request took after `assertUniqueName` as taken. */
+/** Reports a taken segment name as `duplicate_name`. */
 function rethrowNameClash(error: any): never {
   const cause = error?.code === "23505" ? error : error?.cause;
   if (
@@ -45,7 +26,6 @@ export async function createSegment({
   name: string;
   filter: ContactFilterWithAggregator;
 }): Promise<Segment> {
-  await assertUniqueName(teamId, name);
   const [segment] = await db
     .insert(segments)
     .values({
@@ -82,10 +62,6 @@ export async function updateSegment({
   name?: string;
   filter?: ContactFilterWithAggregator;
 }): Promise<Segment | null> {
-  if (name) {
-    await assertUniqueName(teamId, name, segmentId);
-  }
-
   const patch: Partial<Segment> = { updatedAt: new Date() };
   if (name) patch.name = name;
   if (filter) patch.filter = filter;

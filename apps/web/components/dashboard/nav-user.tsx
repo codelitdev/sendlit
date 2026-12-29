@@ -44,6 +44,17 @@ export function NavUser({
   statusPageUrl?: string | null;
 }) {
   const { isMobile } = useSidebar();
+  const identity = (
+    <>
+      <Avatar className="h-8 w-8 rounded-lg">
+        <AvatarFallback className="rounded-lg">{initialsFor(user)}</AvatarFallback>
+      </Avatar>
+      <div className="grid flex-1 text-left text-sm leading-tight">
+        <span className="truncate font-medium">{user?.name || "SendLit"}</span>
+        <span className="truncate text-xs">{user?.email || "Signed in"}</span>
+      </div>
+    </>
+  );
 
   return (
     <SidebarMenu>
@@ -54,15 +65,7 @@ export function NavUser({
               size="lg"
               className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
             >
-              <Avatar className="h-8 w-8 rounded-lg">
-                <AvatarFallback className="rounded-lg">
-                  {initialsFor(user)}
-                </AvatarFallback>
-              </Avatar>
-              <div className="grid flex-1 text-left text-sm leading-tight">
-                <span className="truncate font-medium">{user?.name || "SendLit"}</span>
-                <span className="truncate text-xs">{user?.email || "Signed in"}</span>
-              </div>
+              {identity}
               <ChevronsUpDownIcon className="ml-auto size-4" />
             </SidebarMenuButton>
           </DropdownMenuTrigger>
@@ -74,17 +77,7 @@ export function NavUser({
           >
             <DropdownMenuLabel className="p-0 font-normal">
               <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
-                <Avatar className="h-8 w-8 rounded-lg">
-                  <AvatarFallback className="rounded-lg">
-                    {initialsFor(user)}
-                  </AvatarFallback>
-                </Avatar>
-                <div className="grid flex-1 text-left text-sm leading-tight">
-                  <span className="truncate font-medium">
-                    {user?.name || "SendLit"}
-                  </span>
-                  <span className="truncate text-xs">{user?.email || "Signed in"}</span>
-                </div>
+                {identity}
               </div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
+import { teamKeyContext, toolHarness } from "../../test/mcp";
 
 mock.module("../../db/client", async () => {
   const { makeTestDb } = await import("../../test/db");
@@ -11,17 +12,8 @@ type TestDb = import("../../test/db").TestDb;
 const { generalSettingsTools } = await import("./general-settings");
 
 const tdb = db as unknown as TestDb;
-const signal = new AbortController().signal;
-const context = {
-  authKind: "team_key" as const,
-  teamId: "",
-  user: null,
-  scopes: [] as string[],
-  requestId: "",
-};
-const tools = new Map(generalSettingsTools().map((tool) => [tool.name, tool]));
-const call = (name: string, args: Record<string, unknown> = {}) =>
-  tools.get(name)!.handler({ context, args, signal }) as Promise<any>;
+const context = { ...teamKeyContext };
+const { call } = toolHarness(generalSettingsTools(), context);
 
 const bristol = {
   line1: "18 Harbour Lane",

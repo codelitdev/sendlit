@@ -1,3 +1,4 @@
+import { providerErrorSummary } from "@codelitdev/billing/core";
 import type { BillingEngine } from "@codelitdev/billing/workflows";
 import { startBillingWorkers } from "@codelitdev/platform/billing";
 import { and, eq, inArray, isNull, lt, lte } from "drizzle-orm";
@@ -10,7 +11,6 @@ import { readBillingConfig } from "./catalog";
 import { verifySendingDomain } from "./domains";
 import { billingWorkerId, getBillingEngine } from "./engine";
 import { settleExpiredSendReservation } from "./entitlements";
-import { providerErrorSummary } from "./provider";
 import { evaluateAllTeamReputations } from "./reputation";
 
 const RESERVATION_INTERVAL_MS = 5 * 1000;

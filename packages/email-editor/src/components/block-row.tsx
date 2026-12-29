@@ -1,3 +1,4 @@
+import { clsx } from "clsx";
 import {
   ArrowDown,
   ArrowUp,
@@ -96,10 +97,6 @@ function dropHandlers(id: string, events: RowEvents) {
   };
 }
 
-function rowClass(parts: (string | false | null | undefined)[]) {
-  return parts.filter(Boolean).join(" ");
-}
-
 /** A paragraph, heading, list item or quote while writing. */
 export function ItemRow({
   id,
@@ -127,13 +124,13 @@ export function ItemRow({
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: drop target for reordering
     <div
-      className={rowClass([
+      className={clsx(
         "it",
         "text",
         active && "active",
         dragging && "dragged",
         dropEdge && `drop-${dropEdge}`,
-      ])}
+      )}
       data-block-id={id}
       style={style}
       {...dropHandlers(id, events)}
@@ -193,13 +190,13 @@ export function BlockRow(props: BlockRowProps) {
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: drop target for reordering
     <div
-      className={rowClass([
+      className={clsx(
         "it",
         "obj",
         selected && "on",
         props.dragging && "dragged",
         props.dropEdge && `drop-${props.dropEdge}`,
-      ])}
+      )}
       data-block-id={block.id}
       {...dropHandlers(block.id, events)}
     >

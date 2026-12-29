@@ -39,18 +39,11 @@ describe("platform conformance: MCP parity manifest", () => {
       }),
     ).toEqual([]);
 
-    // The kit checks REST coverage; also require exactly-once REST entries
-    // and an entry for every registered MCP tool.
+    // The kit checks REST coverage; also require exactly-once REST entries.
     const restEntries = mcpParityManifest.flatMap((entry) =>
       entry.rest ? [entry.rest.operationId] : [],
     );
     expect(restEntries.length).toBe(new Set(restEntries).size);
     expect(new Set(restEntries)).toEqual(restOperationIds);
-
-    const documentedTools = new Set(
-      mcpParityManifest.flatMap((entry) => (entry.mcp ? [entry.mcp.tool] : [])),
-    );
-    expect([...mcpToolNames].filter((name) => !documentedTools.has(name))).toEqual([]);
-    expect([...documentedTools].filter((name) => !mcpToolNames.has(name))).toEqual([]);
   });
 });

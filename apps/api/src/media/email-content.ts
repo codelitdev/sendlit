@@ -14,11 +14,6 @@ interface ExtractedMediaLitImage {
   alt?: string;
 }
 
-function cloneEmailContent(content?: EmailContent | null): EmailContent | null {
-  if (!content) return null;
-  return JSON.parse(JSON.stringify(content)) as EmailContent;
-}
-
 function numberFromUnknown(value: unknown): number | undefined {
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (typeof value === "string" && value.trim()) {
@@ -164,7 +159,7 @@ export async function syncEmailContentMediaReferences({
   resource: MediaReferenceResource;
 }): Promise<EmailContent | null> {
   const mediaLitImages = extractMediaLitImagesFromEmailContent(content);
-  const reconciledContent = cloneEmailContent(content);
+  const reconciledContent = content ? structuredClone(content) : null;
   const mediaRows: Media[] = [];
 
   for (const image of mediaLitImages) {
