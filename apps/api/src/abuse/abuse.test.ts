@@ -84,6 +84,8 @@ describe("heuristicScan", () => {
     "[Download report.pdf](https://acme.com/r)",
     "[blog.acme.com](https://acme.com/blog)",
     "[acme.co.uk](https://www.acme.co.uk/)",
+    "[apple.js](https://cdn.example/x)",
+    "[amazon-report.csv](https://files.example/x)",
   ])("accepts link text that matches or names no domain: %s", (content) => {
     expect(heuristicScan("News", textEmail(content))).toEqual({
       verdict: "clean",
@@ -112,6 +114,11 @@ describe("heuristicScan", () => {
     "[paypal.com](https://evilpaypal.com)",
     "[www.paypal.com](https://paypal.com.evil.example)",
     "[README.md on paypal.com](https://evil.example)",
+    "[login.microsoftonline.com](https://evil.example)",
+    "[https://login.live.com/](https://evil.example)",
+    "[paypal.com.md](https://evil.example)",
+    "[www-login.paypal.com.html](https://evil.example)",
+    "[login.microsoftonline.com.pdf](https://evil.example)",
   ])("blocks a spoofed brand domain: %s", (content) => {
     expect(heuristicScan("Hi", textEmail(content)).verdict).toBe("blocked");
   });
@@ -141,6 +148,8 @@ describe("heuristicScan", () => {
       `[${"a.".repeat(500_000)}](https://a.example)`,
       `[${"aa.".repeat(300_000)}](https://a.example)`,
       `[${"a.js ".repeat(200_000)}](https://a.example)`,
+      `[${"paypal.com".repeat(100_000)}.js](https://a.example)`,
+      `[${"paypal.".repeat(150_000)}js](https://a.example)`,
       "[aa.bb](https://a.example)".repeat(40_000),
     ]) {
       heuristicScan("Hi", textEmail(content));
@@ -462,6 +471,19 @@ describe("large imports", () => {
         "import_under_review",
       );
     }
+  });
+
+  it("still holds every team for a flag raised without a team", async () => {
+    const { team, organization } = await seedTeamAndContact(tdb);
+    await tdb.insert(schema.abuseFlags).values({
+      organizationId: organization.id,
+      kind: "import",
+      severity: "high",
+      reason: "Imported 1200 contacts in 24 hours (threshold 1000)",
+    });
+    await expect(assertNoImportUnderReview(team.id)).rejects.toThrow(
+      "import_under_review",
+    );
   });
 
   it("only records small imports", async () => {

@@ -5,7 +5,7 @@ mock.module("../db/client", async () => {
   return { db: await makeTestDb() };
 });
 
-const { and, eq } = await import("drizzle-orm");
+const { and, eq, sql } = await import("drizzle-orm");
 const { db } = await import("../db/client");
 const {
   billingCheckoutAttempts,
@@ -201,6 +201,56 @@ describe("SendLit projection effects", () => {
     expect(await tdb.select().from(trialClaims)).toMatchObject([
       { status: "reserved", checkoutAttemptId: first.id },
     ]);
+  });
+
+  it("shares the trial between simultaneous checkouts for one organization only", async () => {
+    const { userId, organization } = await pendingOrganization();
+    const [other] = await tdb
+      .insert(organizations)
+      .values({ name: "Second org", status: "active" })
+      .returning();
+    // Stands for a checkout that claims the trial after this one looked for claims.
+    await tdb.execute(sql`
+      CREATE OR REPLACE FUNCTION test_claim_meanwhile() RETURNS trigger AS $$
+      DECLARE claim trial_claims := NEW;
+      BEGIN
+        IF pg_trigger_depth() = 1 THEN
+          claim.id := gen_random_uuid();
+          claim.checkout_attempt_id := gen_random_uuid();
+          claim.organization_id := TG_ARGV[0];
+          INSERT INTO trial_claims SELECT claim.*;
+        END IF;
+        RETURN NEW;
+      END $$ LANGUAGE plpgsql`);
+    const claimMeanwhile = (organizationId: string) =>
+      tdb.execute(
+        sql.raw(`
+          CREATE OR REPLACE TRIGGER test_claim_meanwhile BEFORE INSERT ON trial_claims
+          FOR EACH ROW EXECUTE FUNCTION test_claim_meanwhile('${organizationId}')`),
+      );
+    try {
+      await claimMeanwhile(other!.id);
+      await expect(checkout(userId, organization.id)).rejects.toMatchObject({
+        code: "operation_conflicted",
+        status: 409,
+        details: { retryable: true },
+      });
+      await tdb.delete(trialClaims);
+
+      await claimMeanwhile(organization.id);
+      const attempt = await checkout(userId, organization.id);
+      expect(await tdb.select().from(trialClaims)).toMatchObject([
+        {
+          status: "reserved",
+          organizationId: organization.id,
+          checkoutAttemptId: attempt.id,
+        },
+      ]);
+    } finally {
+      await tdb.execute(
+        sql`DROP TRIGGER IF EXISTS test_claim_meanwhile ON trial_claims`,
+      );
+    }
   });
 
   it("gives no second trial to another organization or after redemption", async () => {

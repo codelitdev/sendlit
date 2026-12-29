@@ -779,6 +779,7 @@ export default function OrganizationsPage() {
     setError(null);
     try {
       await updateOrganization(selectedId, organizationName.trim());
+      notifyTeamsChanged();
       await loadOrganizations(selectedId);
     } catch (err) {
       setError(errorMessage(err, "Failed to rename organization"));
@@ -3743,6 +3744,7 @@ function RenameOrganizationTeamDialog({
     setError(null);
     try {
       await renameOrganizationTeam(organizationId, team.teamId, nextName);
+      notifyTeamsChanged();
       onOpenChange(false);
       await onChanged();
     } catch (err) {

@@ -195,6 +195,13 @@ describe("MCP contact tools", () => {
     });
   });
 
+  it("answers not_found when the team is gone", async () => {
+    mocks.createContact.mockRejectedValue(new Error("team_not_found"));
+    expect(await call("create_contact", { email: "a@example.com" })).toMatchObject({
+      error: { code: "not_found", safeDetails: { reason: "team_not_found" } },
+    });
+  });
+
   it("rethrows unexpected failures", async () => {
     mocks.createContact.mockRejectedValue(new Error("db down"));
     await expect(call("create_contact", { email: "a@example.com" })).rejects.toThrow(

@@ -112,8 +112,9 @@ export function selectOrganizationContext(organizationId: string): void {
   );
 }
 
-/** Notify the persistent dashboard shell that the signed-in user's accessible
- * team list changed (for example, after creating a human-managed team). */
+/** Notify the persistent dashboard shell that something it shows changed: the
+ * teams and organizations the signed-in user can open, their names, or the
+ * user's own name. */
 export function notifyTeamsChanged(): void {
   window.dispatchEvent(new CustomEvent(TEAMS_CHANGED));
 }

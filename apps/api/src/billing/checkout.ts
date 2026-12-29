@@ -175,7 +175,9 @@ async function reserveTrialInTransaction(
     .values({ ...reservation, trialKey: "pro_month" })
     .onConflictDoNothing()
     .returning();
-  return Boolean(created);
+  // A conflict means another checkout has just claimed the trial. Its claim can
+  // be read now, so this ends there.
+  return created ? true : reserveTrialInTransaction(tx, input);
 }
 
 function returnUrl(organizationPublicId: string): string {
@@ -290,7 +292,11 @@ export async function createOrganizationCheckout(input: {
         }),
       );
       // Another checkout took the trial meanwhile, so this one must not be paid.
-      if (!reserved) throw new BillingCheckoutError("operation_conflicted", 409);
+      if (!reserved) {
+        throw new BillingCheckoutError("operation_conflicted", 409, {
+          retryable: true,
+        });
+      }
     }
     return {
       checkoutUrl: result.checkoutUrl,

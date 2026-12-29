@@ -929,6 +929,18 @@ describe("mail activity and enter team", () => {
   });
 });
 
+describe("renaming an organization", () => {
+  it("notifies the sidebar, which shows the name", async () => {
+    renderPage();
+    fireEvent.change(await screen.findByDisplayValue("Acme"), {
+      target: { value: "Acme Labs" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(mocks.notifyTeamsChanged).toHaveBeenCalled());
+  });
+});
+
 describe("organization danger zone", () => {
   async function openDeleteDialog() {
     renderPage();

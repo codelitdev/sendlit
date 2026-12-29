@@ -1236,6 +1236,48 @@ describe("rescheduling an active broadcast", () => {
   });
 });
 
+describe("starting a broadcast while something else changes it", () => {
+  /** Runs `change` after `startSequence` read the broadcast, before it saves. */
+  async function startDuring(
+    change: (ids: { teamId: string; sequenceId: string }, emailId: string) => unknown,
+  ) {
+    const { team } = await seedTeamAndContact(tdb);
+    const { sequenceId, emails } = await createDraft(team.id, "broadcast");
+    const ids = { teamId: team.id, sequenceId };
+    const transaction = tdb.transaction.bind(tdb);
+    const spy = vi.spyOn(tdb, "transaction").mockImplementationOnce((async (
+      ...args: Parameters<typeof transaction>
+    ) => {
+      await change(ids, emails[0].emailId);
+      return transaction(...args);
+    }) as typeof tdb.transaction);
+    try {
+      return await startSequence(ids);
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  it("schedules it for a send time saved meanwhile", async () => {
+    const friday = Date.now() + 72 * 3_600_000;
+    const started = await startDuring((ids, emailId) =>
+      updateMailInSequence({ ...ids, emailId, delayInMillis: friday }),
+    );
+
+    expect(started.status).toBe("active");
+    expect(started.emails[0].delayInMillis).toBe(friday);
+    const scheduled = await tdb.select().from(rules);
+    expect(scheduled.map((rule) => rule.eventDateInMillis)).toEqual([friday]);
+  });
+
+  it("adds one rule when it is started twice at once", async () => {
+    await expect(startDuring((ids) => startSequence(ids))).rejects.toThrow(
+      responses.sequence_already_started,
+    );
+    expect(await tdb.select().from(rules)).toHaveLength(1);
+  });
+});
+
 describe("getSequenceSchedule", () => {
   it("counts each waiting contact against the next email they'll get", async () => {
     const { seedOngoingSequence, seedSequence } = await import("../test/fixtures");

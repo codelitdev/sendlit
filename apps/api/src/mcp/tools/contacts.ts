@@ -288,6 +288,9 @@ export const contactTools = (): SendLitMcpTool[] => [
         return omitInternal(contact);
       } catch (error) {
         if (isPlanGateError(error)) return planGateError(error);
+        if (error instanceof Error && error.message === "team_not_found") {
+          return toolError("not_found", { reason: "team_not_found" });
+        }
         throw error;
       }
     },

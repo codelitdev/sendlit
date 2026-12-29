@@ -1067,47 +1067,72 @@ export async function startSequence({
     sequence.deliverySourceType !== pin.type ||
     sequence.outboxId !== pin.espConfigId ||
     sequence.espGrantId !== pin.espGrantId;
-  if (sequence.status === "paused" && sequence.deliverySourceType && pinChanged) {
-    // PostgreSQL correctly keeps pins immutable. A paused sequence is the
-    // one safe exception: clear the old pin first, then assign the newly
-    // resolved source below.
-    await db
+  const row = await db.transaction(async (tx) => {
+    // Locks the sequence before its rule, as `rescheduleBroadcast` does. A new
+    // send time is then either saved already and read below, or waits and moves
+    // the rule added here.
+    const [current] = await tx
+      .select({ status: sequences.status })
+      .from(sequences)
+      .where(eq(sequences.id, sequence.id))
+      .for("update");
+    if (!current) throw new Error(responses.item_not_found);
+    if (current.status !== sequence.status) {
+      throw new Error(responses.sequence_already_started);
+    }
+    if (sequence.status === "paused" && sequence.deliverySourceType && pinChanged) {
+      // PostgreSQL correctly keeps pins immutable. A paused sequence is the
+      // one safe exception: clear the old pin first, then assign the newly
+      // resolved source below.
+      await tx
+        .update(sequences)
+        .set({
+          deliverySourceType: null,
+          outboxId: null,
+          espGrantId: null,
+          updatedAt: new Date(),
+        })
+        .where(eq(sequences.id, sequence.id));
+    }
+
+    let sendAt: number | undefined;
+    if (sequence.type === "broadcast") {
+      const [email] = await tx
+        .select({ delayInMillis: sequenceEmails.delayInMillis })
+        .from(sequenceEmails)
+        .where(eq(sequenceEmails.id, sequence.emails[0].id));
+      sendAt = email.delayInMillis;
+    }
+    await addRule(
+      {
+        teamId,
+        sequenceId: sequence.id,
+        triggerType: sequence.triggerType!,
+        triggerData: sequence.triggerData,
+        triggerFilter: sequence.triggerFilter,
+        eventDateInMillis: sendAt,
+      },
+      tx,
+    );
+
+    const [started] = await tx
       .update(sequences)
       .set({
-        deliverySourceType: null,
-        outboxId: null,
-        espGrantId: null,
+        status: "active",
+        deliverySourceType: pin.type,
+        outboxId: pin.espConfigId,
+        espGrantId: pin.espGrantId,
+        report: {
+          ...clearDeletedDeliverySourceMarker(sequence.report),
+          // A restarted sequence's bounce/complaint rates start over (#25).
+          ...(sequence.status === "paused" && { healthSince: Date.now() }),
+        },
         updatedAt: new Date(),
       })
-      .where(eq(sequences.id, sequence.id));
-  }
-
-  await addRule({
-    teamId,
-    sequenceId: sequence.id,
-    triggerType: sequence.triggerType!,
-    triggerData: sequence.triggerData,
-    triggerFilter: sequence.triggerFilter,
-    eventDateInMillis:
-      sequence.type === "broadcast" ? sequence.emails[0].delayInMillis : undefined,
+      .where(eq(sequences.id, sequence.id))
+      .returning();
+    return started;
   });
-
-  const [row] = await db
-    .update(sequences)
-    .set({
-      status: "active",
-      deliverySourceType: pin.type,
-      outboxId: pin.espConfigId,
-      espGrantId: pin.espGrantId,
-      report: {
-        ...clearDeletedDeliverySourceMarker(sequence.report),
-        // A restarted sequence's bounce/complaint rates start over (#25).
-        ...(sequence.status === "paused" && { healthSince: Date.now() }),
-      },
-      updatedAt: new Date(),
-    })
-    .where(eq(sequences.id, sequence.id))
-    .returning();
 
   captureEvent({
     event: "sequence_started",

@@ -22,7 +22,11 @@ import { Label } from "@/components/ui/codelit/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/codelit/tabs";
 import { navigateTo } from "@/lib/navigation";
 import { resetPosthogUser } from "@/lib/posthog-browser";
-import { clearOrganizationIdCookie, clearTeamIdCookie } from "@/lib/tokens";
+import {
+  clearOrganizationIdCookie,
+  clearTeamIdCookie,
+  notifyTeamsChanged,
+} from "@/lib/tokens";
 
 interface Account {
   email: string;
@@ -86,6 +90,7 @@ export default function AccountPage() {
       setAccount((current) => (current ? { ...current, name: trimmedName } : current));
       setName(trimmedName);
       setIsEditingProfile(false);
+      notifyTeamsChanged();
     } catch {
       setProfileError("Unable to update your profile. Please try again.");
     } finally {

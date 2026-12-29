@@ -46,11 +46,26 @@ import { appendTrackingPixelToHtml, transformLinksForClickTracking } from "./ren
 import { sendMail } from "./send";
 import { registerWorkerEvents, workerOptions } from "./worker-options";
 
+/** Enhanced status codes for a mailbox that doesn't exist or is disabled. */
+const DEAD_MAILBOX_CODES = new Set([
+  "5.1.1",
+  "5.1.2",
+  "5.1.3",
+  "5.1.6",
+  "5.1.10",
+  "5.2.1",
+]);
+/** Enhanced status codes for the sender address (5.1.7, 5.1.8), send-as rights
+ * (5.2.252), sending limits (5.4.5) and policy or relaying (5.7.x). */
+const SENDER_CODES = /^5\.(1\.[78]|2\.252|4\.5|7\.\d+)$/;
+const SENDER_WORDING =
+  /verified sender|sender (identity|signature)|sender address rejected|from address|your account|send ?as ?denied|sending (limit|quota)|relay(ing)? (access )?denied|(unable|not (allowed|permitted)) to relay/i;
+
 /**
  * Whether the ESP permanently refused this recipient (or the message to them).
- * A 5xx to the login, connection or sender address, or one that names the
- * account or sender, says nothing about the recipient, who must not be
- * suppressed for it. Nodemailer sets `command` to the step that failed.
+ * A 5xx to the login, connection or sender address, or one about the account,
+ * sender, sending limit or policy, says nothing about the recipient, who must
+ * not be suppressed for it. Nodemailer sets `command` to the step that failed.
  */
 function isRecipientRejection(err: any): boolean {
   const { responseCode, command, code } = err ?? {};
@@ -60,12 +75,14 @@ function isRecipientRejection(err: any): boolean {
   if (code === "EAUTH" || (command && command !== "RCPT TO" && command !== "DATA")) {
     return false;
   }
-  return (
-    !isFatalEspError(err) &&
-    !/verified sender|sender (identity|signature)|from address|your account/i.test(
-      String(err.message),
-    )
-  );
+  const message = String(err.message);
+  const enhancedCode = /\b5\d\d[ -]#?(5\.\d{1,3}\.\d{1,3})(?![.\d])/.exec(message)?.[1];
+  // Checked first: "user account is disabled" reads like an ESP account error.
+  if (command === "RCPT TO" && enhancedCode && DEAD_MAILBOX_CODES.has(enhancedCode)) {
+    return true;
+  }
+  if (enhancedCode && SENDER_CODES.test(enhancedCode)) return false;
+  return !isFatalEspError(err) && !SENDER_WORDING.test(message);
 }
 
 /**

@@ -249,6 +249,24 @@ describe("mail worker transactional processing", () => {
       "Mail command failed: 550 Rejected",
       { code: "EENVELOPE", responseCode: 550, command: "MAIL FROM" },
     ],
+    ...[
+      "553 5.7.1 Sender address rejected: not owned by user",
+      "553 Sender address rejected: not owned by user",
+      "554 5.7.1 Relay access denied",
+      "554 Relay access denied",
+      "550 5.4.5 Daily user sending limit exceeded",
+    ].map((reply): [string, object] => [
+      `Can't send mail - all recipients were rejected: ${reply}`,
+      {
+        code: "EENVELOPE",
+        responseCode: Number(reply.slice(0, 3)),
+        command: "RCPT TO",
+      },
+    ]),
+    [
+      "Message failed: 554 5.2.252 SendAsDenied",
+      { code: "EMESSAGE", responseCode: 554, command: "DATA" },
+    ],
   ])(
     "retries, then fails, without blaming the recipient: %s",
     async (message, fields) => {
@@ -270,11 +288,18 @@ describe("mail worker transactional processing", () => {
     },
   );
 
-  it("suppresses a recipient refused at the RCPT TO step", async () => {
+  it.each([
+    "550 5.1.1 The email account does not exist",
+    "550-5.1.1 no such user",
+    "550 5.1.10 RESOLVER.ADR.RecipientNotFound; Recipient not found",
+    "550 5.2.1 user account is disabled",
+    "550 user unknown",
+  ])("suppresses a recipient refused at the RCPT TO step: %s", async (reply) => {
     const { team } = await seedTeamAndContact(tdb);
     const row = await queuedEmail(team.id);
+    const message = `Can't send mail - all recipients were rejected: ${reply}`;
     sendMailMock.mockRejectedValueOnce(
-      Object.assign(new Error("550 5.1.1 The email account does not exist"), {
+      Object.assign(new Error(message), {
         code: "EENVELOPE",
         responseCode: 550,
         command: "RCPT TO",

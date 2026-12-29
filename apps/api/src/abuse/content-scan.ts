@@ -42,6 +42,18 @@ const IMPERSONATED_BRANDS = [
   "dhl",
   "fedex",
 ];
+const BRAND_LABELS = IMPERSONATED_BRANDS.map((brand) => brand.replace(/\s+/g, ""));
+/** Domains the brands sign people in on that don't carry the brand's exact name. */
+const BRAND_LOGIN_DOMAINS = [
+  "microsoftonline.com",
+  "login.live.com",
+  "office.com",
+  "office365.com",
+];
+/** A brand's domain inside a longer dotted name, such as `paypal.com.md`. */
+const BRAND_DOMAIN_INSIDE = new RegExp(
+  `(?:^|\\.)((?:${BRAND_LABELS.join("|")})\\.(?:com?\\.[a-z]{2}|com)|${BRAND_LOGIN_DOMAINS.join("|").replaceAll(".", "\\.")})(?=\\.)`,
+);
 const SPAM_PHRASES =
   /guaranteed (income|returns|profit)|double your (money|bitcoin|crypto)|risk[- ]free investment|work from home and earn|viagra|cialis|online casino|you have won|claim your prize|wire transfer fee/i;
 const DANGEROUS_FILES = /\.(exe|scr|bat|cmd|msi|apk|jar|vbs|js)(\?|#|$)/i;
@@ -65,7 +77,7 @@ function hostOf(url: string): string | null {
 /** Last labels that make a dotted word in link text a file or product name
  * (`report.pdf`, `Node.js`). A few, such as `md` and `zip`, are also top-level
  * domains, so a site there is only recognised when written with `www.` or
- * `https://`. */
+ * `https://`, or when the name contains a brand's domain (`paypal.com.md`). */
 const FILE_EXTENSIONS = new Set(
   "js ts jsx tsx mjs cjs css html htm json xml yml yaml md mdx txt csv pdf doc docx xls xlsx ppt pptx odt rtf epub ics png jpg jpeg gif svg webp mp3 mp4 mov wav zip gz rar py rb rs sh sql psd fig".split(
     " ",
@@ -89,13 +101,16 @@ function domainIn(text: string): string | undefined {
       if (isUrl || !FILE_EXTENSIONS.has(tld)) {
         return [...labels.slice(0, last), tld].join(".");
       }
+      const brandDomain = BRAND_DOMAIN_INSIDE.exec(run)?.[1];
+      if (brandDomain) return brandDomain;
     }
   }
 }
 
 /** The part of a host name its owner registered (`acme.co.uk` for
- * `blog.acme.co.uk`), or the whole name when it has none, like an IP address.
- * Looks at the last few labels only, which keeps the scan linear. */
+ * `blog.acme.co.uk`), or the whole name when it has none, like `localhost`. An
+ * IPv4 address is cut to its last two numbers, which never equal a domain shown
+ * in text. Looks at the last few labels only, which keeps the scan linear. */
 function registrableDomain(host: string): string {
   const labels = host.split(".").filter(Boolean).slice(-10);
   for (let start = labels.length - 2; start >= 0; start--) {
@@ -105,11 +120,13 @@ function registrableDomain(host: string): string {
   return host;
 }
 
-/** Whether a domain is the kind an impersonated brand uses, such as
- * `paypal.com` or `amazon.co.uk`. */
-function isBrandDomain(domain: string): boolean {
-  const name = domain.split(".")[0];
-  return IMPERSONATED_BRANDS.some((brand) => brand.replace(/\s+/g, "") === name);
+/** Whether a host is on a domain an impersonated brand uses, such as
+ * `paypal.com`, `amazon.co.uk` or `login.microsoftonline.com`. */
+function isBrandHost(host: string): boolean {
+  return (
+    BRAND_LABELS.includes(registrableDomain(host).split(".")[0]!) ||
+    BRAND_LOGIN_DOMAINS.some((domain) => `.${host}`.endsWith(`.${domain}`))
+  );
 }
 
 /**
@@ -136,9 +153,8 @@ export function heuristicScan(subject: string, content: unknown): ScanResult {
     const shown = domainIn(match[1]);
     const target = hostOf(match[2]);
     if (!shown || !target) continue;
-    const shownDomain = registrableDomain(shown);
-    if (shownDomain === registrableDomain(target)) continue;
-    (lure || isBrandDomain(shownDomain) ? blocked : review).push(
+    if (registrableDomain(shown) === registrableDomain(target)) continue;
+    (lure || isBrandHost(shown) ? blocked : review).push(
       `Link text shows ${shown} but goes to ${target}`,
     );
   }
