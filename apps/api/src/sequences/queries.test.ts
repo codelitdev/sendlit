@@ -1,26 +1,13 @@
 import { beforeEach, describe, expect, it, mock, vi } from "bun:test";
 import type { Email } from "@sendlit/email-editor";
 import { eq } from "drizzle-orm";
+import { mockMediaService } from "../test/media";
 
 mock.module("../db/client", async () => {
   const { makeTestDb } = await import("../test/db");
   return { db: await makeTestDb() };
 });
-mock.module("../media/service", () => ({
-  getMediaGroup: vi.fn(async () => {
-    const { db } = await import("../db/client");
-    const { firstTeamId } = await import("../test/db");
-    return firstTeamId(db as never);
-  }),
-  sealMedia: vi.fn((mediaId: string) =>
-    Promise.resolve({
-      mediaId,
-      file: `https://cdn.test/p/${mediaId}/main.webp`,
-    }),
-  ),
-  deleteMedia: vi.fn(),
-}));
-mock.module("../media/deletion-queue", () => ({ queueMediaLitDeletion: vi.fn() }));
+mockMediaService();
 
 const { EmailEventAction, EventType } = await import("../config/constants");
 const { responses } = await import("../config/strings");

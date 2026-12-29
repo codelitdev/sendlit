@@ -4,7 +4,7 @@ import { Router } from "express";
 import { requireAuth } from "../auth/middleware";
 import { requireTeam } from "../auth/require-team";
 import { teamRateLimit } from "../auth/team-rate-limit";
-import { isPlanGateError } from "../billing/errors";
+import { planGateHttp } from "../billing/errors";
 import { requestConsentContext } from "../contacts/consent-context";
 import {
   createEventDefinition,
@@ -60,9 +60,8 @@ const impl = s.router(contract.events, {
       });
       return { status: 202, body: result };
     } catch (err) {
-      if (isPlanGateError(err)) {
-        return { status: err.status, body: { error: err.code, ...err.details } } as any;
-      }
+      const gated = planGateHttp(err);
+      if (gated) return gated as any;
       if (err instanceof EventsError) {
         const status = err.code === "contact_not_found" ? 404 : 422;
         return { status, body: { error: err.code } };

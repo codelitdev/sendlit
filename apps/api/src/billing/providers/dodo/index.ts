@@ -2,10 +2,8 @@ import { systemClock } from "@codelitdev/billing/core";
 import type { DodoBillingProviderOptions } from "@codelitdev/billing/providers";
 import {
   createDodoBillingProvider,
-  DodoBillingProvider,
+  type DodoBillingProvider,
 } from "@codelitdev/billing/providers/dodo";
-
-export { createDodoBillingProvider, DodoBillingProvider };
 
 /** Parse SendLit process env into the package's explicit Dodo options.
  * The package never reads process.env itself. */

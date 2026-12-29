@@ -31,3 +31,4 @@ export * from "./schemas/teams";
 export * from "./schemas/templates";
 export * from "./schemas/transactional";
 export * from "./schemas/web";
+export { isTestAddress } from "./test-address";

@@ -1078,7 +1078,6 @@ apps/api/src/billing/
   errors.ts
   organization-plan-queries.ts
   plan-usage.ts
-  provider.ts
   provider-registry.ts
   providers/dodo/*
   webhooks/*

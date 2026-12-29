@@ -877,12 +877,8 @@ capability registry with:
 
 ```text
 send
-testConnection
-returnsProviderMessageId
-feedbackAdapter
-supportsIdempotencyKey
-lookupSubmission
 feedbackRequiredForOrganizationDelivery
+ownTrackingOffHeaders
 ```
 
 Phase 1 provider decisions:
@@ -911,8 +907,8 @@ Phase 1 provider decisions:
   adapter supports one.
 
 Adding another provider is a code-and-test change to the capability registry,
-not a database migration. API validation, activation, workers, and feedback
-configuration all read the same registry.
+not a database migration. ESP activation and the send paths read the same
+registry.
 
 ### Organization delivery policy
 

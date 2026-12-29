@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import { eq } from "drizzle-orm";
-import express from "express";
+import { mockRequireAuth, mockRequireTeam } from "../test/auth";
 
 const requestTeam = { id: "" };
 
@@ -8,20 +8,13 @@ mock.module("../db/client", async () => {
   const { makeTestDb } = await import("../test/db");
   return { db: await makeTestDb() };
 });
-mock.module("../auth/middleware", () => ({
-  requireAuth: (_req: any, _res: any, next: () => void) => next(),
-}));
-mock.module("../auth/require-team", () => ({
-  requireTeam: (req: any, _res: any, next: () => void) => {
-    req.teamId = requestTeam.id;
-    next();
-  },
-}));
+mockRequireAuth();
+mockRequireTeam(() => ({ teamId: requestTeam.id }));
 
 const { db } = await import("../db/client");
 const { segments } = await import("../db/schema");
 const { seedTeamAndContact, truncateAll } = await import("../test/db");
-const { requestApp } = await import("../test/http");
+const { jsonApp, requestApp } = await import("../test/http");
 const { createSegment } = await import("./segments-queries");
 const { default: segmentRoutes } = await import("./segments-routes");
 type TestDb = import("../test/db").TestDb;
@@ -29,12 +22,7 @@ type TestDb = import("../test/db").TestDb;
 const tdb = db as unknown as TestDb;
 const emptyFilter = { aggregator: "and" as const, filters: [] };
 
-function app() {
-  const instance = express();
-  instance.use(express.json());
-  instance.use(segmentRoutes);
-  return instance;
-}
+const app = () => jsonApp(segmentRoutes);
 
 beforeEach(async () => {
   await truncateAll(tdb);

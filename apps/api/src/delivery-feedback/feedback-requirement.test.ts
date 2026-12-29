@@ -8,7 +8,6 @@ import {
   mock,
   spyOn,
 } from "bun:test";
-import { eq } from "drizzle-orm";
 
 mock.module("../db/client", async () => {
   const { makeTestDb } = await import("../test/db.js");
@@ -49,11 +48,7 @@ afterEach(() => {
 });
 
 async function setup() {
-  const { organization, team } = await seedTeamAndContact(tdb);
-  const [esp] = await tdb
-    .select()
-    .from(schema.espConfigs)
-    .where(eq(schema.espConfigs.teamId, team.id));
+  const { organization, team, esp } = await seedTeamAndContact(tdb);
   return { organization, team, esp };
 }
 

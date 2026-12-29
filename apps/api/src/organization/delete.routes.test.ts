@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, mock, vi } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
-import express from "express";
+import { mockRequireAuth } from "../test/auth";
 
 const authState = { userId: "", authKind: "session" as string };
 
@@ -8,15 +8,11 @@ mock.module("../db/client", async () => {
   const { makeTestDb } = await import("../test/db");
   return { db: await makeTestDb() };
 });
-mock.module("../auth/middleware", () => ({
-  requireAuth: (req: any, _res: any, next: () => void) => {
-    req.userId = authState.userId;
-    req.authKind = authState.authKind;
-    req.organizationId = "";
-    req.organizationApiKeyId = "";
-    req.organizationScopes = [];
-    next();
-  },
+mockRequireAuth(() => ({
+  ...authState,
+  organizationId: "",
+  organizationApiKeyId: "",
+  organizationScopes: [],
 }));
 mock.module("../media/service", () => ({ deleteMedia: vi.fn() }));
 const queueMediaLitDeletion = vi.fn();
@@ -44,7 +40,7 @@ const {
   useCloudFakeBillingEnv,
 } = await import("../test/billing");
 type TestDb = import("../test/db").TestDb;
-const { requestApp } = await import("../test/http");
+const { jsonApp, requestApp } = await import("../test/http");
 const { addOrganizationMemberByEmail, createOrganization, listOrganizationsForUser } =
   await import("./queries");
 const { default: organizationRoutes } = await import("./routes");
@@ -52,12 +48,7 @@ const { default: organizationRoutes } = await import("./routes");
 const tdb = db as unknown as TestDb;
 const deleteMediaMock = deleteMedia as unknown as ReturnType<typeof vi.fn>;
 
-function app() {
-  const instance = express();
-  instance.use(express.json());
-  instance.use(organizationRoutes);
-  return instance;
-}
+const app = () => jsonApp(organizationRoutes);
 
 /** An organization with two teams, keys, a domain, ESPs, media and a
  * suppression, so a delete can be checked against all of them. */

@@ -1,13 +1,11 @@
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
-import { db } from "../db/client";
+import { db, type Transaction as Executor } from "../db/client";
 import {
   espConfigTeamGrants,
   organizationDeliveryPolicies,
   organizationEspQuotaReservations,
   organizationEspUsageBuckets,
 } from "../db/schema";
-
-type Executor = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 function utcPeriods(now = new Date()) {
   const day = new Date(

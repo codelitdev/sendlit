@@ -9,12 +9,11 @@ export { BillingConfigurationError };
 
 import {
   type BillingCatalogKey,
-  type BillingPlan,
   billingCatalogKeys,
   type PaidPlan,
 } from "@sendlit/api-contract";
 
-export { type BillingCatalogKey, type BillingPlan, billingCatalogKeys };
+export { type BillingCatalogKey, billingCatalogKeys };
 export type BillingInterval = "month" | "year";
 export type BillingProvider = "dodo" | (string & {});
 export type BillingDeploymentMode = "oss" | "cloud";

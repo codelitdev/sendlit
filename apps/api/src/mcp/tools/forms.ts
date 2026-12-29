@@ -61,7 +61,6 @@ export const formTools = (): SendLitMcpTool[] => [
       "Creates a public signup form. People subscribe on its hosted page (`url`) or via an HTML form on any site posting `email` (and `name`) to that URL. Double opt-in (default) emails a confirmation link first; new subscribers get the form's tags and trigger subscriber:added sequences (e.g. a welcome email). Double opt-in needs a sending mailbox: without one this fails with confirmation_sender_unavailable. `sendingIssue` on a form says why its confirmations can't be sent.",
     inputSchema: createSignupFormBodySchema,
     outputSchema: signupFormSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       return withSenderCheck(
         async () =>
@@ -98,7 +97,6 @@ export const formTools = (): SendLitMcpTool[] => [
       "Updates a signup form's name, tags, double opt-in or redirect URL. Turning double opt-in on fails with confirmation_sender_unavailable when the team has no sending mailbox.",
     inputSchema: createSignupFormBodySchema.partial().extend({ formId: z.string() }),
     outputSchema: signupFormSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       const { formId, ...patch } = args;
       return withSenderCheck(async () => {
@@ -116,7 +114,6 @@ export const formTools = (): SendLitMcpTool[] => [
     description: "Deletes a signup form; its URL stops accepting signups.",
     inputSchema: z.object({ formId: z.string() }),
     outputSchema: z.object({ deleted: z.boolean() }),
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       return (await deleteForm(context.teamId, args.formId))
         ? { deleted: true }

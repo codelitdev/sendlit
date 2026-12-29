@@ -2,7 +2,7 @@ import { BillingWorkflowError } from "@codelitdev/billing/core";
 import type { BillingActionGrant } from "@codelitdev/billing/workflows";
 import type { PaidPlan } from "@sendlit/api-contract";
 import { and, eq, inArray, or } from "drizzle-orm";
-import { db } from "../db/client";
+import { db, type Transaction } from "../db/client";
 import { organizations, trialClaims, user } from "../db/schema";
 import { createOrganization } from "../organization/queries";
 import {
@@ -140,7 +140,7 @@ function claimAllowsTrial(
 }
 
 async function reserveTrialInTransaction(
-  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  tx: Transaction,
   input: {
     userId: string;
     email: string;

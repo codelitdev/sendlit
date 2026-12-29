@@ -3,7 +3,7 @@ import { createExpressEndpoints, initServer } from "@ts-rest/express";
 import { type NextFunction, type Request, type Response, Router } from "express";
 import { createApiKey, deleteApiKey, getApiKeysByTeamId } from "../apikey/queries";
 import { requireAuth } from "../auth/middleware";
-import { isPlanGateError } from "../billing/errors";
+import { planGateHttp } from "../billing/errors";
 import { getOrganizationMembership } from "../organization/queries";
 import { getUser } from "../user/queries";
 import { serializeDates } from "../utils/serialize";
@@ -24,7 +24,7 @@ router.use("/teams", requireAuth);
 
 /**
  * Team management is account-level (list/create/rename/delete which teams an
- * account belongs to), not team-scoped \u2014 so, unlike every other router, this
+ * account belongs to), not team-scoped. Unlike every other router, this
  * one does not run `requireTeam`. It's also restricted to user-authenticated
  * sessions: an API key is intentionally scoped to exactly one
  * team, so allowing it to enumerate or manage every team its owning account
@@ -115,12 +115,8 @@ const impl = s.router(contract.teams, {
       });
       return { status: 201, body: serializeDates(toPublicTeam(team)) };
     } catch (error) {
-      if (isPlanGateError(error)) {
-        return {
-          status: error.status,
-          body: { error: error.code, ...error.details },
-        } as any;
-      }
+      const gated = planGateHttp(error);
+      if (gated) return gated as any;
       throw error;
     }
   },

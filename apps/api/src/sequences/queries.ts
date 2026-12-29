@@ -20,8 +20,8 @@ import {
   assertMarketingAllowedForContactUsage,
   assertSendAllowedForTeam,
   getOrganizationEntitlements,
-  PlanGateError,
 } from "../billing/entitlements";
+import { PlanGateError } from "../billing/errors";
 import { nextPlanUp } from "../billing/policies";
 import { usageForOrganization } from "../billing/usage";
 import {

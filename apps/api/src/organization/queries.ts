@@ -3,7 +3,7 @@ import { and, asc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import { ensureOrganizationPlanPolicy } from "../billing/entitlements";
 import { lockOrganizationSubscriptions } from "../billing/locks";
 import { releaseTrialClaimsForAbandonedCheckouts } from "../billing/trial-claims";
-import { db } from "../db/client";
+import { db, type Transaction } from "../db/client";
 import {
   billingCheckoutAttempts,
   billingSubscriptions,
@@ -21,14 +21,12 @@ import {
 } from "../db/schema";
 import { transitionEspGrant } from "../delivery/queries";
 import { findUserByEmail } from "../user/queries";
-import { recordOrganizationAuditEvent } from "./audit";
+import { type OrganizationAuditActor, recordOrganizationAuditEvent } from "./audit";
 import { defaultTeamName } from "./default-team-name";
 
 export type Organization = typeof organizations.$inferSelect;
 export type OrganizationMember = typeof organizationMembers.$inferSelect;
 export type OrganizationRole = "owner" | "admin" | "member";
-type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
-
 export function serializeOrganization(organization: Organization) {
   return {
     organizationId: organization.organizationId,
@@ -405,12 +403,7 @@ export async function organizationCloseBlocker(
 
 export async function closeOrganization(
   organizationId: string,
-  actor: {
-    type: "user" | "organization_key" | "team_key" | "system";
-    id?: string | null;
-  } = {
-    type: "system",
-  },
+  actor: OrganizationAuditActor,
 ): Promise<void> {
   const blocker = await organizationCloseBlocker(organizationId);
   if (blocker) throw new Error(blocker);

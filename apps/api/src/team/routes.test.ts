@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import { eq } from "drizzle-orm";
-import express from "express";
+import { mockRequireAuth } from "../test/auth";
 
 const authState = {
   userId: "",
@@ -11,30 +11,19 @@ mock.module("../db/client", async () => {
   const { makeTestDb } = await import("../test/db");
   return { db: await makeTestDb() };
 });
-mock.module("../auth/middleware", () => ({
-  requireAuth: (req: any, _res: any, next: () => void) => {
-    req.userId = authState.userId;
-    req.authKind = authState.authKind;
-    next();
-  },
-}));
+mockRequireAuth(() => authState);
 
 const { createApiKey } = await import("../apikey/queries");
 const { db } = await import("../db/client");
 const { teamApiKeys, teamMembers, teams } = await import("../db/schema");
 const { seedTeamAndContact, truncateAll } = await import("../test/db");
 type TestDb = import("../test/db").TestDb;
-const { requestApp } = await import("../test/http");
+const { jsonApp, requestApp } = await import("../test/http");
 const { default: teamRoutes } = await import("./routes");
 
 const tdb = db as unknown as TestDb;
 
-function app() {
-  const instance = express();
-  instance.use(express.json());
-  instance.use(teamRoutes);
-  return instance;
-}
+const app = () => jsonApp(teamRoutes);
 
 beforeEach(async () => {
   await truncateAll(tdb);

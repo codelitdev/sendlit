@@ -8,7 +8,7 @@ mock.module("../db/client", async () => {
 import { eq } from "drizzle-orm";
 
 const { db } = await import("../db/client");
-const { espConfigs, outboundMessages } = await import("../db/schema");
+const { outboundMessages } = await import("../db/schema");
 const { seedTeamAndContact, truncateAll } = await import("../test/db");
 const {
   createPinnedOutboundMessage,
@@ -25,11 +25,7 @@ beforeEach(async () => {
 
 /** A campaign send from a new team, without its submission key. */
 async function campaignInput() {
-  const { team } = await seedTeamAndContact(tdb);
-  const [esp] = await tdb
-    .select()
-    .from(espConfigs)
-    .where(eq(espConfigs.teamId, team.id));
+  const { team, esp } = await seedTeamAndContact(tdb);
   return {
     teamId: team.id,
     deliverySourceType: "team" as const,

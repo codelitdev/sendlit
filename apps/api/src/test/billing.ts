@@ -1,10 +1,10 @@
+import type { FakeBillingProvider } from "@codelitdev/billing/providers";
 import { eq } from "drizzle-orm";
-import express, { type Router } from "express";
+import type { Router } from "express";
 import { getBillingActionGrants, resetBillingEngine } from "../billing/engine";
-import type { FakeBillingProvider } from "../billing/providers/fake";
 import * as schema from "../db/schema";
 import type { TestDb } from "./db";
-import { requestApp } from "./http";
+import { jsonApp, requestApp } from "./http";
 
 /**
  * Cloud billing env with the in-memory fake provider (never Dodo). Call in
@@ -97,9 +97,7 @@ export async function testBillingSession({ headers }: { headers: Headers }) {
 
 /** Requests to the billing router as the dashboard sends them. */
 export function billingClient(routes: Router) {
-  const app = express();
-  app.use(express.json());
-  app.use(routes);
+  const app = jsonApp(routes);
   const browser = {
     origin: "http://localhost:3000",
     cookie: "sendlit_csrf=csrf-value",

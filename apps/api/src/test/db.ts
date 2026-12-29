@@ -10,7 +10,6 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
-import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import * as schema from "../db/schema";
@@ -213,21 +212,19 @@ export async function seedTeamAndContact(
     })
     .returning();
 
-  await db.insert(schema.espConfigs).values({
-    ownerScope: "team",
-    teamId: team.id,
-    name: "Default ESP",
-    host: "smtp.example.com",
-    fromName: "Test Sender",
-    fromEmail: "sender@example.com",
-    status: "active",
-    ...overrides.espConfig,
-  });
-
   const [esp] = await db
-    .select({ id: schema.espConfigs.id })
-    .from(schema.espConfigs)
-    .where(eq(schema.espConfigs.teamId, team.id));
+    .insert(schema.espConfigs)
+    .values({
+      ownerScope: "team",
+      teamId: team.id,
+      name: "Default ESP",
+      host: "smtp.example.com",
+      fromName: "Test Sender",
+      fromEmail: "sender@example.com",
+      status: "active",
+      ...overrides.espConfig,
+    })
+    .returning();
   await db.insert(schema.teamDeliverySettings).values({
     teamId: team.id,
     defaultSource: "team",
@@ -259,7 +256,38 @@ export async function seedTeamAndContact(
     })
     .returning();
 
-  return { account, organization, team, contact };
+  return { account, organization, team, contact, esp };
+}
+
+/** Seeds an organization-owned ESP and grants it to each of `teamIds`; the
+ * grants come back in the same order. */
+export async function seedSharedEsp(
+  db: TestDb,
+  organizationId: string,
+  teamIds: string[],
+  overrides: Partial<typeof schema.espConfigs.$inferInsert> = {},
+) {
+  const [esp] = await db
+    .insert(schema.espConfigs)
+    .values({
+      ownerScope: "organization",
+      organizationId,
+      name: "District mailbox",
+      host: "smtp.example.net",
+      fromEmail: "news@district.example.org",
+      status: "active",
+      ...overrides,
+    })
+    .returning();
+  const grants = [];
+  for (const teamId of teamIds) {
+    const [grant] = await db
+      .insert(schema.espConfigTeamGrants)
+      .values({ organizationId, espConfigId: esp.id, teamId, createdByType: "user" })
+      .returning();
+    grants.push(grant);
+  }
+  return { esp, grants };
 }
 
 /** For mocks of MediaLit's `getMediaGroup`: files belong to the first team. */

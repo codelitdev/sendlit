@@ -7,16 +7,18 @@ import {
   teams,
 } from "../db/schema";
 
+export type OrganizationAuditActor = {
+  type: "user" | "organization_key" | "team_key" | "system";
+  id?: string | null;
+};
+
 /** Keep audit writes explicit and secret-free. Callers normally pass their
  * surrounding transaction so the recorded action cannot diverge from state. */
 export async function recordOrganizationAuditEvent(
   tx: Pick<typeof db, "insert">,
   input: {
     organizationId: string;
-    actor: {
-      type: "user" | "organization_key" | "team_key" | "system";
-      id?: string | null;
-    };
+    actor: OrganizationAuditActor;
     action: string;
     teamId?: string | null;
     espConfigId?: string | null;
@@ -59,11 +61,7 @@ export async function listOrganizationAuditEvents(organizationId: string) {
     .limit(50);
   return rows.map((row) => ({
     action: row.event.action,
-    actorType: row.event.actorType as
-      | "user"
-      | "organization_key"
-      | "team_key"
-      | "system",
+    actorType: row.event.actorType as OrganizationAuditActor["type"],
     teamId: row.teamId ?? null,
     espId: row.espId ?? null,
     grantId: row.grantId ?? null,

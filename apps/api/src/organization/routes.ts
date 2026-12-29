@@ -15,7 +15,7 @@ import {
   verifySendingDomain,
 } from "../billing/domains";
 import { assertCapability, getOrganizationEntitlements } from "../billing/entitlements";
-import { isPlanGateError, planGateHttp } from "../billing/errors";
+import { planGateHttp } from "../billing/errors";
 import { requireBillingAction } from "../billing/security";
 import { feedbackCapableProviders } from "../config/constants";
 import { db } from "../db/client";
@@ -304,12 +304,8 @@ async function sharedMailboxGate(organizationId: string) {
     );
     return null;
   } catch (error) {
-    if (isPlanGateError(error)) {
-      return {
-        status: error.status,
-        body: { error: error.code, ...error.details },
-      } as any;
-    }
+    const gated = planGateHttp(error);
+    if (gated) return gated as any;
     throw error;
   }
 }
@@ -853,12 +849,8 @@ const impl = s.router(contract.organizations, {
         "organization_api_keys",
       );
     } catch (error) {
-      if (isPlanGateError(error)) {
-        return {
-          status: error.status,
-          body: { error: error.code, ...error.details },
-        } as any;
-      }
+      const gated = planGateHttp(error);
+      if (gated) return gated as any;
       throw error;
     }
     const { apiKey, secret } = await createOrganizationApiKey(

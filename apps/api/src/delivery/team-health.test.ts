@@ -7,7 +7,7 @@ mock.module("../db/client", async () => {
 
 const { db } = await import("../db/client");
 const schema = await import("../db/schema");
-const { seedTeamAndContact, truncateAll } = await import("../test/db");
+const { seedSharedEsp, seedTeamAndContact, truncateAll } = await import("../test/db");
 const { getTeamsHealth } = await import("./team-health");
 type TestDb = import("../test/db").TestDb;
 
@@ -28,25 +28,7 @@ async function setup() {
     .insert(schema.teams)
     .values({ name: "School B", organizationId: organization.id })
     .returning();
-  const [esp] = await tdb
-    .insert(schema.espConfigs)
-    .values({
-      ownerScope: "organization",
-      organizationId: organization.id,
-      name: "District mailbox",
-      host: "smtp.example.net",
-      fromEmail: "news@district.example.org",
-      status: "active",
-    })
-    .returning();
-  for (const t of [team, other]) {
-    await tdb.insert(schema.espConfigTeamGrants).values({
-      organizationId: organization.id,
-      espConfigId: esp.id,
-      teamId: t.id,
-      createdByType: "user",
-    });
-  }
+  const { esp } = await seedSharedEsp(tdb, organization.id, [team.id, other.id]);
   const espControl = (status: string, reasonCode: string) =>
     tdb.insert(schema.sharedEspSendingControls).values({
       organizationId: organization.id,

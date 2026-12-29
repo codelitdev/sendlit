@@ -86,7 +86,6 @@ export const mediaTools = (): SendLitMcpTool[] => [
       caption: z.string().nullable().optional(),
     }),
     outputSchema: mediaSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       const row = await updateMediaMetadata({
         teamId: context.teamId,
@@ -108,7 +107,6 @@ export const mediaTools = (): SendLitMcpTool[] => [
       "Deletes uploaded media only when no saved template, broadcast, or sequence email references it.",
     inputSchema: z.object({ mediaId: z.string().min(1) }),
     outputSchema: successMessageSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       const result = await deleteUnusedMedia(context.teamId, args.mediaId);
       if (result === "not_found") return notFound();

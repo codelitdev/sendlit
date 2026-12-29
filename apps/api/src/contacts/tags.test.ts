@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import { eq } from "drizzle-orm";
-import express from "express";
+import { mockRequireAuth, mockRequireTeam } from "../test/auth";
 
 const requestTeam = { id: "" };
 const captured: { event: string; properties?: Record<string, unknown> }[] = [];
@@ -10,15 +10,8 @@ mock.module("../db/client", async () => {
   const { makeTestDb } = await import("../test/db");
   return { db: await makeTestDb() };
 });
-mock.module("../auth/middleware", () => ({
-  requireAuth: (_req: any, _res: any, next: () => void) => next(),
-}));
-mock.module("../auth/require-team", () => ({
-  requireTeam: (req: any, _res: any, next: () => void) => {
-    req.teamId = requestTeam.id;
-    next();
-  },
-}));
+mockRequireAuth();
+mockRequireTeam(() => ({ teamId: requestTeam.id }));
 mock.module("../observability", () => ({
   captureEvent: (event: any) => captured.push(event),
   captureError: () => {},
@@ -32,7 +25,7 @@ mock.module("../automation/fire-event", () => ({
 const { db } = await import("../db/client");
 const schema = await import("../db/schema");
 const { seedTeamAndContact, truncateAll } = await import("../test/db");
-const { requestApp } = await import("../test/http");
+const { jsonApp, requestApp } = await import("../test/http");
 const { default: tagRoutes } = await import("./tags-routes");
 type TestDb = import("../test/db").TestDb;
 
@@ -42,12 +35,7 @@ const tagIs = (value: string) => ({
   filters: [{ name: "tag", condition: "is", value }],
 });
 
-function app() {
-  const instance = express();
-  instance.use(express.json());
-  instance.use(tagRoutes);
-  return instance;
-}
+const app = () => jsonApp(tagRoutes);
 
 function renameTag(tag: string, name: string) {
   return requestApp(app(), `/tags/${tag}`, {

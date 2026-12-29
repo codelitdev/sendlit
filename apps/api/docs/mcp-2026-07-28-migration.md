@@ -353,19 +353,16 @@ implemented.
 
 The installed API dependency set resolves to:
 
-- `@modelcontextprotocol/server@2.0.0`;
-- `@modelcontextprotocol/node@2.0.0`;
-- `@modelcontextprotocol/client@2.0.0` as a development/test dependency;
+- `@codelitdev/mcp-server-kit`, which brings in `@modelcontextprotocol/server`
+  and `zod-to-json-schema`;
+- `@modelcontextprotocol/client` as a development/test dependency;
 - `zod@3.25.76`;
-- `zod-to-json-schema@3.25.2`;
 - `better-auth@1.7.0-rc.4`;
 - `@better-auth/oauth-provider@1.7.0-rc.4`;
 - `@better-auth/cimd@1.7.0-rc.4`; and
 - `@codelitdev/oauth-server-kit@0.1.0-alpha.0`.
 
-`apps/api/package.json` permits compatible SDK 2 patch/minor updates with
-`^2.0.0`; the lockfile currently resolves the MCP packages to `2.0.0`. The
-Better Auth packages are pinned to the same exact release candidate.
+The Better Auth packages are pinned to the same exact release candidate.
 
 The API has no direct dependency on the v1 `@modelcontextprotocol/sdk` package.
 A transitive dependency may still install SDK v1 for another library; it is not

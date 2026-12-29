@@ -3,7 +3,7 @@ import { defaultEmail, type Email, type EmailBlock } from "@sendlit/email-editor
 import { and, eq, gt, sql } from "drizzle-orm";
 import { EventType } from "../config/constants";
 import { responses } from "../config/strings";
-import { db } from "../db/client";
+import { db, type Transaction as Tx } from "../db/client";
 import { rules, sequences } from "../db/schema";
 import {
   TemplateValidationError,
@@ -71,8 +71,6 @@ export async function addRule(
 
 /** Epoch millis on the database clock, which the API and the scheduler share. */
 export const databaseNow = sql`(extract(epoch from clock_timestamp()) * 1000)`;
-
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /**
  * Moves a scheduled broadcast's rule to a new send time, in the transaction

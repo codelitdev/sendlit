@@ -1,8 +1,6 @@
 import { asc, eq } from "drizzle-orm";
-import type { db } from "../db/client";
+import type { Transaction } from "../db/client";
 import { billingSubscriptions } from "../db/schema";
-
-type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /**
  * Locks an organization's subscription rows, ordered by ID. Call it first in

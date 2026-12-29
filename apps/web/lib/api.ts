@@ -152,7 +152,7 @@ async function unwrap<T>(
 
   if (result.status === 401 && typeof window !== "undefined") {
     window.location.href = "/login";
-    // Never resolves \u2014 the browser is navigating away.
+    // Never resolves: the browser is navigating away.
     return new Promise<T>(() => {});
   }
 

@@ -116,7 +116,6 @@ export const teamTools = (): SendLitMcpTool[] => [
       name: z.string().min(1).describe("Team name"),
     }),
     outputSchema: teamSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       const user = context.user;
       if (!user?.defaultOrganizationId) return userAuthRequired();
@@ -151,7 +150,6 @@ export const teamTools = (): SendLitMcpTool[] => [
       name: z.string().min(1).describe("New team name"),
     }),
     outputSchema: teamSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       const updated = await renameTeam(context.teamId, args.name);
       if (!updated) return notFound();
@@ -169,7 +167,6 @@ export const teamTools = (): SendLitMcpTool[] => [
       teamId: z.string().describe("Team ID"),
     }),
     outputSchema: successMessageSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       const user = context.user;
       if (!user) return userAuthRequired();
@@ -226,7 +223,6 @@ export const teamTools = (): SendLitMcpTool[] => [
       name: z.string().min(1).describe("Human-readable label for this key"),
     }),
     outputSchema: createdApiKeySchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       const user = context.user;
       const { apiKey, secret } = await createApiKey(context.teamId, args.name, {
@@ -254,7 +250,6 @@ export const teamTools = (): SendLitMcpTool[] => [
       keyId: z.string().describe("Id of the API key to delete (from list_api_keys)"),
     }),
     outputSchema: successMessageSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       await deleteApiKey(context.teamId, args.keyId);
       return { message: "API key deleted." };

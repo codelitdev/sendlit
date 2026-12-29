@@ -28,7 +28,6 @@ mock.module("./auth/require-team", () => ({
 mock.module("./db/client", () => ({ db: {} }));
 mock.module("./mail/queue", () => ({
   default: {},
-  addMailJob: vi.fn(),
   addTransactionalMailJob: vi.fn(),
 }));
 mock.module("./services/redis", () => ({ default: {} }));

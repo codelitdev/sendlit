@@ -1,6 +1,6 @@
 import { describe, expect, it, mock, vi } from "bun:test";
 import { Readable } from "node:stream";
-import express from "express";
+import { mockRequireAuth, mockRequireTeam } from "../test/auth";
 
 const mocks = {
   streamContactsCsv: vi.fn(),
@@ -12,15 +12,8 @@ const mocks = {
   listConsentEvents: vi.fn(),
 };
 
-mock.module("../auth/middleware", () => ({
-  requireAuth: (_req: any, _res: any, next: () => void) => next(),
-}));
-mock.module("../auth/require-team", () => ({
-  requireTeam: (req: any, _res: any, next: () => void) => {
-    req.teamId = "team-1";
-    next();
-  },
-}));
+mockRequireAuth();
+mockRequireTeam(() => ({ teamId: "team-1" }));
 class ContactExportError extends Error {
   detail = "Too many fields";
 }
@@ -52,7 +45,7 @@ mock.module("./queries", () => ({
   updateContact: vi.fn(),
 }));
 
-const { requestApp } = await import("../test/http");
+const { jsonApp, requestApp } = await import("../test/http");
 const { default: contactRoutes } = await import("./routes");
 
 describe("GET /contacts/export", () => {
@@ -85,12 +78,7 @@ describe("GET /contacts/export", () => {
   });
 });
 
-function appWithJson() {
-  const app = express();
-  app.use(express.json());
-  app.use(contactRoutes);
-  return app;
-}
+const appWithJson = () => jsonApp(contactRoutes);
 
 function post(path: string, body: unknown) {
   return requestApp(appWithJson(), path, {

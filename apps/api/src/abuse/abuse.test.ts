@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, mock } from "bun:test";
 import { eq } from "drizzle-orm";
+import { redisAvailable } from "../test/redis";
 
 mock.module("../db/client", async () => {
   const { makeTestDb } = await import("../test/db.js");
@@ -35,6 +36,7 @@ const { closeSharedRedis } = await import("../services/redis-client");
 const { recordPacedSend } = await import("./telemetry");
 
 const tdb = db as unknown as TestDb;
+const hasRedis = await redisAvailable();
 
 beforeEach(async () => {
   useCloudFakeBillingEnv();
@@ -294,15 +296,7 @@ describe("signup guards", () => {
     ]);
   });
 
-  it("allows three signups per IP per day", async () => {
-    const { sharedRedis } = await import("../services/redis-client");
-    const reachable = await sharedRedis()
-      .ping()
-      .then(
-        () => true,
-        () => false,
-      );
-    if (!reachable) return; // Needs Redis (CI runs one).
+  it.skipIf(!hasRedis)("allows three signups per IP per day", async () => {
     const ip = `test-${crypto.randomUUID()}`;
     for (let i = 0; i < 3; i++) {
       await assertSignupAllowed({ email: `p${i}@acme.example`, ip });
@@ -678,15 +672,7 @@ describe("PostHog events", () => {
     });
   });
 
-  it("records a paced campaign once per hour", async () => {
-    const { sharedRedis } = await import("../services/redis-client");
-    const reachable = await sharedRedis()
-      .ping()
-      .then(
-        () => true,
-        () => false,
-      );
-    if (!reachable) return; // Needs Redis (CI runs one).
+  it.skipIf(!hasRedis)("records a paced campaign once per hour", async () => {
     const input = {
       teamId: "team-1",
       organizationId: "org-1",

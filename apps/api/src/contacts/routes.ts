@@ -8,7 +8,7 @@ import { createExpressEndpoints, initServer } from "@ts-rest/express";
 import { Router } from "express";
 import { requireAuth } from "../auth/middleware";
 import { requireTeam } from "../auth/require-team";
-import { isPlanGateError } from "../billing/errors";
+import { planGateHttp } from "../billing/errors";
 import { listContactEvents } from "../events/queries";
 import { captureError } from "../observability";
 import { omitInternal } from "../utils/public";
@@ -79,12 +79,8 @@ const impl = s.router(contract.contacts, {
       });
       return { status: 201, body: serializeDates(omitInternal(contact)) };
     } catch (error) {
-      if (isPlanGateError(error)) {
-        return {
-          status: error.status,
-          body: { error: error.code, ...error.details },
-        } as any;
-      }
+      const gated = planGateHttp(error);
+      if (gated) return gated as any;
       throw error;
     }
   },
@@ -203,12 +199,8 @@ const impl = s.router(contract.contacts, {
         requestConsentContext(req, consent),
       );
     } catch (error) {
-      if (isPlanGateError(error)) {
-        return {
-          status: error.status,
-          body: { error: error.code, ...error.details },
-        } as any;
-      }
+      const gated = planGateHttp(error);
+      if (gated) return gated as any;
       throw error;
     }
     if (!contact) return { status: 404, body: { error: "Contact not found" } };

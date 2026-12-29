@@ -14,9 +14,6 @@ import {
   waitingContactsPageSchema,
 } from "@sendlit/api-contract";
 import { z } from "zod";
-import { feedbackCapableProviders } from "../../config/constants";
-
-export { emailContentSchema };
 
 export const contactSchema = z.object({
   contactId: z.string(),
@@ -210,10 +207,6 @@ export const trackingDomainSchema = z.object({
 });
 
 // ---- Bounce and complaint processing (docs/bounces-and-complaints.md) -----
-
-// Re-exported from the single source of truth so the MCP surface can never
-// drift from the registered adapters (see `config/constants.ts`).
-export { feedbackCapableProviders };
 
 export const feedbackConnectionSchema = z.object({
   connectionId: z.string(),

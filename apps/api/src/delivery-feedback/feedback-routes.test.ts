@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, mock, vi } from "bun:test";
 import { eq } from "drizzle-orm";
-import express from "express";
+import { mockRequireAuth, mockRequireTeam } from "../test/auth";
 
 const requestContext = { teamId: "", userId: "" };
 
@@ -8,19 +8,8 @@ mock.module("../db/client", async () => {
   const { makeTestDb } = await import("../test/db");
   return { db: await makeTestDb() };
 });
-mock.module("../auth/middleware", () => ({
-  requireAuth: (req: any, _res: any, next: () => void) => {
-    req.authKind = "session";
-    req.userId = requestContext.userId;
-    next();
-  },
-}));
-mock.module("../auth/require-team", () => ({
-  requireTeam: (req: any, _res: any, next: () => void) => {
-    req.teamId = requestContext.teamId;
-    next();
-  },
-}));
+mockRequireAuth(() => ({ authKind: "session", userId: requestContext.userId }));
+mockRequireTeam(() => ({ teamId: requestContext.teamId }));
 mock.module("../observability", () => ({
   captureEvent: vi.fn(),
   captureError: vi.fn(),
@@ -30,7 +19,7 @@ const { db } = await import("../db/client");
 const { teamMembers } = await import("../db/schema");
 const { seedTeamAndContact, truncateAll } = await import("../test/db");
 type TestDb = import("../test/db").TestDb;
-const { requestApp } = await import("../test/http");
+const { jsonApp, requestApp } = await import("../test/http");
 const { createEspConfig } = await import("../settings/esp/queries");
 const { getFeedbackConnectionForTeamEsp } = await import(
   "./feedback-connection-queries"
@@ -38,7 +27,7 @@ const { getFeedbackConnectionForTeamEsp } = await import(
 const { default: feedbackRoutes } = await import("./feedback-routes");
 
 const tdb = db as unknown as TestDb;
-const app = express().use(express.json()).use(feedbackRoutes);
+const app = jsonApp(feedbackRoutes);
 
 const send = (path: string, method: string, body?: unknown) =>
   requestApp(app, path, {

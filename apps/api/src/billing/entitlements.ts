@@ -2,7 +2,7 @@ import type { BillingEngine } from "@codelitdev/billing/workflows";
 import { and, count, eq, gt, gte, inArray, lt, sql } from "drizzle-orm";
 import { abuseControlsEnabled } from "../abuse/config";
 import { pacingBudget } from "../abuse/pacing";
-import { db } from "../db/client";
+import { db, type Transaction } from "../db/client";
 import {
   contacts,
   organizationPlanPolicies,
@@ -26,10 +26,6 @@ import {
 } from "./policies";
 import { readReputationConfig } from "./reputation-config";
 import { utcDayStart } from "./reputation-policy";
-
-export { PlanGateError } from "./errors";
-
-type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 function deploymentMode(): "oss" | "cloud" {
   const mode = process.env.SENDLIT_DEPLOYMENT_MODE;
@@ -260,7 +256,7 @@ export async function reserveSubscribedContactSlot(
 }
 
 export async function countSubscribedContacts(
-  tx: Transaction,
+  tx: Pick<typeof db, "select">,
   organizationId: string,
 ): Promise<number> {
   const [{ value }] = await tx

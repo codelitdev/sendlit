@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import { eq } from "drizzle-orm";
-import express from "express";
+import { mockRequireAuth } from "../test/auth";
 
 const authState = {
   userId: "",
@@ -14,16 +14,7 @@ mock.module("../db/client", async () => {
   const { makeTestDb } = await import("../test/db");
   return { db: await makeTestDb() };
 });
-mock.module("../auth/middleware", () => ({
-  requireAuth: (req: any, _res: any, next: () => void) => {
-    req.userId = authState.userId;
-    req.authKind = authState.authKind;
-    req.organizationId = authState.organizationId;
-    req.organizationApiKeyId = authState.organizationApiKeyId;
-    req.organizationScopes = authState.organizationScopes;
-    next();
-  },
-}));
+mockRequireAuth(() => authState);
 
 const { db } = await import("../db/client");
 const { teamMembers } = await import("../db/schema");
@@ -35,19 +26,14 @@ const {
 } = await import("../team/queries");
 const { seedUser, truncateAll } = await import("../test/db");
 type TestDb = import("../test/db").TestDb;
-const { requestApp } = await import("../test/http");
+const { jsonApp, requestApp } = await import("../test/http");
 const { listOrganizationAuditEvents } = await import("./audit");
 const { addOrganizationMemberByEmail, createOrganization } = await import("./queries");
 const { default: organizationRoutes } = await import("./routes");
 
 const tdb = db as unknown as TestDb;
 
-function app() {
-  const instance = express();
-  instance.use(express.json());
-  instance.use(organizationRoutes);
-  return instance;
-}
+const app = () => jsonApp(organizationRoutes);
 
 function enterTeam(organizationId: string, teamId: string) {
   return requestApp(app(), `/organizations/${organizationId}/teams/${teamId}/enter`, {

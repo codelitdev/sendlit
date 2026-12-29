@@ -46,43 +46,6 @@ import { appendTrackingPixelToHtml, transformLinksForClickTracking } from "./ren
 import { sendMail } from "./send";
 import { registerWorkerEvents, workerOptions } from "./worker-options";
 
-async function processCampaignJob(job: Job) {
-  const { to, from, subject, body, headers, teamId } = job.data;
-  try {
-    await sendMail({
-      purpose: "campaign",
-      from,
-      to,
-      subject,
-      html: body,
-      headers,
-      teamId,
-    });
-  } catch (err: any) {
-    logger.error(
-      {
-        error: err.message,
-        job_id: String(job.id),
-        error_code: err?.code,
-        response_code: err?.responseCode,
-      },
-      "mail worker failed",
-    );
-    captureError({
-      error: err,
-      source: "worker.mail",
-      teamId,
-      context: {
-        job_id: String(job.id),
-        queue_name: "mail",
-        error_code: err?.code,
-        response_code: err?.responseCode,
-      },
-    });
-    throw err;
-  }
-}
-
 /**
  * Whether the ESP permanently refused this recipient (or the message to them).
  * A 5xx to the login, connection or sender address, or one that names the
@@ -307,16 +270,14 @@ const MAX_PER_ORGANIZATION = 5;
 const sending = new Map<string, number>();
 
 async function jobOrganization(job: Job): Promise<string | undefined> {
-  const { transactionalEmailId, teamId } = job.data;
-  if (!transactionalEmailId && !teamId) return undefined;
-  const query = db.select({ id: teams.organizationId }).from(teams);
-  const [row] =
-    job.name === "transactional"
-      ? await query
-          .innerJoin(transactionalEmails, eq(transactionalEmails.teamId, teams.id))
-          .where(eq(transactionalEmails.id, transactionalEmailId))
-          .limit(1)
-      : await query.where(eq(teams.id, teamId)).limit(1);
+  const { transactionalEmailId } = job.data;
+  if (!transactionalEmailId) return undefined;
+  const [row] = await db
+    .select({ id: teams.organizationId })
+    .from(teams)
+    .innerJoin(transactionalEmails, eq(transactionalEmails.teamId, teams.id))
+    .where(eq(transactionalEmails.id, transactionalEmailId))
+    .limit(1);
   return row?.id;
 }
 
@@ -334,9 +295,7 @@ const worker = new Worker(
     }
     if (organizationId) sending.set(organizationId, active + 1);
     try {
-      return job.name === "transactional"
-        ? await processTransactionalJob(job, token)
-        : await processCampaignJob(job);
+      await processTransactionalJob(job, token);
     } finally {
       if (organizationId) {
         const left = sending.get(organizationId)! - 1;

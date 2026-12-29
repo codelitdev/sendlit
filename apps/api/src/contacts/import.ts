@@ -6,10 +6,13 @@ import {
   type ImportContactsResult,
   normalizeImportStatus,
 } from "@sendlit/api-contract";
-import { and, count, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { recordContactImport } from "../abuse/imports";
-import { getOrganizationEntitlements } from "../billing/entitlements";
+import {
+  countSubscribedContacts,
+  getOrganizationEntitlements,
+} from "../billing/entitlements";
 import { db } from "../db/client";
 import { genPublicId } from "../db/id";
 import { contacts, teams } from "../db/schema";
@@ -208,17 +211,8 @@ export async function importContacts({
   );
   let remainingSlots = Number.POSITIVE_INFINITY;
   if (subscribedContactsLimit !== null) {
-    const [{ value }] = await db
-      .select({ value: count() })
-      .from(contacts)
-      .innerJoin(teams, eq(teams.id, contacts.teamId))
-      .where(
-        and(
-          eq(teams.organizationId, team.organizationId),
-          eq(contacts.subscribed, true),
-        ),
-      );
-    remainingSlots = Math.max(0, subscribedContactsLimit - Number(value));
+    const used = await countSubscribedContacts(db, team.organizationId);
+    remainingSlots = Math.max(0, subscribedContactsLimit - used);
   }
 
   const contactIds = new Map<string, string>();

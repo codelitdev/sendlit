@@ -7,7 +7,7 @@ import {
   assertSendAllowedForTeam,
   getOrganizationEntitlements,
 } from "../billing/entitlements";
-import { db } from "../db/client";
+import { db, type Transaction } from "../db/client";
 import {
   espConfigs,
   espConfigTeamGrants,
@@ -21,7 +21,10 @@ import {
   teams,
   transactionalEmails,
 } from "../db/schema";
-import { recordOrganizationAuditEvent } from "../organization/audit";
+import {
+  type OrganizationAuditActor,
+  recordOrganizationAuditEvent,
+} from "../organization/audit";
 import { releaseReservedQuotaForGrantInTransaction } from "./quota";
 import { assertSharedEspAllowsMarketing } from "./shared-esp-guard";
 import {
@@ -29,8 +32,6 @@ import {
   teamDomainUsable,
   teamFromAddress,
 } from "./team-sending-domain";
-
-type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 export type OrganizationDeliveryPolicy =
   typeof organizationDeliveryPolicies.$inferSelect;
@@ -613,10 +614,7 @@ export async function transitionEspGrant(
   teamId: string,
   action: "suspend" | "resume" | "drain" | "cancel",
   drainUntil?: Date,
-  actor: {
-    type: "user" | "organization_key" | "team_key" | "system";
-    id?: string | null;
-  } = { type: "system" },
+  actor: OrganizationAuditActor = { type: "system" },
 ) {
   await db.transaction(async (tx) => {
     const [grant] = await tx

@@ -20,8 +20,6 @@ import {
   utcDayStart,
 } from "./reputation-policy";
 
-export { readReputationConfig } from "./reputation-config";
-
 const WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** Count fragments over the outbound ledger: bounced and complained sends. */

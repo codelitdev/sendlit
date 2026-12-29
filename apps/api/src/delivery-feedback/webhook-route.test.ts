@@ -17,10 +17,9 @@ mock.module("./feedback-queue", () => ({
 }));
 
 const { db } = await import("../db/client");
-const { espConfigs, espFeedbackConnections, espWebhookReceipts } = await import(
-  "../db/schema"
-);
-const { seedTeamAndContact, truncateAll } = await import("../test/db");
+const { espFeedbackConnections, espWebhookReceipts } = await import("../db/schema");
+const { truncateAll } = await import("../test/db");
+const { seedFeedbackConnection } = await import("../test/fixtures");
 const { requestApp } = await import("../test/http");
 const {
   signSnsMessage,
@@ -29,7 +28,6 @@ const {
   TEST_SNS_PUBLIC_KEY_PEM,
   TEST_TOPIC_ARN,
 } = await import("../test/sns");
-const { upsertFeedbackConnection } = await import("./feedback-connection-queries");
 const { decryptReceiptPayload } = await import("./webhook-receipt-queries");
 type TestDb = import("../test/db").TestDb;
 
@@ -49,23 +47,6 @@ function resetAppModules() {
   resetModules(SRC_DIR, {
     keep: (key) =>
       key.startsWith(path.join(SRC_DIR, "test")) || MOCKED_MODULES.has(key),
-  });
-}
-
-/** Seeds a team and connects its default ESP to provider feedback. */
-async function seedConnection(
-  input: Partial<Parameters<typeof upsertFeedbackConnection>[0]>,
-) {
-  const { team } = await seedTeamAndContact(tdb);
-  const [esp] = await tdb
-    .select()
-    .from(espConfigs)
-    .where(eq(espConfigs.teamId, team.id));
-  return upsertFeedbackConnection({
-    teamId: team.id,
-    espConfigId: esp.id,
-    provider: "postmark",
-    ...input,
   });
 }
 
@@ -104,7 +85,9 @@ describe("POST /webhooks/esp/:provider/:connectionId (integration)", () => {
   });
 
   it("rejects an unauthenticated request and commits nothing", async () => {
-    const connection = await seedConnection({ credential: "correct-secret" });
+    const { connection } = await seedFeedbackConnection(tdb, {
+      credential: "correct-secret",
+    });
 
     const res = await post(`/webhooks/esp/postmark/${connection.connectionId}`, {
       headers: { "x-sendlit-webhook-secret": "wrong-secret" },
@@ -120,7 +103,9 @@ describe("POST /webhooks/esp/:provider/:connectionId (integration)", () => {
   });
 
   it("commits a receipt for an authenticated request, and a second one when Postmark resends it", async () => {
-    const connection = await seedConnection({ credential: "correct-secret" });
+    const { connection } = await seedFeedbackConnection(tdb, {
+      credential: "correct-secret",
+    });
     const body = Buffer.from(
       JSON.stringify({
         RecordType: "Delivery",
@@ -158,7 +143,9 @@ describe("POST /webhooks/esp/:provider/:connectionId (integration)", () => {
   });
 
   it("rejects a malformed authenticated payload with 400", async () => {
-    const connection = await seedConnection({ credential: "correct-secret" });
+    const { connection } = await seedFeedbackConnection(tdb, {
+      credential: "correct-secret",
+    });
 
     const res = await post(`/webhooks/esp/postmark/${connection.connectionId}`, {
       headers: { "x-sendlit-webhook-secret": "correct-secret" },
@@ -191,7 +178,10 @@ describe("POST /webhooks/esp/:provider/:connectionId (integration)", () => {
     });
 
     const seedSesConnection = () =>
-      seedConnection({ provider: "ses", expectedTopicArn: TEST_TOPIC_ARN });
+      seedFeedbackConnection(tdb, {
+        provider: "ses",
+        expectedTopicArn: TEST_TOPIC_ARN,
+      });
 
     async function receipts(connectionId: string) {
       return tdb
@@ -213,7 +203,7 @@ describe("POST /webhooks/esp/:provider/:connectionId (integration)", () => {
     };
 
     it("stores a signed notification without mail headers and dedupes redelivery", async () => {
-      const connection = await seedSesConnection();
+      const { connection } = await seedSesConnection();
       const body = Buffer.from(JSON.stringify(signSnsMessage(snsNotification(bounce))));
       const path = `/webhooks/esp/ses/${connection.connectionId}`;
 
@@ -230,7 +220,7 @@ describe("POST /webhooks/esp/:provider/:connectionId (integration)", () => {
     });
 
     it("rejects another topic before fetching anything", async () => {
-      const connection = await seedSesConnection();
+      const { connection } = await seedSesConnection();
       const res = await post(`/webhooks/esp/ses/${connection.connectionId}`, {
         body: Buffer.from(
           JSON.stringify(
@@ -248,7 +238,7 @@ describe("POST /webhooks/esp/:provider/:connectionId (integration)", () => {
     });
 
     it("answers 503 when the signing certificate can't be fetched", async () => {
-      const connection = await seedSesConnection();
+      const { connection } = await seedSesConnection();
       fetchMock.mockRejectedValue(new Error("network down"));
       const res = await post(`/webhooks/esp/ses/${connection.connectionId}`, {
         body: Buffer.from(JSON.stringify(signSnsMessage(snsNotification(bounce)))),
@@ -258,7 +248,7 @@ describe("POST /webhooks/esp/:provider/:connectionId (integration)", () => {
     });
 
     it("rejects a body over 512 KB", async () => {
-      const connection = await seedSesConnection();
+      const { connection } = await seedSesConnection();
       const res = await post(`/webhooks/esp/ses/${connection.connectionId}`, {
         body: Buffer.alloc(512 * 1024 + 1, "a"),
       });
@@ -266,7 +256,7 @@ describe("POST /webhooks/esp/:provider/:connectionId (integration)", () => {
     });
 
     it("confirms a signed subscription once and stores no receipt", async () => {
-      const connection = await seedSesConnection();
+      const { connection } = await seedSesConnection();
       const res = await post(`/webhooks/esp/ses/${connection.connectionId}`, {
         body: Buffer.from(
           JSON.stringify(
@@ -297,7 +287,7 @@ describe("POST /webhooks/esp/:provider/:connectionId (integration)", () => {
     });
 
     it("never confirms a subscription whose signature doesn't verify", async () => {
-      const connection = await seedSesConnection();
+      const { connection } = await seedSesConnection();
       const signed = signSnsMessage({
         Type: "SubscriptionConfirmation",
         MessageId: "sns-sub-1",

@@ -16,7 +16,7 @@ mock.module("../db/client", async () => {
 const { db } = await import("../db/client");
 const schema = await import("../db/schema");
 const { eq } = await import("drizzle-orm");
-const { seedTeamAndContact, truncateAll } = await import("../test/db");
+const { seedSharedEsp, seedTeamAndContact, truncateAll } = await import("../test/db");
 const {
   commitQuotaForOutbound,
   getOrganizationQuotaUsage,
@@ -38,26 +38,10 @@ afterEach(() => {
 
 async function setup() {
   const { organization, team } = await seedTeamAndContact(tdb);
-  const [esp] = await tdb
-    .insert(schema.espConfigs)
-    .values({
-      ownerScope: "organization",
-      organizationId: organization.id,
-      name: "District mailbox",
-      host: "smtp.example.net",
-      fromEmail: "news@district.example.org",
-      status: "active",
-    })
-    .returning();
-  const [grant] = await tdb
-    .insert(schema.espConfigTeamGrants)
-    .values({
-      organizationId: organization.id,
-      espConfigId: esp.id,
-      teamId: team.id,
-      createdByType: "user",
-    })
-    .returning();
+  const {
+    esp,
+    grants: [grant],
+  } = await seedSharedEsp(tdb, organization.id, [team.id]);
   return { organization, team, esp, grant };
 }
 

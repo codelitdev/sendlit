@@ -32,7 +32,6 @@ import { generateRfcMessageId } from "../utils/rfc-message-id";
 import { serializeDates } from "../utils/serialize";
 
 export type TransactionalEmail = typeof transactionalEmails.$inferSelect;
-export type { TransactionalEmailStatus };
 
 /**
  * Public row shape shared by the REST routes (`transactional/routes.ts`) and
@@ -160,7 +159,7 @@ export async function countTransactionalEmails(
  * Throws a plain `Error` whose `message` is one of: `invalid_content`,
  * `invalid_headers`, `invalid_from_name`, `marketing_variables_not_allowed`,
  * `template_not_found`, `render_failed`,
- * `esp_not_configured`, `esp_not_found`, `recipient_suppressed` — callers
+ * `esp_not_configured`, `recipient_suppressed` — callers
  * map these to the PRD's `400`/`422` responses (see
  * `docs/transactional-emails.md#post-emails--202-accepted` and
  * `docs/bounces-and-complaints.md#8-suppression-model`).

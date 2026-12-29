@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
-import express from "express";
+import { mockRequireAuth } from "../test/auth";
 
 const authState = {
   userId: "",
@@ -13,16 +13,7 @@ mock.module("../db/client", async () => {
   const { makeTestDb } = await import("../test/db");
   return { db: await makeTestDb() };
 });
-mock.module("../auth/middleware", () => ({
-  requireAuth: (req: any, _res: any, next: () => void) => {
-    req.userId = authState.userId;
-    req.authKind = authState.authKind;
-    req.organizationId = authState.organizationId;
-    req.organizationApiKeyId = authState.organizationApiKeyId;
-    req.organizationScopes = authState.organizationScopes;
-    next();
-  },
-}));
+mockRequireAuth(() => authState);
 
 const { db } = await import("../db/client");
 const { espConfigs, espConfigTeamGrants, outboundMessages, teamSendingControls } =
@@ -30,18 +21,13 @@ const { espConfigs, espConfigTeamGrants, outboundMessages, teamSendingControls }
 const { createTeam } = await import("../team/queries");
 const { seedUser, truncateAll } = await import("../test/db");
 type TestDb = import("../test/db").TestDb;
-const { requestApp } = await import("../test/http");
+const { jsonApp, requestApp } = await import("../test/http");
 const { addOrganizationMemberByEmail, createOrganization } = await import("./queries");
 const { default: organizationRoutes } = await import("./routes");
 
 const tdb = db as unknown as TestDb;
 
-function app() {
-  const instance = express();
-  instance.use(express.json());
-  instance.use(organizationRoutes);
-  return instance;
-}
+const app = () => jsonApp(organizationRoutes);
 
 async function attachTeamEsp(teamId: string) {
   const [esp] = await tdb

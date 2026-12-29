@@ -4,7 +4,7 @@ import { untilNextUtcHour } from "../abuse/pacing";
 import { db } from "../db/client";
 import { espConfigs } from "../db/schema";
 import { captureError } from "../observability";
-import { closeSharedRedis, sharedRedis } from "../services/redis-client";
+import { sharedRedis } from "../services/redis-client";
 import type { EspProvider } from "../settings/esp/queries";
 import { effectiveDailySendLimit } from "./warmup";
 
@@ -50,12 +50,6 @@ redis.call('SET', KEYS[1], tat + interval, 'PX', wait + interval + 1000)
 return wait
 `;
 
-const redis = sharedRedis;
-
-export async function closeSendRateLimiter(): Promise<void> {
-  await closeSharedRedis();
-}
-
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -73,7 +67,7 @@ export async function waitForSendSlot(
   let wait: number;
   try {
     wait = Number(
-      await redis().eval(
+      await sharedRedis().eval(
         RESERVE_SLOT,
         1,
         `sendlit:send-rate:${espConfigId}`,
@@ -132,7 +126,7 @@ export async function reserveDailySend(
   let granted: number;
   try {
     granted = Number(
-      await redis().eval(COUNT_DAILY_SEND, 1, key, limit, 2 * 86_400_000),
+      await sharedRedis().eval(COUNT_DAILY_SEND, 1, key, limit, 2 * 86_400_000),
     );
   } catch (error) {
     captureError({ error, source: "mail.daily_send_limit", severity: "warning" });
@@ -141,7 +135,7 @@ export async function reserveDailySend(
   if (!granted)
     throw new SendDeferredError(untilNextUtcDay(), "daily_send_limit_reached");
   return async () => {
-    await redis()
+    await sharedRedis()
       .decr(key)
       .catch(() => undefined);
   };
@@ -151,7 +145,7 @@ export async function reserveDailySend(
  * progress; `null` when Redis can't say. */
 export async function dailySendCount(espConfigId: string): Promise<number | null> {
   try {
-    return Number((await redis().get(dailySendKey(espConfigId))) ?? 0);
+    return Number((await sharedRedis().get(dailySendKey(espConfigId))) ?? 0);
   } catch {
     return null;
   }

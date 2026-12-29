@@ -5,7 +5,7 @@ import { serializeDatesDeep } from "@codelitdev/platform";
  * in the type system (via `SerializedDates<T>`). `queries.ts` modules
  * intentionally return raw Drizzle rows (real `Date` objects) since they're
  * framework/transport agnostic; `@sendlit/api-contract`'s schemas declare
- * timestamps as `string` (accurate to what's actually sent over HTTP \u2014
+ * timestamps as `string` (accurate to what's actually sent over HTTP:
  * `JSON.stringify` would do this same conversion implicitly, but ts-rest's
  * response types are checked against the schema at compile time, so routes
  * need to do it explicitly before returning `{ status, body }`).

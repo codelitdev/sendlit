@@ -11,7 +11,7 @@ import {
   teams,
   user,
 } from "../db/schema";
-import { resolveTxtWithTimeout } from "../utils/dns";
+import { freshDnsLookups } from "../utils/dns";
 import { PlanGateError } from "./errors";
 import { positiveInt } from "./reputation-config";
 
@@ -214,7 +214,7 @@ export async function verifySendingDomain(organizationId: string, domainId: stri
   try {
     // Node's resolver has no per-request timeout. Bound the lookup so a
     // nameserver or network failure cannot pin an API worker indefinitely.
-    records = await resolveTxtWithTimeout(`_sendlit-verification.${row.domain}`);
+    records = await freshDnsLookups().resolveTxt(`_sendlit-verification.${row.domain}`);
   } catch {
     return recordFailedVerification(row, new Date());
   }

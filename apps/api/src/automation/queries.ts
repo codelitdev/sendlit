@@ -19,7 +19,7 @@ import {
   buildContactExclusionCondition,
   buildContactFilterCondition,
 } from "../contacts/segment";
-import { db } from "../db/client";
+import { db, type Transaction as Tx } from "../db/client";
 import {
   contactEventMatches,
   contacts,
@@ -346,8 +346,6 @@ async function firstEmailDelayInMillis(sequence: {
       ?.delayInMillis ?? 0
   );
 }
-
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /** The re-entry check and the history write as one statement, so two
  * concurrent events can't both pass a `once` check. Returns whether the

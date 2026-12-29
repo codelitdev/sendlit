@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
-import express from "express";
+import { mockRequireAuth, mockRequireTeam } from "../test/auth";
 
 const requestContext = { teamId: "", userId: "" };
 
@@ -7,24 +7,14 @@ mock.module("../db/client", async () => {
   const { makeTestDb } = await import("../test/db");
   return { db: await makeTestDb() };
 });
-mock.module("../auth/middleware", () => ({
-  requireAuth: (req: any, _res: any, next: () => void) => {
-    req.userId = requestContext.userId;
-    next();
-  },
-}));
-mock.module("../auth/require-team", () => ({
-  requireTeam: (req: any, _res: any, next: () => void) => {
-    req.teamId = requestContext.teamId;
-    next();
-  },
-}));
+mockRequireAuth(() => ({ userId: requestContext.userId }));
+mockRequireTeam(() => ({ teamId: requestContext.teamId }));
 mock.module("../observability", () => ({ captureEvent: mock() }));
 
 const { db } = await import("../db/client");
 const { emailSuppressionActions } = await import("../db/schema");
 const { seedTeamAndContact, truncateAll } = await import("../test/db");
-const { requestApp } = await import("../test/http");
+const { jsonApp, requestApp } = await import("../test/http");
 const { addOrStrengthenSuppression, getSuppressionBySuppressionId } = await import(
   "./suppression-queries"
 );
@@ -33,12 +23,7 @@ type TestDb = import("../test/db").TestDb;
 
 const tdb = db as unknown as TestDb;
 
-function app() {
-  const instance = express();
-  instance.use(express.json());
-  instance.use(suppressionRoutes);
-  return instance;
-}
+const app = () => jsonApp(suppressionRoutes);
 
 beforeEach(async () => {
   await truncateAll(tdb);

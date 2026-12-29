@@ -79,7 +79,6 @@ describe("MCP transactional tools", () => {
       ["template_not_transactional", "validation_failed"],
       ["marketing_variables_not_allowed", "validation_failed"],
       ["esp_not_configured", "conflict"],
-      ["esp_not_found", "not_found"],
       ["recipient_suppressed", "conflict"],
     ];
     for (const [reason, code] of cases) {

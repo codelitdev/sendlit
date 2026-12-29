@@ -63,7 +63,6 @@ export const trackingDomainTools = (): SendLitMcpTool[] => [
         .describe("e.g. track.example.com; null removes it"),
     }),
     outputSchema: trackingDomainSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       try {
         return toPublicTrackingDomain(

@@ -9,7 +9,6 @@ mock.module("../db/client", async () => {
 const { db } = await import("../db/client");
 const {
   emailDeliveryEvents,
-  espConfigs,
   espFeedbackConnections,
   espWebhookReceipts,
   outboundMessages,
@@ -69,11 +68,7 @@ async function seedConnectionAndOutbound(
     deliveryStatus?: string;
   } = {},
 ) {
-  const { team } = await seedTeamAndContact(tdb);
-  const [esp] = await tdb
-    .select()
-    .from(espConfigs)
-    .where(eq(espConfigs.teamId, team.id));
+  const { team, esp } = await seedTeamAndContact(tdb);
 
   const [connection] = await tdb
     .insert(espFeedbackConnections)

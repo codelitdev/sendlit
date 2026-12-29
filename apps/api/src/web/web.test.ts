@@ -1,23 +1,13 @@
-import { beforeEach, describe, expect, it, mock, vi } from "bun:test";
+import { beforeEach, describe, expect, it, mock, type vi } from "bun:test";
 import express from "express";
+import { mockMediaService } from "../test/media";
 
 mock.module("../db/client", async () => {
   const { makeTestDb } = await import("../test/db.js");
   return { db: await makeTestDb() };
 });
 
-mock.module("../media/service", () => ({
-  getMediaGroup: vi.fn(async () => {
-    const { db } = await import("../db/client");
-    const { firstTeamId } = await import("../test/db");
-    return firstTeamId(db as never);
-  }),
-  sealMedia: vi.fn((mediaId: string) =>
-    Promise.resolve({ mediaId, file: `https://cdn.test/p/${mediaId}/main.webp` }),
-  ),
-  deleteMedia: vi.fn(),
-}));
-mock.module("../media/deletion-queue", () => ({ queueMediaLitDeletion: vi.fn() }));
+mockMediaService();
 
 const { eq } = await import("drizzle-orm");
 const { db } = await import("../db/client");

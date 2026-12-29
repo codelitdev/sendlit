@@ -51,7 +51,6 @@ const SEND_ERRORS: Record<string, [Parameters<typeof toolError>[0], string]> = {
   template_not_found: ["not_found", "Template not found"],
   render_failed: ["validation_failed", "Template rendering failed"],
   esp_not_configured: ["conflict", "Team ESP is not configured."],
-  esp_not_found: ["not_found", "ESP not found"],
   recipient_suppressed: [
     "conflict",
     "This address is suppressed after a prior hard bounce or complaint and cannot receive mail from this team.",

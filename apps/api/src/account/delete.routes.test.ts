@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, mock, vi } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
-import express from "express";
+import { mockRequireAuth } from "../test/auth";
 
 const authState = { userId: "", authKind: "session" as string };
 const WEB = "http://localhost:3000";
@@ -10,13 +10,7 @@ mock.module("../db/client", async () => {
   const { makeTestDb } = await import("../test/db");
   return { db: await makeTestDb() };
 });
-mock.module("../auth/middleware", () => ({
-  requireAuth: (req: any, _res: any, next: () => void) => {
-    req.userId = authState.userId;
-    req.authKind = authState.authKind;
-    next();
-  },
-}));
+mockRequireAuth(() => authState);
 const sendVerificationOTP = vi.fn(async () => ({ success: true }));
 const checkVerificationOTP = vi.fn(async ({ body }: any) => {
   if (body.otp !== "123456") throw new Error("INVALID_OTP");
@@ -46,7 +40,7 @@ const {
   useCloudFakeBillingEnv,
 } = await import("../test/billing");
 type TestDb = import("../test/db").TestDb;
-const { requestApp } = await import("../test/http");
+const { jsonApp, requestApp } = await import("../test/http");
 const { addOrganizationMemberByEmail, createOrganization, ensureDefaultOrganization } =
   await import("../organization/queries");
 const { resolveAuth } = await import("../auth/resolve-auth");
@@ -56,12 +50,7 @@ const { default: accountRoutes } = await import("./routes");
 const tdb = db as unknown as TestDb;
 const deleteMediaMock = deleteMedia as unknown as ReturnType<typeof vi.fn>;
 
-function app() {
-  const instance = express();
-  instance.use(express.json());
-  instance.use(accountRoutes);
-  return instance;
-}
+const app = () => jsonApp(accountRoutes);
 
 const sessionHeaders = {
   origin: WEB,

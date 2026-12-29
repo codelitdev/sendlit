@@ -29,7 +29,7 @@ function validationFailure(error: unknown) {
   };
 }
 
-// Not team-scoped \u2014 mounted before `requireTeam` runs.
+// Not team-scoped: mounted before `requireTeam` runs.
 const systemContract = { listSystem: contract.templates.listSystem };
 const systemImpl = s.router(systemContract, {
   listSystem: async ({ query }) => ({

@@ -49,8 +49,8 @@ export const updateTemplateBodySchema = z.object({
   content: emailContentInputSchema.optional(),
 });
 
-/** Built-in starting templates (`apps/api/src/templates/system-templates.ts`)
- * \u2014 not team-scoped, identical for every team. */
+/** Built-in starting templates (`apps/api/src/templates/system-templates.ts`),
+ * not team-scoped: identical for every team. */
 export const systemTemplateSchema = z.object({
   templateId: z.string(),
   title: z.string(),

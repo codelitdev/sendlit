@@ -4,9 +4,8 @@ import { espConfigs, sendingDomains, teamApiKeys, teams } from "../db/schema";
 import { deleteTeamMediaFiles } from "../media/queries";
 import { captureEvent } from "../observability";
 import { transitionEspConfig } from "../settings/esp/queries";
+import type { OrganizationAuditActor } from "./audit";
 import { closeOrganization } from "./queries";
-
-type Actor = Parameters<typeof closeOrganization>[1];
 
 /**
  * Deletes an organization for its owner (dashboard danger zone, and later
@@ -32,7 +31,7 @@ type Actor = Parameters<typeof closeOrganization>[1];
  */
 export async function deleteOrganization(
   organizationId: string,
-  actor: Actor,
+  actor: OrganizationAuditActor,
 ): Promise<{ mediaDeleted: number; mediaFailed: number }> {
   await closeOrganization(organizationId, actor);
 

@@ -335,9 +335,9 @@ describe("organizations", () => {
       expiresAt: new Date(Date.now() + 60_000),
     });
 
-    await expect(closeOrganization(organization.id)).rejects.toThrow(
-      "billing_checkout_pending",
-    );
+    await expect(
+      closeOrganization(organization.id, { type: "system" }),
+    ).rejects.toThrow("billing_checkout_pending");
     const [row] = await tdb
       .select({ status: organizations.status })
       .from(organizations)

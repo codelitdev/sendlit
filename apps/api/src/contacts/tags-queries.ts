@@ -1,7 +1,7 @@
 import type { RenameTagResult, TagReferences } from "@sendlit/api-contract";
 import { type AnyColumn, and, eq, inArray, or, type SQL, sql } from "drizzle-orm";
 import { EventType, UserFilter } from "../config/constants";
-import { db } from "../db/client";
+import { db, type Transaction as Tx } from "../db/client";
 import {
   contacts,
   rules,
@@ -19,7 +19,6 @@ import type { ContactFilterWithAggregator } from "./segment";
  * email tag actions, signup forms) only names them.
  */
 
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Executor = typeof db | Tx;
 
 const TAG_TRIGGERS = [EventType.TAG_ADDED, EventType.TAG_REMOVED];

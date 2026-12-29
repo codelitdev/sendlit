@@ -37,7 +37,6 @@ const queueStub = () => ({
 });
 mock.module("./mail/queue", () => ({
   ...queueStub(),
-  addMailJob: async () => {},
   addTransactionalMailJob: async () => {},
 }));
 mock.module("./mail/sequence-queue", queueStub);

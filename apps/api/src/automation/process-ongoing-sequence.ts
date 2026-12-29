@@ -1,3 +1,4 @@
+import { isTestAddress } from "@sendlit/api-contract";
 import { eq, sql } from "drizzle-orm";
 import { ParseError, RenderError, TokenizationError } from "liquidjs";
 import { recordPacedSend } from "../abuse/telemetry";
@@ -42,7 +43,7 @@ import { trackingOriginForTeam } from "../settings/tracking-domain/queries";
 import { getTeam } from "../team/queries";
 import { TemplateValidationError } from "../templates/validation";
 import { normalizeEmail } from "../utils/email";
-import { getEmailFrom, getListUnsubscribeHeaders, isTestAddress } from "../utils/mail";
+import { getEmailFrom, getListUnsubscribeHeaders } from "../utils/mail";
 import {
   claimOngoingSequence,
   deleteOngoingSequence,

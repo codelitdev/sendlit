@@ -12,8 +12,6 @@ import { contentHash } from "./content-hash";
 import { pauseTeamForReview, raiseAbuseFlag } from "./flags";
 import { recordAbuseEvent } from "./telemetry";
 
-export { contentHash };
-
 export type ScanVerdict = "clean" | "review" | "blocked";
 export type ScanResult = { verdict: ScanVerdict; reasons: string[] };
 

@@ -4,7 +4,7 @@ import { Router } from "express";
 import { requireAuth } from "../auth/middleware";
 import { requireTeam } from "../auth/require-team";
 import { teamRateLimit } from "../auth/team-rate-limit";
-import { isPlanGateError } from "../billing/errors";
+import { planGateHttp } from "../billing/errors";
 import {
   MISSING_TEMPLATE_VARIABLES,
   MissingTemplateVariablesError,
@@ -63,12 +63,8 @@ const impl = s.router(contract.transactional, {
         body: { txeId: row.txeId, status: row.status as any },
       };
     } catch (err: any) {
-      if (isPlanGateError(err)) {
-        return {
-          status: err.status,
-          body: { error: err.code, ...err.details },
-        } as any;
-      }
+      const gated = planGateHttp(err);
+      if (gated) return gated as any;
       if (err instanceof MissingTemplateVariablesError) {
         return {
           status: 422,
@@ -122,8 +118,6 @@ const impl = s.router(contract.transactional, {
             status: 422,
             body: { error: "Team ESP is not configured." },
           };
-        case "esp_not_found":
-          return { status: 422, body: { error: "ESP not found" } };
         case "organization_team_quota_exhausted":
         case "organization_quota_exhausted":
           return {

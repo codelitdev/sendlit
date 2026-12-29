@@ -18,7 +18,7 @@ import {
   getContactByContactId,
   updateContactInTx,
 } from "../contacts/queries";
-import { db } from "../db/client";
+import { db, type Transaction as Tx } from "../db/client";
 import {
   contactEventMatches,
   contactEvents,
@@ -35,8 +35,6 @@ import logger from "../services/log";
 export type ContactEventRow = typeof contactEvents.$inferSelect;
 export type EventDefinitionRow = typeof eventDefinitions.$inferSelect;
 export type EventSource = "api" | "session" | "mcp";
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-
 /** An expected failure; `code` is the API error code. */
 export class EventsError extends Error {
   constructor(readonly code: string) {

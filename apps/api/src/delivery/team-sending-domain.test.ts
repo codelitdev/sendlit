@@ -55,13 +55,12 @@ mock.module("../utils/dns", () => ({
     resolveMx: async () => [],
     resolveCname: async () => [],
   }),
-  resolveTxtWithTimeout: async () => [],
 }));
 
 const { db } = await import("../db/client");
 const schema = await import("../db/schema");
 const { eq } = await import("drizzle-orm");
-const { seedTeamAndContact, truncateAll } = await import("../test/db");
+const { seedSharedEsp, seedTeamAndContact, truncateAll } = await import("../test/db");
 const providers = await import("./domain-providers");
 const domains = await import("./team-sending-domain");
 const { resolveDeliverySource } = await import("./queries");
@@ -87,31 +86,18 @@ const registered = () =>
 
 async function setup() {
   const { organization, team } = await seedTeamAndContact(tdb);
-  const [esp] = await tdb
-    .insert(schema.espConfigs)
-    .values({
-      ownerScope: "organization",
-      organizationId: organization.id,
-      name: "District SES",
-      provider: "ses",
-      host: "email-smtp.eu-west-1.amazonaws.com",
-      fromEmail: "news@district.example.org",
-      status: "active",
-      encryptedManagementSecret: providers.encryptManagementCredentials({
-        accessKeyId: "AKIA-TEST",
-        secretAccessKey: "secret",
-      }),
-    })
-    .returning();
-  const [grant] = await tdb
-    .insert(schema.espConfigTeamGrants)
-    .values({
-      organizationId: organization.id,
-      espConfigId: esp.id,
-      teamId: team.id,
-      createdByType: "user",
-    })
-    .returning();
+  const {
+    esp,
+    grants: [grant],
+  } = await seedSharedEsp(tdb, organization.id, [team.id], {
+    name: "District SES",
+    provider: "ses",
+    host: "email-smtp.eu-west-1.amazonaws.com",
+    encryptedManagementSecret: providers.encryptManagementCredentials({
+      accessKeyId: "AKIA-TEST",
+      secretAccessKey: "secret",
+    }),
+  });
   return { organization, team, esp, grant };
 }
 

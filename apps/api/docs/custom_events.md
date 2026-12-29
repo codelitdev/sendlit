@@ -752,7 +752,8 @@ broadcast mail:
 - **What the tester sees:** the contact's Events card lists the sequences
   the event started.
 - **Where the list lives:** in one place, `isTestAddress(email)` in
-  `src/utils/mail.ts`.
+  `packages/api-contract/src/test-address.ts`, which the API and the
+  dashboard both use.
 
 The dialog's email field suggests `test+<n>@example.com`, so the default
 test sends no mail. To get the real email, use your own address; test sends

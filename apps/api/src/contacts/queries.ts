@@ -8,7 +8,7 @@ import { and, count, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { fireEvent } from "../automation/fire-event";
 import { reserveSubscribedContactSlot } from "../billing/entitlements";
 import { EventType, itemsPerPage } from "../config/constants";
-import { db } from "../db/client";
+import { db, type Transaction as Tx } from "../db/client";
 import {
   contactCustomFieldValues,
   contacts,
@@ -34,8 +34,6 @@ import {
 
 export type Contact = typeof contacts.$inferSelect;
 type ContactListFilter = ContactFilterWithAggregator | ContactFilterWithAggregator[];
-
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 export type CreateContactInput = {
   teamId: string;

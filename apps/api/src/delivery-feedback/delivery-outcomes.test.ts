@@ -26,11 +26,7 @@ beforeEach(async () => {
 /** A sequence with one email sent to three contacts: one delivered, one
  * hard-bounced (with a provider event) and one marked as spam. */
 async function seedSends() {
-  const { team, contact } = await seedTeamAndContact(tdb);
-  const [esp] = await tdb
-    .select()
-    .from(schema.espConfigs)
-    .where(eq(schema.espConfigs.teamId, team.id));
+  const { team, contact, esp } = await seedTeamAndContact(tdb);
   const [connection] = await tdb
     .insert(schema.espFeedbackConnections)
     .values({

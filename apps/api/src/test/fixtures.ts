@@ -2,7 +2,7 @@ import { createFooterEmailBlock } from "@sendlit/email-blocks/footer";
 import { defaultEmail } from "@sendlit/email-editor";
 import { eq } from "drizzle-orm";
 import * as schema from "../db/schema";
-import type { makeTestDb } from "./db";
+import { type makeTestDb, seedTeamAndContact, type TestDb } from "./db";
 
 /**
  * A renderable marketing email body: a text block carrying subscriber data, a
@@ -153,3 +153,26 @@ export const testConsent: import("../contacts/consent-context").ConsentContext =
   channel: "api",
   actorType: "system",
 };
+
+type FeedbackConnectionInput = Parameters<
+  typeof import("../delivery-feedback/feedback-connection-queries").upsertFeedbackConnection
+>[0];
+
+/** Seeds a team and connects its default ESP to provider feedback. */
+export async function seedFeedbackConnection(
+  db: TestDb,
+  input: Partial<FeedbackConnectionInput>,
+) {
+  // Loaded here because it imports `db/client`, which tests mock first.
+  const { upsertFeedbackConnection } = await import(
+    "../delivery-feedback/feedback-connection-queries"
+  );
+  const { team, esp } = await seedTeamAndContact(db);
+  const connection = await upsertFeedbackConnection({
+    teamId: team.id,
+    espConfigId: esp.id,
+    provider: "postmark",
+    ...input,
+  });
+  return { team, esp, connection };
+}

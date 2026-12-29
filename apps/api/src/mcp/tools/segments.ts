@@ -66,7 +66,6 @@ export const segmentTools = (): SendLitMcpTool[] => [
       filter: contactFilterSchema.describe("The filter to save"),
     }),
     outputSchema: segmentSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       try {
         const segment = await createSegment({
@@ -93,7 +92,6 @@ export const segmentTools = (): SendLitMcpTool[] => [
       filter: contactFilterSchema.optional(),
     }),
     outputSchema: segmentSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       const { segmentId, ...patch } = args;
       try {
@@ -119,7 +117,6 @@ export const segmentTools = (): SendLitMcpTool[] => [
       "Permanently deletes a saved segment. This action cannot be undone; it does not delete the contacts themselves.",
     inputSchema: z.object({ segmentId: z.string() }),
     outputSchema: z.object({ message: z.string() }),
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       await deleteSegment(context.teamId, args.segmentId);
       return { message: "Segment deleted." };

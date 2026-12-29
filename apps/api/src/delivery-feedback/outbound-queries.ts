@@ -1,9 +1,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 import type { OutboundSourceType } from "../config/constants";
-import { db } from "../db/client";
+import { db, type Transaction } from "../db/client";
 import { outboundMessages } from "../db/schema";
-
-type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 export type OutboundMessage = typeof outboundMessages.$inferSelect;
 

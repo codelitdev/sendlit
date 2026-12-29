@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, mock, vi } from "bun:test";
-import express from "express";
+import { mockRequireAuth, mockRequireTeam } from "../test/auth";
 
 const mocks = {
   createSequence: vi.fn(),
@@ -13,16 +13,8 @@ const mocks = {
   countSequences: vi.fn(),
 };
 
-mock.module("../auth/middleware", () => ({
-  requireAuth: (_req: any, _res: any, next: () => void) => next(),
-}));
-mock.module("../auth/require-team", () => ({
-  requireTeam: (req: any, _res: any, next: () => void) => {
-    req.teamId = "team-1";
-    req.user = { email: "owner@example.com" };
-    next();
-  },
-}));
+mockRequireAuth();
+mockRequireTeam(() => ({ teamId: "team-1", user: { email: "owner@example.com" } }));
 mock.module("../abuse/pacing-status", () => ({ broadcastPacing: async () => null }));
 mock.module("../automation/sending-health", () => ({
   sequenceDeliveryRates: async () => ({ bounceRate: 0, complaintRate: 0 }),
@@ -69,15 +61,10 @@ mock.module("./queries", () => ({
 }));
 
 const { responses } = await import("../config/strings");
-const { requestApp } = await import("../test/http");
+const { jsonApp, requestApp } = await import("../test/http");
 const { default: sequenceRoutes } = await import("./routes");
 
-function app() {
-  const instance = express();
-  instance.use(express.json());
-  instance.use(sequenceRoutes);
-  return instance;
-}
+const app = () => jsonApp(sequenceRoutes);
 
 beforeEach(() => {
   vi.clearAllMocks();

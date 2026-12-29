@@ -7,11 +7,12 @@ mock.module("../db/client", async () => {
 });
 
 const { db } = await import("../db/client");
-const { emailDeliveryEvents, espConfigs, espWebhookReceipts, outboundMessages } =
-  await import("../db/schema");
-const { seedTeamAndContact, truncateAll } = await import("../test/db");
+const { emailDeliveryEvents, espWebhookReceipts, outboundMessages } = await import(
+  "../db/schema"
+);
+const { truncateAll } = await import("../test/db");
+const { seedFeedbackConnection } = await import("../test/fixtures");
 const { snsNotification, TEST_TOPIC_ARN } = await import("../test/sns");
-const { upsertFeedbackConnection } = await import("./feedback-connection-queries");
 const { createOutboundMessage, getOutboundMessageById } = await import(
   "./outbound-queries"
 );
@@ -26,27 +27,9 @@ beforeEach(async () => {
   await truncateAll(tdb);
 });
 
-/** Seeds a team and connects its default ESP to provider feedback. */
-async function seedConnection(
-  input: Partial<Parameters<typeof upsertFeedbackConnection>[0]>,
-) {
-  const { team } = await seedTeamAndContact(tdb);
-  const [esp] = await tdb
-    .select()
-    .from(espConfigs)
-    .where(eq(espConfigs.teamId, team.id));
-  const connection = await upsertFeedbackConnection({
-    teamId: team.id,
-    espConfigId: esp.id,
-    provider: "postmark",
-    ...input,
-  });
-  return { team, esp, connection };
-}
-
 describe("processWebhookReceipt (integration)", () => {
   it("normalizes a Postmark hard bounce into a canonical event, projection update, and suppression", async () => {
-    const { team, esp, connection } = await seedConnection({
+    const { team, esp, connection } = await seedFeedbackConnection(tdb, {
       credential: "hook-secret",
     });
 
@@ -120,7 +103,7 @@ describe("processWebhookReceipt (integration)", () => {
   });
 
   it("does not suppress on an unknown event type or unmatched recipient", async () => {
-    const { team, connection } = await seedConnection({
+    const { team, connection } = await seedFeedbackConnection(tdb, {
       provider: "resend",
       credential: "whsec_test",
     });
@@ -157,7 +140,7 @@ describe("processWebhookReceipt (integration)", () => {
 
   describe("Amazon SES", () => {
     async function seedSes() {
-      const { team, esp, connection } = await seedConnection({
+      const { team, esp, connection } = await seedFeedbackConnection(tdb, {
         provider: "ses",
         expectedTopicArn: TEST_TOPIC_ARN,
       });

@@ -42,7 +42,6 @@ export const generalSettingsTools = (): SendLitMcpTool[] => [
         ),
     }),
     outputSchema: generalSettingsSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       try {
         return await upsertGeneralSettings(context.teamId, args);
