@@ -389,6 +389,11 @@ finish, and takes longer for a large team. Send the same request again, or `GET`
 the same path, until `status` is `completed`. A failure on SendLit's side is
 retried until it succeeds.
 
+A purge that keeps failing still shows `in_progress`, so raise an alert on your
+side if one isn't `completed` after 24 hours. Uploaded files can take slightly
+longer to disappear from storage than the rest: their removal is retried
+separately, and may finish after `status` is `completed`.
+
 You can purge an active, suspended or archived team, and repeat the request as
 often as you like: `202` means it's under way and `200` that it's done. The
 `externalId` is free as soon as the first request returns. Provisioning it again
