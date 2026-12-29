@@ -369,7 +369,7 @@ async function recordEntry(
     lastEnteredAt: sql`now()`,
     entryCount: sql`${sequenceEntries.entryCount} + 1`,
   };
-  const insert = tx.insert(sequenceEntries).values(values as any);
+  const insert = tx.insert(sequenceEntries).values(values);
   let rows: unknown[];
   if (sequence.reentry === "once") {
     rows = await insert.onConflictDoNothing({ target }).returning();

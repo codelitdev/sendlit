@@ -1,19 +1,13 @@
 import type React from "react";
-import { cn } from "@/lib/utils";
 
 interface SettingsSectionProps {
   title?: string;
   children: React.ReactNode;
-  className?: string;
 }
 
-export function SettingsSection({
-  title,
-  children,
-  className = "",
-}: SettingsSectionProps) {
+export function SettingsSection({ title, children }: SettingsSectionProps) {
   return (
-    <div className={cn("space-y-4 pb-4 mb-4", className)}>
+    <div className="space-y-4 pb-4 mb-4">
       {title && <div className="text-sm font-medium text-foreground">{title}</div>}
       <div className="space-y-4">{children}</div>
     </div>

@@ -1,9 +1,11 @@
 "use client";
 
-import { ArrowRight, Check, ChevronDown, Mail, Trash2 } from "lucide-react";
+import { ArrowRight, Check, Mail, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useId, useState } from "react";
 import { Banner } from "@/components/dashboard/banner";
+import { DialogSection } from "@/components/dashboard/dialog-section";
+import { STATUS_STYLE } from "@/components/dashboard/domain-authentication-dialog";
 import { Loading } from "@/components/dashboard/loading";
 import { Badge } from "@/components/ui/codelit/badge";
 import { Button } from "@/components/ui/codelit/button";
@@ -18,11 +20,6 @@ import {
 import { Input } from "@/components/ui/codelit/input";
 import { Label } from "@/components/ui/codelit/label";
 import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
-import {
   type AccountDeletionOrganization,
   type AccountDeletionPreview,
   deleteAccount,
@@ -30,25 +27,7 @@ import {
   sendAccountDeletionCode,
 } from "@/lib/api";
 import { ApiError } from "@/lib/api-client";
-import { cn } from "@/lib/utils";
-
-type Status = "ready" | "attention";
-
-const STATUS_STYLE: Record<
-  Status,
-  { icon: string; bar: string; badge: "success" | "warning" }
-> = {
-  ready: {
-    icon: "bg-[var(--success-soft)] text-[#1f6b35]",
-    bar: "bg-[var(--success)]",
-    badge: "success",
-  },
-  attention: {
-    icon: "bg-[var(--warning-soft)] text-[var(--warning)]",
-    bar: "bg-[var(--warning)]",
-    badge: "warning",
-  },
-};
+import { cn, plural } from "@/lib/utils";
 
 const BLOCKER_LABEL: Record<
   NonNullable<AccountDeletionOrganization["blocker"]>,
@@ -59,10 +38,6 @@ const BLOCKER_LABEL: Record<
   last_organization_owner: "Add another owner first",
   billing_manager_required: "Move billing first",
 };
-
-function plural(count: number, word: string) {
-  return `${count} ${word}${count === 1 ? "" : "s"}`;
-}
 
 function summaryOf(organization: AccountDeletionOrganization): string {
   if (organization.action === "leave") {
@@ -213,7 +188,7 @@ export function DeleteAccountDialog({
             Organizations only you own are deleted with their contacts. This can't be
             undone.
           </DialogDescription>
-          {preview && organizations.length > 0 && (
+          {organizations.length > 0 && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-2 text-sm">
               <div className="flex gap-1" aria-hidden>
                 {organizations.map((organization) => (
@@ -221,7 +196,7 @@ export function DeleteAccountDialog({
                     key={organization.organizationId}
                     className={cn(
                       "h-1.5 w-10 rounded-full",
-                      STATUS_STYLE[organization.blocker ? "attention" : "ready"].bar,
+                      STATUS_STYLE[organization.blocker ? "warn" : "pass"].bar,
                     )}
                   />
                 ))}
@@ -241,29 +216,27 @@ export function DeleteAccountDialog({
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-6 py-5">
           {loadError && <Banner>{loadError}</Banner>}
           {!preview && !loadError && <Loading />}
-          {preview &&
-            organizations.map((organization) => (
-              <OrganizationSection
-                key={organization.organizationId}
-                organization={organization}
-                open={expanded[organization.organizationId] ?? false}
-                onOpenChange={(value) =>
-                  setExpanded((current) => ({
-                    ...current,
-                    [organization.organizationId]: value,
-                  }))
-                }
-                onNavigate={() => onOpenChange(false)}
-              />
-            ))}
+          {organizations.map((organization) => (
+            <OrganizationSection
+              key={organization.organizationId}
+              organization={organization}
+              open={expanded[organization.organizationId] ?? false}
+              onOpenChange={(value) =>
+                setExpanded((current) => ({
+                  ...current,
+                  [organization.organizationId]: value,
+                }))
+              }
+              onNavigate={() => onOpenChange(false)}
+            />
+          ))}
           {preview && (
             <div className="rounded-lg border bg-card px-5 py-4">
               <div className="flex items-center gap-4">
                 <span
                   className={cn(
                     "grid size-9 shrink-0 place-items-center rounded-full text-sm font-bold",
-                    STATUS_STYLE[emailMatches && codeSentAt ? "ready" : "attention"]
-                      .icon,
+                    STATUS_STYLE[emailMatches && codeSentAt ? "pass" : "warn"].icon,
                   )}
                   aria-hidden
                 >
@@ -370,7 +343,7 @@ function OrganizationSection({
   onOpenChange: (open: boolean) => void;
   onNavigate: () => void;
 }) {
-  const status: Status = organization.blocker ? "attention" : "ready";
+  const style = STATUS_STYLE[organization.blocker ? "warn" : "pass"];
   const badge = organization.blocker
     ? BLOCKER_LABEL[organization.blocker]
     : organization.action === "leave"
@@ -381,51 +354,29 @@ function OrganizationSection({
     organization.blocker === "billing_checkout_pending" ||
     organization.blocker === "billing_manager_required";
   return (
-    <Collapsible
+    <DialogSection
       open={open}
       onOpenChange={onOpenChange}
-      className="rounded-lg border bg-card"
+      icon={organization.blocker ? "!" : <Check className="size-4" />}
+      iconClassName={style.icon}
+      name={organization.name}
+      summary={summaryOf(organization)}
+      badge={<Badge variant={style.badge}>{badge}</Badge>}
     >
-      <CollapsibleTrigger className="flex w-full items-center gap-4 rounded-lg px-5 py-4 text-left outline-none focus-visible:shadow-[var(--shadow-focus)]">
-        <span
-          className={cn(
-            "grid size-9 shrink-0 place-items-center rounded-full text-sm font-bold",
-            STATUS_STYLE[status].icon,
-          )}
-          aria-hidden
+      <p className="text-sm">{instructionOf(organization)}</p>
+      {organization.blocker && (
+        <Link
+          href={`/organizations?organization=${organization.organizationId}${billingLink ? "&tab=plan" : "&tab=members"}`}
+          onClick={onNavigate}
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-primary underline-offset-4 hover:underline"
         >
-          {status === "ready" ? <Check className="size-4" /> : "!"}
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-sm font-medium">{organization.name}</span>
-          <span className="block text-sm text-muted-foreground">
-            {summaryOf(organization)}
-          </span>
-        </span>
-        <Badge variant={STATUS_STYLE[status].badge}>{badge}</Badge>
-        <ChevronDown
-          className={cn(
-            "size-4 shrink-0 text-muted-foreground transition-transform",
-            open && "rotate-180",
-          )}
-        />
-      </CollapsibleTrigger>
-      <CollapsibleContent className="space-y-3 px-5 pb-5 sm:pl-[4.75rem]">
-        <p className="text-sm">{instructionOf(organization)}</p>
-        {organization.blocker && (
-          <Link
-            href={`/organizations?organization=${organization.organizationId}${billingLink ? "&tab=plan" : "&tab=members"}`}
-            onClick={onNavigate}
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-primary underline-offset-4 hover:underline"
-          >
-            {billingLink ? "Manage billing" : "Manage members"}
-            <ArrowRight className="size-3.5" />
-          </Link>
-        )}
-        <p className="font-mono text-xs text-muted-foreground">
-          {organization.organizationId}
-        </p>
-      </CollapsibleContent>
-    </Collapsible>
+          {billingLink ? "Manage billing" : "Manage members"}
+          <ArrowRight className="size-3.5" />
+        </Link>
+      )}
+      <p className="font-mono text-xs text-muted-foreground">
+        {organization.organizationId}
+      </p>
+    </DialogSection>
   );
 }

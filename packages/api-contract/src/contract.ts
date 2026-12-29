@@ -209,14 +209,6 @@ import {
 
 const c = initContract();
 
-/**
- * Every route mirrors the previously hand-maintained Express + swagger-autogen
- * endpoints 1:1 (same paths, methods and status codes) \u2014 this is the single
- * source of truth for request/response shapes now, consumed by:
- *  - `apps/api` (server-side validation via `@ts-rest/express`)
- *  - the OpenAPI document (`@ts-rest/open-api`'s `generateOpenApi`)
- *  - `apps/web`'s typed client (`@ts-rest/core`'s `initClient`)
- */
 const contactsContract = c.router(
   {
     create: {
@@ -2252,16 +2244,12 @@ const deliveryEventsContract = c.router(
   { metadata: { tag: "Delivery" } },
 );
 
-/** Per-workspace do-not-send list — see
- * `docs/bounces-and-complaints.md#8-suppression-model`. Workspace-wide and
- * route-independent; intentionally has no ESP filter that changes
- * enforcement semantics. */
 const formsContract = c.router(
   {
     list: {
       method: "GET",
       path: "/forms",
-      responses: { 200: z.object({ items: z.array(signupFormSchema) }) },
+      responses: { 200: itemsList(signupFormSchema) },
       summary: "List signup forms",
     },
     create: {
@@ -2336,6 +2324,10 @@ const formsContract = c.router(
   { metadata: { tag: "Contacts" } },
 );
 
+/** Per-workspace do-not-send list — see
+ * `apps/api/docs/bounces-and-complaints.md#8-suppression-model`. Workspace-wide and
+ * route-independent; intentionally has no ESP filter that changes
+ * enforcement semantics. */
 const suppressionsContract = c.router(
   {
     list: {
@@ -2608,6 +2600,12 @@ const accountContract = c.router({
   },
 });
 
+/**
+ * Single source of truth for request and response shapes, consumed by:
+ *  - `apps/api` (server-side validation via `@ts-rest/express`)
+ *  - the OpenAPI document (`@ts-rest/open-api`'s `generateOpenApi`)
+ *  - `apps/web`'s typed client (`@ts-rest/core`'s `initClient`)
+ */
 export const contract = c.router({
   account: accountContract,
   contacts: contactsContract,

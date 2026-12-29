@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, mock, vi } from "bun:test";
+import { waitFor } from "@sendlit/test-utils";
 
 mock.module("../db/client", async () => {
   const { makeTestDb } = await import("../test/db.js");
@@ -34,14 +35,6 @@ function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function until(check: () => boolean, timeoutMs = 5_000) {
-  const deadline = Date.now() + timeoutMs;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error("condition_not_met");
-    await sleep(10);
-  }
-}
-
 beforeEach(() => {
   useCloudFakeBillingEnv();
   for (const fn of Object.values(engine)) fn.mockClear();
@@ -56,7 +49,10 @@ describe("billing maintenance lifecycle", () => {
     expect(engine.recordRequestedCatalog).toHaveBeenCalledTimes(1);
     expect(engine.runDeadlineBatch).not.toHaveBeenCalled();
 
-    await until(() => engine.runDeadlineBatch.mock.calls.length > 0);
+    await waitFor(() => expect(engine.runDeadlineBatch).toHaveBeenCalled(), {
+      timeout: 5_000,
+      interval: 10,
+    });
     expect(Date.now() - startedAt).toBeGreaterThanOrEqual(240);
     expect(engine.runDeadlineBatch).toHaveBeenCalledTimes(1);
 

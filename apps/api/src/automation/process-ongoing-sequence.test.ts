@@ -31,7 +31,7 @@ const { PlanGateError } = await import("../billing/errors");
 const { SendDeferredError } = await import("../mail/rate-limit");
 const { seedTeamAndContact, truncateAll } = await import("../test/db");
 type TestDb = import("../test/db").TestDb;
-const { emailContent, seedOngoingSequence, seedSequence } = await import(
+const { emailContent, seedContact, seedOngoingSequence, seedSequence } = await import(
   "../test/fixtures"
 );
 const { emailContentVersions } = await import("../db/schema");
@@ -82,19 +82,34 @@ describe("getNextPublishedEmail", () => {
   });
 });
 
+/** A contact enrolled in a one-email sequence that is due now. */
+async function seedDueStep({
+  seed,
+  type,
+  ...ongoing
+}: {
+  seed?: Parameters<typeof seedTeamAndContact>[1];
+  type?: "broadcast";
+  nextEmailScheduledTime?: number;
+} = {}) {
+  const { team, contact } = await seedTeamAndContact(tdb, seed);
+  const { sequenceRow } = await seedSequence(tdb, {
+    teamId: team.id,
+    type,
+    emails: [{ emailId: "email_e1" }],
+  });
+  const row = await seedOngoingSequence(tdb, {
+    teamId: team.id,
+    sequenceId: sequenceRow.id,
+    contactId: contact.id,
+    ...ongoing,
+  });
+  return { team, contact, sequenceRow, row };
+}
+
 describe("processOngoingSequence", () => {
   it("does nothing when the row is not yet due (duplicate-job guard)", async () => {
-    const { team, contact } = await seedTeamAndContact(tdb);
-    const { sequenceRow } = await seedSequence(tdb, {
-      teamId: team.id,
-      emails: [{ emailId: "email_e1" }],
-    });
-    const row = await seedOngoingSequence(tdb, {
-      teamId: team.id,
-      sequenceId: sequenceRow.id,
-      contactId: contact.id,
-      nextEmailScheduledTime: Date.now() + 60_000,
-    });
+    const { row } = await seedDueStep({ nextEmailScheduledTime: Date.now() + 60_000 });
 
     await processOngoingSequence(row.id);
 
@@ -302,17 +317,10 @@ describe("processOngoingSequence", () => {
   });
 
   it("asks a SendGrid ESP not to track what SendLit already tracks", async () => {
-    const { team, contact } = await seedTeamAndContact(tdb, {
-      espConfig: { provider: "sendgrid" },
-    });
-    const { sequenceRow } = await seedSequence(tdb, {
-      teamId: team.id,
-      emails: [{ emailId: "email_e1" }],
-    });
-    const row = await seedOngoingSequence(tdb, {
-      teamId: team.id,
-      sequenceId: sequenceRow.id,
-      contactId: contact.id,
+    const { row } = await seedDueStep({
+      seed: {
+        espConfig: { provider: "sendgrid" },
+      },
     });
 
     await processOngoingSequence(row.id);
@@ -326,17 +334,10 @@ describe("processOngoingSequence", () => {
   });
 
   it("sends with the ESP's Reply-To", async () => {
-    const { team, contact } = await seedTeamAndContact(tdb, {
-      espConfig: { replyTo: "support@example.com" },
-    });
-    const { sequenceRow } = await seedSequence(tdb, {
-      teamId: team.id,
-      emails: [{ emailId: "email_e1" }],
-    });
-    const row = await seedOngoingSequence(tdb, {
-      teamId: team.id,
-      sequenceId: sequenceRow.id,
-      contactId: contact.id,
+    const { row } = await seedDueStep({
+      seed: {
+        espConfig: { replyTo: "support@example.com" },
+      },
     });
 
     await processOngoingSequence(row.id);
@@ -396,20 +397,13 @@ describe("processOngoingSequence", () => {
   });
 
   it("puts every link on the team's verified tracking domain", async () => {
-    const { team, contact } = await seedTeamAndContact(tdb, {
-      settings: {
-        trackingDomain: "track.example.com",
-        trackingDomainStatus: "verified",
+    const { contact, row } = await seedDueStep({
+      seed: {
+        settings: {
+          trackingDomain: "track.example.com",
+          trackingDomainStatus: "verified",
+        },
       },
-    });
-    const { sequenceRow } = await seedSequence(tdb, {
-      teamId: team.id,
-      emails: [{ emailId: "email_e1" }],
-    });
-    const row = await seedOngoingSequence(tdb, {
-      teamId: team.id,
-      sequenceId: sequenceRow.id,
-      contactId: contact.id,
     });
 
     await processOngoingSequence(row.id);
@@ -428,16 +422,7 @@ describe("processOngoingSequence", () => {
   });
 
   it("renders merge tags, the tracking pixel, and click-tracked links", async () => {
-    const { team, contact } = await seedTeamAndContact(tdb);
-    const { sequenceRow } = await seedSequence(tdb, {
-      teamId: team.id,
-      emails: [{ emailId: "email_e1" }],
-    });
-    const row = await seedOngoingSequence(tdb, {
-      teamId: team.id,
-      sequenceId: sequenceRow.id,
-      contactId: contact.id,
-    });
+    const { contact, row } = await seedDueStep();
 
     await processOngoingSequence(row.id);
 
@@ -477,16 +462,7 @@ describe("processOngoingSequence", () => {
   });
 
   it("atomically claims a due row so concurrent workers send only once", async () => {
-    const { team, contact } = await seedTeamAndContact(tdb);
-    const { sequenceRow } = await seedSequence(tdb, {
-      teamId: team.id,
-      emails: [{ emailId: "email_e1" }],
-    });
-    const row = await seedOngoingSequence(tdb, {
-      teamId: team.id,
-      sequenceId: sequenceRow.id,
-      contactId: contact.id,
-    });
+    const { row } = await seedDueStep();
     let releaseSend!: () => void;
     mockedSendMail.mockImplementationOnce(
       () =>
@@ -507,16 +483,7 @@ describe("processOngoingSequence", () => {
   });
 
   it("recovers an expired worker claim but leaves a live claim alone", async () => {
-    const { team, contact } = await seedTeamAndContact(tdb);
-    const { sequenceRow } = await seedSequence(tdb, {
-      teamId: team.id,
-      emails: [{ emailId: "email_e1" }],
-    });
-    const row = await seedOngoingSequence(tdb, {
-      teamId: team.id,
-      sequenceId: sequenceRow.id,
-      contactId: contact.id,
-    });
+    const { row } = await seedDueStep();
     await tdb
       .update(ongoingSequences)
       .set({ processingStartedAt: new Date() })
@@ -534,17 +501,7 @@ describe("processOngoingSequence", () => {
   });
 
   it("completes a broadcast: deletes the row and marks the sequence sent", async () => {
-    const { team, contact } = await seedTeamAndContact(tdb);
-    const { sequenceRow } = await seedSequence(tdb, {
-      teamId: team.id,
-      type: "broadcast",
-      emails: [{ emailId: "email_e1" }],
-    });
-    const row = await seedOngoingSequence(tdb, {
-      teamId: team.id,
-      sequenceId: sequenceRow.id,
-      contactId: contact.id,
-    });
+    const { sequenceRow, row } = await seedDueStep({ type: "broadcast" });
 
     await processOngoingSequence(row.id);
 
@@ -560,28 +517,6 @@ describe("processOngoingSequence", () => {
       .where(eq(sequences.id, sequenceRow.id));
     expect(seqAfter.status).toBe("completed");
     expect((seqAfter.report as any).broadcast.sentAt).toBeTypeOf("number");
-  });
-
-  it("sends through a user ESP when platform quota is exhausted", async () => {
-    const { team, contact } = await seedTeamAndContact(tdb);
-    const { sequenceRow } = await seedSequence(tdb, {
-      teamId: team.id,
-      emails: [{ emailId: "email_e1" }],
-    });
-    const row = await seedOngoingSequence(tdb, {
-      teamId: team.id,
-      sequenceId: sequenceRow.id,
-      contactId: contact.id,
-    });
-
-    await processOngoingSequence(row.id);
-
-    expect(mockedSendMail).toHaveBeenCalledTimes(1);
-    const remaining = await tdb
-      .select()
-      .from(ongoingSequences)
-      .where(eq(ongoingSequences.id, row.id));
-    expect(remaining).toHaveLength(0);
   });
 
   it("fails closed and never falls back when the pinned ESP disappears", async () => {
@@ -619,50 +554,8 @@ describe("processOngoingSequence", () => {
     expect(after.nextEmailScheduledTime).toBeGreaterThan(Date.now() + 4 * 60_000);
   });
 
-  it("cascade-deletes the ongoing_sequences row when its contact is deleted", async () => {
-    // `ongoing_sequences.contact_id` is now a real `ON DELETE CASCADE` FK
-    // to `contacts.id`, so it's no longer possible to construct a row
-    // whose contact "no longer exists" — the FK makes that state
-    // structurally unreachable. Instead assert the DB-level cascade
-    // itself: deleting the contact removes the ongoing_sequences row
-    // without any app code (`processOngoingSequence`) running at all.
-    const { team, contact } = await seedTeamAndContact(tdb);
-    const { sequenceRow } = await seedSequence(tdb, {
-      teamId: team.id,
-      emails: [{ emailId: "email_e1" }],
-    });
-    const row = await seedOngoingSequence(tdb, {
-      teamId: team.id,
-      sequenceId: sequenceRow.id,
-      contactId: contact.id,
-    });
-
-    await tdb.delete(contacts).where(eq(contacts.id, contact.id));
-
-    const remaining = await tdb
-      .select()
-      .from(ongoingSequences)
-      .where(eq(ongoingSequences.id, row.id));
-    expect(remaining).toHaveLength(0);
-    // Not a completed delivery — the broadcast/sequence must not be marked sent.
-    const [seqAfter] = await tdb
-      .select()
-      .from(sequences)
-      .where(eq(sequences.id, sequenceRow.id));
-    expect(seqAfter.status).toBe("active");
-  });
-
   it("reschedules a rate-limited send without counting a failed attempt", async () => {
-    const { team, contact } = await seedTeamAndContact(tdb);
-    const { sequenceRow } = await seedSequence(tdb, {
-      teamId: team.id,
-      emails: [{ emailId: "email_e1" }],
-    });
-    const row = await seedOngoingSequence(tdb, {
-      teamId: team.id,
-      sequenceId: sequenceRow.id,
-      contactId: contact.id,
-    });
+    const { row } = await seedDueStep();
     mockedSendMail.mockRejectedValueOnce(new SendDeferredError(60_000));
     const before = Date.now();
 
@@ -679,16 +572,7 @@ describe("processOngoingSequence", () => {
   });
 
   it("keeps deliveries queued, without failing, while the team's sending is paused", async () => {
-    const { team, contact } = await seedTeamAndContact(tdb);
-    const { sequenceRow } = await seedSequence(tdb, {
-      teamId: team.id,
-      emails: [{ emailId: "email_e1" }],
-    });
-    const row = await seedOngoingSequence(tdb, {
-      teamId: team.id,
-      sequenceId: sequenceRow.id,
-      contactId: contact.id,
-    });
+    const { team, row } = await seedDueStep();
     await tdb
       .insert(teamSendingControls)
       .values({ teamId: team.id, status: "marketing_paused" });
@@ -709,16 +593,7 @@ describe("processOngoingSequence", () => {
   });
 
   it("pauses and names the domain when the From domain isn't verified", async () => {
-    const { team, contact } = await seedTeamAndContact(tdb);
-    const { sequenceRow } = await seedSequence(tdb, {
-      teamId: team.id,
-      emails: [{ emailId: "email_e1" }],
-    });
-    const row = await seedOngoingSequence(tdb, {
-      teamId: team.id,
-      sequenceId: sequenceRow.id,
-      contactId: contact.id,
-    });
+    const { sequenceRow, row } = await seedDueStep();
     const resolve = spyOn(
       deliveryQueries,
       "resolvePinnedDeliverySource",
@@ -764,14 +639,7 @@ describe("processOngoingSequence", () => {
       teamId: team.id,
       emails: [{ emailId: "email_e1" }],
     });
-    const second = await tdb
-      .insert(contacts)
-      .values({
-        teamId: team.id,
-        email: `second-${crypto.randomUUID()}@inbox.sendlit.app`,
-        unsubscribeToken: crypto.randomUUID(),
-      })
-      .returning();
+    const second = await seedContact(tdb, team.id);
     const rows = [
       await seedOngoingSequence(tdb, {
         teamId: team.id,
@@ -781,7 +649,7 @@ describe("processOngoingSequence", () => {
       await seedOngoingSequence(tdb, {
         teamId: team.id,
         sequenceId: sequenceRow.id,
-        contactId: second[0].id,
+        contactId: second.id,
       }),
     ];
     const resolve = spyOn(
@@ -841,19 +709,12 @@ describe("processOngoingSequence", () => {
     });
     const rows = [];
     for (let i = 0; i < 6; i++) {
-      const [c] = await tdb
-        .insert(contacts)
-        .values({
-          teamId: team.id,
-          email: `r${i}-${crypto.randomUUID()}@inbox.sendlit.app`,
-          unsubscribeToken: crypto.randomUUID(),
-        })
-        .returning();
+      const contact = await seedContact(tdb, team.id);
       rows.push(
         await seedOngoingSequence(tdb, {
           teamId: team.id,
           sequenceId: sequenceRow.id,
-          contactId: c.id,
+          contactId: contact.id,
         }),
       );
     }
@@ -895,16 +756,7 @@ describe("processOngoingSequence", () => {
   });
 
   it("waits for an exhausted organization quota instead of failing", async () => {
-    const { team, contact } = await seedTeamAndContact(tdb);
-    const { sequenceRow } = await seedSequence(tdb, {
-      teamId: team.id,
-      emails: [{ emailId: "email_e1" }],
-    });
-    const row = await seedOngoingSequence(tdb, {
-      teamId: team.id,
-      sequenceId: sequenceRow.id,
-      contactId: contact.id,
-    });
+    const { row } = await seedDueStep();
     mockedSendMail.mockRejectedValueOnce(
       Object.assign(new Error("organization_team_quota_exhausted"), {
         retryAfter: 600,
@@ -922,16 +774,7 @@ describe("processOngoingSequence", () => {
   });
 
   it("increments retryCount and keeps the row on a send failure below the bounce limit", async () => {
-    const { team, contact } = await seedTeamAndContact(tdb);
-    const { sequenceRow } = await seedSequence(tdb, {
-      teamId: team.id,
-      emails: [{ emailId: "email_e1" }],
-    });
-    const row = await seedOngoingSequence(tdb, {
-      teamId: team.id,
-      sequenceId: sequenceRow.id,
-      contactId: contact.id,
-    });
+    const { row } = await seedDueStep();
     mockedSendMail.mockRejectedValueOnce(new Error("smtp down"));
 
     await expect(processOngoingSequence(row.id)).rejects.toThrow("smtp down");

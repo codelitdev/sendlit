@@ -1,3 +1,4 @@
+import type { AccountDeletionOrganization as ContractAccountDeletionOrganization } from "@sendlit/api-contract";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "../db/client";
 import {
@@ -25,33 +26,10 @@ import {
 } from "../organization/queries";
 import { eraseOrganizationPersonalData } from "./erase";
 
-/** What deleting the account does to one organization the person is in. */
-export type AccountOrganizationAction =
-  /** They are its last owner: it is deleted with its contacts' data. */
-  | "delete"
-  /** Someone else stays in charge: only their membership goes. */
-  | "leave";
-
-export type AccountDeletionBlocker =
-  /** A paid subscription is running on an organization that would be deleted. */
-  | "active_subscription_exists"
-  | "billing_checkout_pending"
-  /** They are the last owner and other people are still members. */
-  | "last_organization_owner"
-  /** They pay for a running subscription of an organization they would leave. */
-  | "billing_manager_required";
-
-export interface AccountDeletionOrganization {
+export type AccountDeletionOrganization = ContractAccountDeletionOrganization & {
   /** Internal id; routes map it to the public `org_` id. */
   id: string;
-  organizationId: string;
-  name: string;
-  status: string;
-  role: "owner" | "admin" | "member";
-  action: AccountOrganizationAction;
-  teamCount: number;
-  blocker: AccountDeletionBlocker | null;
-}
+};
 
 export interface AccountDeletionPreview {
   organizations: AccountDeletionOrganization[];
@@ -106,7 +84,7 @@ export async function previewAccountDeletion(
       .from(teams)
       .where(eq(teams.organizationId, membership.id));
 
-    let blocker: AccountDeletionBlocker | null = null;
+    let blocker: AccountDeletionOrganization["blocker"] = null;
     if (!closed) {
       if (lastOwner) {
         blocker =
@@ -119,6 +97,7 @@ export async function previewAccountDeletion(
     }
     result.push({
       ...membership,
+      status: membership.status as AccountDeletionOrganization["status"],
       role: membership.role as AccountDeletionOrganization["role"],
       action: lastOwner ? "delete" : "leave",
       teamCount: count,
@@ -129,14 +108,6 @@ export async function previewAccountDeletion(
     organizations: result,
     blocked: result.some((organization) => organization.blocker !== null),
   };
-}
-
-export interface AccountDeletionResult {
-  organizationsDeleted: number;
-  organizationsLeft: number;
-  contactsErased: number;
-  mediaDeleted: number;
-  mediaFailed: number;
 }
 
 /**
@@ -154,7 +125,7 @@ export interface AccountDeletionResult {
  *
  * Signing in again with the same email creates a new, empty account.
  */
-export async function deleteAccount(userId: string): Promise<AccountDeletionResult> {
+export async function deleteAccount(userId: string): Promise<void> {
   const [identity] = await db.select().from(user).where(eq(user.id, userId)).limit(1);
   if (!identity || identity.deletedAt) throw new Error("account_not_found");
 
@@ -162,7 +133,7 @@ export async function deleteAccount(userId: string): Promise<AccountDeletionResu
   if (preview.blocked) throw new AccountDeletionBlockedError(preview);
 
   const actor = { type: "user" as const, id: userId };
-  const result: AccountDeletionResult = {
+  const result = {
     organizationsDeleted: 0,
     organizationsLeft: 0,
     contactsErased: 0,
@@ -219,7 +190,6 @@ export async function deleteAccount(userId: string): Promise<AccountDeletionResu
       media_failed_count: result.mediaFailed,
     },
   });
-  return result;
 }
 
 const OTP_TYPES = ["sign-in", "email-verification", "forget-password", "change-email"];

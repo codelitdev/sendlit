@@ -215,15 +215,12 @@ as MCP Inspector still depend on it, even though DCR is deprecated by the
 ### Custom CIMD fetch and client compatibility
 
 `auth/cimd-fetch.ts` is genuine compatibility code outside the MCP wire
-protocol. It exists for two reasons:
+protocol. It wraps the pinned fetcher from `@better-auth/cimd/node` because VS
+Code and Claude publish optional OAuth grant types that SendLit's OAuth provider
+does not implement, although both clients use Authorization Code with PKCE for
+this connection.
 
-1. Better Auth `1.7.0-rc.4`'s secure fetch helper is incompatible with Node
-   24's `lookup(..., { all: true })` callback contract.
-2. VS Code and Claude publish optional OAuth grant types that SendLit's OAuth
-   provider does not implement, although both clients use Authorization Code
-   with PKCE for this connection.
-
-The custom fetcher:
+Together they:
 
 - requires an HTTPS metadata URL;
 - resolves all DNS answers and rejects private, loopback, link-local,
@@ -290,7 +287,7 @@ there is no home-grown MCP protocol compatibility layer.
 | Zod 3 bridge                  | SendLit `mcp/schema.ts`                    | Converts existing schemas to SDK 2 Standard Schema                          |
 | OAuth discovery               | `@codelitdev/oauth-server-kit/mcp`         | Publishes MCP/OAuth discovery routes                                        |
 | OAuth server                  | Better Auth OAuth provider and CIMD plugin | Authorization, PKCE, consent, tokens, CIMD, and DCR                         |
-| Client metadata normalization | SendLit `auth/cimd-fetch.ts`               | Node 24 fetch correction and narrowly scoped VS Code/Claude grant filtering |
+| Client metadata normalization | SendLit `auth/cimd-fetch.ts`               | Narrowly scoped VS Code/Claude grant filtering                              |
 | JSON result normalization     | SendLit `mcp/tools/responses.ts`           | Keeps text and structured content JSON-equivalent                           |
 
 The following compatibility mechanisms are not present:

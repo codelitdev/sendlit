@@ -224,39 +224,18 @@ describe("contact queries", () => {
       },
       testConsent,
     );
-    const [basicRow] = await tdb
-      .insert(contacts)
-      .values({
-        teamId: team.id,
-        email: "basic@example.com",
-        unsubscribeToken: "token-basic",
-        customFields: {
-          plan: "free",
-          score: 3,
-          activeCustomer: false,
-          "courselit.products": ["course_999"],
-          lastActiveAt: "2026-01-01T08:00:00.000Z",
-        },
-      })
-      .returning();
-    const basicContactId = basicRow.contactId;
-
-    // Direct inserts bypass query helpers, so use updateContact to build
-    // the custom-field index for the second row.
-    await updateContact(
-      team.id,
-      basicContactId,
-      {
-        customFields: {
-          plan: "free",
-          score: 3,
-          activeCustomer: false,
-          "courselit.products": ["course_999"],
-          lastActiveAt: "2026-01-01T08:00:00.000Z",
-        },
+    await createContact({
+      teamId: team.id,
+      email: "basic@example.com",
+      customFields: {
+        plan: "free",
+        score: 3,
+        activeCustomer: false,
+        "courselit.products": ["course_999"],
+        lastActiveAt: "2026-01-01T08:00:00.000Z",
       },
-      testConsent,
-    );
+      consent: testConsent,
+    });
 
     expect(
       (

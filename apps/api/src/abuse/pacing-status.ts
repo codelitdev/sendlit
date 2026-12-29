@@ -1,4 +1,4 @@
-import { and, count, eq } from "drizzle-orm";
+import { count, eq } from "drizzle-orm";
 import { getOrganizationEntitlements } from "../billing/entitlements";
 import { marketingRampDailyLimit } from "../billing/policies";
 import { db } from "../db/client";
@@ -54,25 +54,20 @@ export async function broadcastPacing(
   const budget = pacingBudget({
     organizationCreatedAt: context.createdAt,
     pacingExempt: context.pacingExempt ?? false,
-    rampDailyLimit: context.pacingExempt
-      ? null
-      : marketingRampDailyLimit(context.rampStage ?? 0),
+    rampDailyLimit: marketingRampDailyLimit(context.rampStage ?? 0),
     monthlySendsLimit: entitlements.monthlySendsLimit,
   });
   if (!budget) return null;
   const [{ remaining }] = await db
     .select({ remaining: count() })
     .from(ongoingSequences)
-    .where(and(eq(ongoingSequences.sequenceId, sequence.id)));
-  if (Number(remaining) === 0) return null;
+    .where(eq(ongoingSequences.sequenceId, sequence.id));
+  if (remaining === 0) return null;
   return {
     reason: "new_account",
     hourlyLimit: budget.hourlyLimit,
     dailyLimit: budget.dailyLimit,
-    remaining: Number(remaining),
-    estimatedCompletionAt: pacedCompletionEstimate(
-      Number(remaining),
-      budget,
-    ).toISOString(),
+    remaining,
+    estimatedCompletionAt: pacedCompletionEstimate(remaining, budget).toISOString(),
   };
 }

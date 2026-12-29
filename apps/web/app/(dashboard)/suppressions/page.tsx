@@ -81,14 +81,10 @@ export default function SuppressionsPage() {
   const [releaseTarget, setReleaseTarget] = useState<Suppression | null>(null);
   const [releaseNote, setReleaseNote] = useState("");
 
-  async function loadRange(
-    reasonFilter: string,
-    activeFilter: string,
-    pageCount: number,
-  ) {
+  async function loadRange(pageCount: number) {
     return listSuppressions({
-      reason: reasonFilter === "all" ? undefined : (reasonFilter as SuppressionReason),
-      active: activeFilter === "all" ? undefined : activeFilter === "active",
+      reason: reason === "all" ? undefined : (reason as SuppressionReason),
+      active: activeOnly === "all" ? undefined : activeOnly === "active",
       offset: 1,
       itemsPerPage: PAGE_SIZE * pageCount,
     });
@@ -97,7 +93,7 @@ export default function SuppressionsPage() {
   async function load() {
     setError(null);
     try {
-      const result = await loadRange(reason, activeOnly, 1);
+      const result = await loadRange(1);
       setItems(result.items);
       setTotal(result.total);
       setPage(1);
@@ -112,7 +108,7 @@ export default function SuppressionsPage() {
     setError(null);
     try {
       const nextPage = page + 1;
-      const result = await loadRange(reason, activeOnly, nextPage);
+      const result = await loadRange(nextPage);
       setItems(result.items);
       setTotal(result.total);
       setPage(nextPage);
@@ -131,7 +127,6 @@ export default function SuppressionsPage() {
   }, [reason, activeOnly]);
 
   function handleRelease(suppression: Suppression) {
-    if (!isSuppressionOwnerReleasable(suppression.reason)) return;
     setReleaseNote("");
     setReleaseTarget(suppression);
   }

@@ -77,13 +77,10 @@ export async function eraseOrganizationPersonalData(
       .where(eq(reputationConnections.teamId, teamId));
   }
 
-  const connectionOwner =
-    teamIds.length > 0
-      ? or(
-          eq(espFeedbackConnections.organizationId, organizationId),
-          inArray(espFeedbackConnections.teamId, teamIds),
-        )
-      : eq(espFeedbackConnections.organizationId, organizationId);
+  const connectionOwner = or(
+    eq(espFeedbackConnections.organizationId, organizationId),
+    inArray(espFeedbackConnections.teamId, teamIds),
+  );
   const connections = db
     .select({ id: espFeedbackConnections.id })
     .from(espFeedbackConnections)

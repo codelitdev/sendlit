@@ -17,11 +17,8 @@ const CHUNK = 1_000;
 
 /** A rate from an imported column such as beehiiv's or Mailchimp's
  * `open_rate` (0.42, 42 or "42%"). */
-function importedRate(
-  fields: Record<string, unknown> | null,
-  pattern: RegExp,
-): number | null {
-  for (const [key, value] of Object.entries(fields ?? {})) {
+function importedRate(fields: Record<string, unknown>, pattern: RegExp): number | null {
+  for (const [key, value] of Object.entries(fields)) {
     if (!pattern.test(key)) continue;
     const raw =
       typeof value === "string"
@@ -78,9 +75,8 @@ export async function engagementPriorities(
       const event = byContact.get(contact.id);
       const seconds = (value: string | Date | null | undefined) =>
         value ? Math.floor(new Date(value).getTime() / 1000) : null;
-      const fields = contact.customFields as Record<string, unknown> | null;
-      const openRate = importedRate(fields, /open_?rate/i);
-      const clickRate = importedRate(fields, /click_?rate/i);
+      const openRate = importedRate(contact.customFields, /open_?rate/i);
+      const clickRate = importedRate(contact.customFields, /click_?rate/i);
       const candidates = [
         seconds(event?.lastClick) !== null
           ? seconds(event?.lastClick)! + CLICK_BONUS_S

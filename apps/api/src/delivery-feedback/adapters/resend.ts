@@ -1,6 +1,6 @@
 import { Webhook, WebhookVerificationError } from "svix";
 import type { BounceClass, DeliveryEventType } from "../../config/constants";
-import { headerString } from "./header-utils";
+import { headerString, parsePayload } from "./header-utils";
 import type {
   NormalizedCanonicalEvent,
   SyncProviderAdapter,
@@ -44,10 +44,6 @@ const RESEND_EVENT_TYPE_MAP: Record<string, DeliveryEventType> = {
   "email.failed": "failed",
 };
 
-function parsePayload(rawBody: Buffer): any {
-  return JSON.parse(rawBody.toString("utf8"));
-}
-
 export const resendAdapter: SyncProviderAdapter = {
   provider: "resend",
   verify({ rawBody, headers, credential, previousCredential }) {
@@ -90,7 +86,6 @@ export const resendAdapter: SyncProviderAdapter = {
         bounceClass,
         reason: data.bounce?.message ?? data.reason ?? null,
         occurredAt,
-        metadata: {},
       },
     ];
   },

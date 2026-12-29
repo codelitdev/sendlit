@@ -351,18 +351,6 @@ function NewTemplateDialog({
 
   async function onSelect(choice: { templateId: string; title: string }) {
     setCreating(true);
-    // System templates carry their full content client-side already; a
-    // user's own template needs its content pulled from the list we already
-    // have (both `listSystemTemplates()` and `listTemplates()` return full
-    // content, so no extra fetch is needed either way).
-    const system = systemTemplates.find((t) => t.templateId === choice.templateId);
-    const own = templates.find((t) => t.templateId === choice.templateId);
-    const content = system?.content ?? own?.content;
-    if (!content) {
-      setCreating(false);
-      return;
-    }
-
     try {
       const template = await duplicateTemplate(choice.templateId, {
         title: choice.title,
@@ -416,9 +404,7 @@ function NewTemplateDialog({
             <TemplateChooser
               purpose={purpose}
               systemTemplates={systemTemplates}
-              templates={templates.filter(
-                (template) => template.purpose === purpose && !template.validationError,
-              )}
+              templates={templates.filter((template) => !template.validationError)}
               onSelect={onSelect}
               loading={creating}
               previewBlocks={

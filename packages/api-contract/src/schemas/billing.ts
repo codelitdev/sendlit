@@ -160,10 +160,7 @@ const discountCodesSchema = z
   .array(z.string().trim().min(1).max(64).regex(/^\S+$/))
   .max(20);
 
-export const billingPlanChangePreviewBodySchema = z.object({
-  plan: paidPlanSchema,
-  interval: billingIntervalSchema,
-  catalogRevision: z.number().int().positive(),
+export const billingPlanChangePreviewBodySchema = billingCheckoutBodySchema.extend({
   discountCodes: discountCodesSchema.optional(),
 });
 

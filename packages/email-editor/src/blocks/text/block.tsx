@@ -12,7 +12,6 @@ interface TextBlockProps {
 export function TextBlock({ block, style, selectedBlockId }: TextBlockProps) {
   const isSelected = selectedBlockId === block.id;
 
-  // Get common block settings
   const {
     backgroundColor = "transparent",
     foregroundColor = style?.colors.foreground || "#000000",

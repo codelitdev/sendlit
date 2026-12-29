@@ -9,11 +9,11 @@ mock.module("../mail/sequence-queue", () => ({
 }));
 
 const { db } = await import("../db/client");
-const { contacts, ongoingSequences } = await import("../db/schema");
+const { ongoingSequences } = await import("../db/schema");
 const { default: sequenceQueue } = await import("../mail/sequence-queue");
 const { seedTeamAndContact, truncateAll } = await import("../test/db");
 type TestDb = import("../test/db").TestDb;
-const { seedSequence } = await import("../test/fixtures");
+const { seedContact, seedSequence } = await import("../test/fixtures");
 const { enqueueDueOngoingSequences } = await import("./process-ongoing-sequences");
 
 const tdb = db as unknown as TestDb;
@@ -25,18 +25,6 @@ beforeEach(async () => {
   mockedAdd.mockResolvedValue(undefined as any);
 });
 
-async function seedContact(teamId: string) {
-  const [row] = await tdb
-    .insert(contacts)
-    .values({
-      teamId,
-      email: `reader-${crypto.randomUUID()}@example.com`,
-      unsubscribeToken: crypto.randomUUID(),
-    })
-    .returning();
-  return row;
-}
-
 describe("enqueueDueOngoingSequences", () => {
   it("enqueues due rows keyed by row id so BullMQ can dedup duplicates", async () => {
     const { team } = await seedTeamAndContact(tdb);
@@ -44,9 +32,9 @@ describe("enqueueDueOngoingSequences", () => {
       teamId: team.id,
       emails: [{ emailId: "email_e1" }],
     });
-    const firstContact = await seedContact(team.id);
-    const secondContact = await seedContact(team.id);
-    const notDueContact = await seedContact(team.id);
+    const firstContact = await seedContact(tdb, team.id);
+    const secondContact = await seedContact(tdb, team.id);
+    const notDueContact = await seedContact(tdb, team.id);
     const rows = await tdb
       .insert(ongoingSequences)
       .values([
@@ -92,8 +80,8 @@ describe("enqueueDueOngoingSequences", () => {
       teamId: team.id,
       emails: [{ emailId: "email_e1" }],
     });
-    const firstContact = await seedContact(team.id);
-    const secondContact = await seedContact(team.id);
+    const firstContact = await seedContact(tdb, team.id);
+    const secondContact = await seedContact(tdb, team.id);
     await tdb.insert(ongoingSequences).values([
       {
         teamId: team.id,

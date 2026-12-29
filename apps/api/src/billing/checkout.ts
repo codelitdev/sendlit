@@ -6,6 +6,8 @@ import { db } from "../db/client";
 import { organizations, trialClaims, user } from "../db/schema";
 import { createOrganization } from "../organization/queries";
 import {
+  type BillingConfig,
+  catalogErrorDetails,
   fingerprintVerifiedEmail,
   getBillingOffer,
   readBillingConfig,
@@ -37,7 +39,7 @@ export class BillingCheckoutError extends Error {
   }
 }
 
-function mapCheckoutWorkflowError(
+export function mapCheckoutWorkflowError(
   error: unknown,
   details: Record<string, unknown> = {},
 ): BillingCheckoutError {
@@ -68,15 +70,33 @@ function mapCheckoutWorkflowError(
   }
 }
 
-function errorDetails(config: ReturnType<typeof readBillingConfig>) {
-  return {
-    catalogRevision: config.catalogRevision,
-    currency: config.currency,
-    offers: config.offers.map(
-      ({ providerProductId: _providerProductId, ...offer }) => offer,
-    ),
-    checkoutAvailable: config.deploymentMode === "cloud" && config.offers.length === 4,
-  };
+function errorDetails(config: BillingConfig) {
+  return catalogErrorDetails(
+    config,
+    config.deploymentMode === "cloud" && config.offers.length === 4,
+  );
+}
+
+/** The billing config, once checkout is possible and the client saw the
+ * current catalog revision. */
+function checkoutConfig(catalogRevision: number): BillingConfig {
+  let config: BillingConfig;
+  try {
+    config = readBillingConfig();
+  } catch {
+    throw new BillingCheckoutError("billing_catalog_unavailable", 503);
+  }
+  if (config.deploymentMode !== "cloud" || !config.catalogRevision) {
+    throw new BillingCheckoutError("billing_provider_unavailable", 503);
+  }
+  if (catalogRevision !== config.catalogRevision) {
+    throw new BillingCheckoutError(
+      "billing_catalog_changed",
+      409,
+      errorDetails(config),
+    );
+  }
+  return config;
 }
 
 type TrialClaim = typeof trialClaims.$inferSelect;
@@ -179,22 +199,7 @@ export async function createOrganizationCheckout(input: {
   catalogRevision: number;
   grant: BillingActionGrant;
 }) {
-  let config: ReturnType<typeof readBillingConfig>;
-  try {
-    config = readBillingConfig();
-  } catch {
-    throw new BillingCheckoutError("billing_catalog_unavailable", 503);
-  }
-  if (config.deploymentMode !== "cloud" || !config.catalogRevision) {
-    throw new BillingCheckoutError("billing_provider_unavailable", 503);
-  }
-  if (input.catalogRevision !== config.catalogRevision) {
-    throw new BillingCheckoutError(
-      "billing_catalog_changed",
-      409,
-      errorDetails(config),
-    );
-  }
+  const config = checkoutConfig(input.catalogRevision);
   const offer = getBillingOffer(config, input.plan, input.interval);
   if (!offer) throw new BillingCheckoutError("billing_catalog_unavailable", 503);
 
@@ -230,21 +235,16 @@ export async function createOrganizationCheckout(input: {
   }
 
   const [organization] = await db
-    .select({ organizationId: organizations.organizationId })
+    .select({
+      organizationId: organizations.organizationId,
+      status: organizations.status,
+    })
     .from(organizations)
     .where(eq(organizations.id, input.organizationId))
     .limit(1);
   if (!organization)
     throw new BillingCheckoutError("billing_provider_unavailable", 503);
-  const [lockedOrganization] = await db
-    .select({ status: organizations.status })
-    .from(organizations)
-    .where(eq(organizations.id, input.organizationId))
-    .limit(1);
-  if (
-    !lockedOrganization ||
-    !["active", "pending_payment"].includes(lockedOrganization.status)
-  ) {
+  if (!["active", "pending_payment"].includes(organization.status)) {
     throw new BillingCheckoutError("billing_owner_required", 403);
   }
 
@@ -311,22 +311,7 @@ export async function createPaidOrganizationCheckout(input: {
   /** The session that presented the consumed `organization_checkout` token. */
   session: { id: string; createdAt: Date };
 }) {
-  let config: ReturnType<typeof readBillingConfig>;
-  try {
-    config = readBillingConfig();
-  } catch {
-    throw new BillingCheckoutError("billing_catalog_unavailable", 503);
-  }
-  if (config.deploymentMode !== "cloud" || !config.catalogRevision) {
-    throw new BillingCheckoutError("billing_provider_unavailable", 503);
-  }
-  if (input.catalogRevision !== config.catalogRevision) {
-    throw new BillingCheckoutError(
-      "billing_catalog_changed",
-      409,
-      errorDetails(config),
-    );
-  }
+  checkoutConfig(input.catalogRevision);
   let organization: Awaited<ReturnType<typeof createOrganization>>;
   try {
     organization = await createOrganization(input.payerId, input.organizationName, {

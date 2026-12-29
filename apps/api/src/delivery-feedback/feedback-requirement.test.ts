@@ -1,4 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type Mock,
+  mock,
+  spyOn,
+} from "bun:test";
 import { eq } from "drizzle-orm";
 
 mock.module("../db/client", async () => {
@@ -20,13 +29,19 @@ const tdb = db as unknown as TestDb;
 const previousMode = process.env.SENDLIT_DEPLOYMENT_MODE;
 const previousThreshold = process.env.BILLING_TEST_VOLUME_THRESHOLD;
 
+let notify: Mock<typeof notifications.notifyOrganizationOwners>;
+
 beforeEach(async () => {
   await truncateAll(tdb);
   process.env.SENDLIT_DEPLOYMENT_MODE = "cloud";
   process.env.BILLING_TEST_VOLUME_THRESHOLD = "10";
+  notify = spyOn(notifications, "notifyOrganizationOwners").mockResolvedValue(
+    undefined,
+  );
 });
 
 afterEach(() => {
+  notify.mockRestore();
   process.env.SENDLIT_DEPLOYMENT_MODE = previousMode;
   process.env.BILLING_TEST_VOLUME_THRESHOLD = previousThreshold;
   if (previousMode === undefined) delete process.env.SENDLIT_DEPLOYMENT_MODE;
@@ -49,6 +64,17 @@ async function verifyDomain(organizationId: string, domain: string) {
     challengeTokenHash: "0".repeat(64),
     status: "verified",
     verifiedAt: new Date(),
+  });
+}
+
+async function connectFeedback(teamId: string, espConfigId: string) {
+  await tdb.insert(schema.espFeedbackConnections).values({
+    teamId,
+    espConfigId,
+    ownerScope: "team",
+    provider: "postmark",
+    encryptedCredentials: encryptSecret("webhook-secret"),
+    status: "healthy",
   });
 }
 
@@ -84,123 +110,75 @@ describe("feedback requirement", () => {
 
   it("emails the owners once each at 50%, 90% and 100% while feedback isn't connected", async () => {
     const { organization, team, esp } = await setup();
-    const notify = spyOn(notifications, "notifyOrganizationOwners").mockResolvedValue(
-      undefined,
-    );
-    try {
-      await accept(team.id, esp.id, 4);
-      await notifyFeedbackMilestones(team.id);
-      expect(notify).not.toHaveBeenCalled();
+    await accept(team.id, esp.id, 4);
+    await notifyFeedbackMilestones(team.id);
+    expect(notify).not.toHaveBeenCalled();
 
-      await accept(team.id, esp.id, 1);
-      await notifyFeedbackMilestones(team.id);
-      await notifyFeedbackMilestones(team.id);
-      expect(notify).toHaveBeenCalledTimes(1);
-      expect(notify.mock.calls[0][0]).toBe(organization.id);
-      expect(notify.mock.calls[0][1]).toContain("5 of 10");
+    await accept(team.id, esp.id, 1);
+    await notifyFeedbackMilestones(team.id);
+    await notifyFeedbackMilestones(team.id);
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify.mock.calls[0][0]).toBe(organization.id);
+    expect(notify.mock.calls[0][1]).toContain("5 of 10");
 
-      await accept(team.id, esp.id, 4);
-      await notifyFeedbackMilestones(team.id);
-      expect(notify).toHaveBeenCalledTimes(2);
-      expect(notify.mock.calls[1][1]).toContain("9 of 10");
+    await accept(team.id, esp.id, 4);
+    await notifyFeedbackMilestones(team.id);
+    expect(notify).toHaveBeenCalledTimes(2);
+    expect(notify.mock.calls[1][1]).toContain("9 of 10");
 
-      await accept(team.id, esp.id, 1);
-      await Promise.all([
-        notifyFeedbackMilestones(team.id),
-        notifyFeedbackMilestones(team.id),
-      ]);
-      expect(notify).toHaveBeenCalledTimes(3);
-      expect(notify.mock.calls[2][1]).toContain("Sending stopped");
-      expect(notify.mock.calls[2][2]).toContain(esp.name);
-      expect(notify.mock.calls[2][2]).toContain("Verify example.com");
+    await accept(team.id, esp.id, 1);
+    await Promise.all([
+      notifyFeedbackMilestones(team.id),
+      notifyFeedbackMilestones(team.id),
+    ]);
+    expect(notify).toHaveBeenCalledTimes(3);
+    expect(notify.mock.calls[2][1]).toContain("Sending stopped");
+    expect(notify.mock.calls[2][2]).toContain(esp.name);
+    expect(notify.mock.calls[2][2]).toContain("Verify example.com");
 
-      await accept(team.id, esp.id, 5);
-      await notifyFeedbackMilestones(team.id);
-      expect(notify).toHaveBeenCalledTimes(3);
-    } finally {
-      notify.mockRestore();
-    }
+    await accept(team.id, esp.id, 5);
+    await notifyFeedbackMilestones(team.id);
+    expect(notify).toHaveBeenCalledTimes(3);
   });
 
   it("tries a warning again on the next send when emailing the owners fails", async () => {
     const { team, esp } = await setup();
-    const notify = spyOn(notifications, "notifyOrganizationOwners")
-      .mockRejectedValueOnce(new Error("smtp down"))
-      .mockResolvedValue(undefined);
-    try {
-      await accept(team.id, esp.id, 5);
-      await notifyFeedbackMilestones(team.id);
-      expect(notify).toHaveBeenCalledTimes(1);
+    notify.mockRejectedValueOnce(new Error("smtp down"));
+    await accept(team.id, esp.id, 5);
+    await notifyFeedbackMilestones(team.id);
+    expect(notify).toHaveBeenCalledTimes(1);
 
-      await accept(team.id, esp.id, 1);
-      await notifyFeedbackMilestones(team.id);
-      expect(notify).toHaveBeenCalledTimes(2);
-      expect(notify.mock.calls[1][1]).toContain("6 of 10");
-    } finally {
-      notify.mockRestore();
-    }
+    await accept(team.id, esp.id, 1);
+    await notifyFeedbackMilestones(team.id);
+    expect(notify).toHaveBeenCalledTimes(2);
+    expect(notify.mock.calls[1][1]).toContain("6 of 10");
   });
 
   it("doesn't email when every ESP has healthy feedback and a verified domain", async () => {
     const { organization, team, esp } = await setup();
     await verifyDomain(organization.id, "example.com");
-    await tdb.insert(schema.espFeedbackConnections).values({
-      teamId: team.id,
-      espConfigId: esp.id,
-      ownerScope: "team",
-      provider: "postmark",
-      encryptedCredentials: encryptSecret("webhook-secret"),
-      status: "healthy",
-    });
-    const notify = spyOn(notifications, "notifyOrganizationOwners").mockResolvedValue(
-      undefined,
-    );
-    try {
-      await accept(team.id, esp.id, 10);
-      await notifyFeedbackMilestones(team.id);
-      expect(notify).not.toHaveBeenCalled();
-    } finally {
-      notify.mockRestore();
-    }
+    await connectFeedback(team.id, esp.id);
+    await accept(team.id, esp.id, 10);
+    await notifyFeedbackMilestones(team.id);
+    expect(notify).not.toHaveBeenCalled();
   });
 
   it("warns about an unverified From domain even when feedback is connected", async () => {
     const { team, esp } = await setup();
-    await tdb.insert(schema.espFeedbackConnections).values({
-      teamId: team.id,
-      espConfigId: esp.id,
-      ownerScope: "team",
-      provider: "postmark",
-      encryptedCredentials: encryptSecret("webhook-secret"),
-      status: "healthy",
-    });
-    const notify = spyOn(notifications, "notifyOrganizationOwners").mockResolvedValue(
-      undefined,
-    );
-    try {
-      await accept(team.id, esp.id, 5);
-      await notifyFeedbackMilestones(team.id);
-      expect(notify).toHaveBeenCalledTimes(1);
-      const text = notify.mock.calls[0][2];
-      expect(text).toContain("Verify example.com in Organizations → Sending domains.");
-      // Feedback is connected, so it isn't listed as a step.
-      expect(text).not.toContain("Connect bounce and complaint feedback");
-    } finally {
-      notify.mockRestore();
-    }
+    await connectFeedback(team.id, esp.id);
+    await accept(team.id, esp.id, 5);
+    await notifyFeedbackMilestones(team.id);
+    expect(notify).toHaveBeenCalledTimes(1);
+    const text = notify.mock.calls[0][2];
+    expect(text).toContain("Verify example.com in Organizations → Sending domains.");
+    // Feedback is connected, so it isn't listed as a step.
+    expect(text).not.toContain("Connect bounce and complaint feedback");
   });
 
   it("warns about the From domain of a shared organization ESP", async () => {
     const { organization, team, esp } = await setup();
     await verifyDomain(organization.id, "example.com");
-    await tdb.insert(schema.espFeedbackConnections).values({
-      teamId: team.id,
-      espConfigId: esp.id,
-      ownerScope: "team",
-      provider: "postmark",
-      encryptedCredentials: encryptSecret("webhook-secret"),
-      status: "healthy",
-    });
+    await connectFeedback(team.id, esp.id);
     await tdb.insert(schema.espConfigs).values({
       ownerScope: "organization",
       organizationId: organization.id,
@@ -209,31 +187,17 @@ describe("feedback requirement", () => {
       fromEmail: "news@shared.example.org",
       status: "active",
     });
-    const notify = spyOn(notifications, "notifyOrganizationOwners").mockResolvedValue(
-      undefined,
-    );
-    try {
-      await accept(team.id, esp.id, 5);
-      await notifyFeedbackMilestones(team.id);
-      expect(notify).toHaveBeenCalledTimes(1);
-      expect(notify.mock.calls[0][2]).toContain("Verify shared.example.org");
-    } finally {
-      notify.mockRestore();
-    }
+    await accept(team.id, esp.id, 5);
+    await notifyFeedbackMilestones(team.id);
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify.mock.calls[0][2]).toContain("Verify shared.example.org");
   });
 
   it("does nothing on self-hosted SendLit", async () => {
     process.env.SENDLIT_DEPLOYMENT_MODE = "oss";
     const { team, esp } = await setup();
-    const notify = spyOn(notifications, "notifyOrganizationOwners").mockResolvedValue(
-      undefined,
-    );
-    try {
-      await accept(team.id, esp.id, 10);
-      await notifyFeedbackMilestones(team.id);
-      expect(notify).not.toHaveBeenCalled();
-    } finally {
-      notify.mockRestore();
-    }
+    await accept(team.id, esp.id, 10);
+    await notifyFeedbackMilestones(team.id);
+    expect(notify).not.toHaveBeenCalled();
   });
 });

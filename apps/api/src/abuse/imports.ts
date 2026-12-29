@@ -124,14 +124,14 @@ export async function recordContactImport(input: {
     return value;
   };
   for (const row of importRows) entry(row.teamId).imported += Number(row.imported);
-  for (const row of contactRows) entry(row.teamId).total += Number(row.total);
+  for (const row of contactRows) entry(row.teamId).total += row.total;
   const rest = { imported: 0, total: 0 };
   for (const [id, value] of byTeam) {
     if (id !== null && judge(value.imported, value.total).flagged) continue;
     rest.imported += value.imported;
     rest.total += value.total;
   }
-  const own = byTeam.get(input.teamId) ?? { imported: 0, total: 0 };
+  const own = entry(input.teamId);
   const teamResult = judge(own.imported, own.total);
   const teamFlagged = teamResult.flagged;
   const result = teamFlagged ? teamResult : judge(rest.imported, rest.total);

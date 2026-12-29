@@ -8,8 +8,8 @@ export const errorSchema = z.object({ error: z.string() });
 export const successMessageSchema = z.object({ message: z.string() });
 
 /** Matches `packages/email-editor`'s `Email`/`EmailBlock`/`EmailStyle` shape
- * (kept loose \u2014 `Record<string, any>` \u2014 same as the runtime validators this
- * replaces, since block/style settings are intentionally free-form). */
+ * (kept loose, `Record<string, any>`, since block/style settings are
+ * intentionally free-form). */
 export const emailContentSchema = z.object({
   style: z.record(z.any()),
   meta: z.record(z.any()),

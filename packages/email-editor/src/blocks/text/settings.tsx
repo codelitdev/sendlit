@@ -1,7 +1,6 @@
+import { BlockSettingsSection } from "@/components/settings/block-settings-section";
 import { SettingsColorPicker } from "@/components/settings/settings-color-picker";
-import { SettingsSection } from "@/components/settings/settings-section";
 import { SettingsSelect } from "@/components/settings/settings-select";
-import { SettingsSlider } from "@/components/settings/settings-slider";
 import { SettingsTextarea } from "@/components/settings/settings-textarea";
 import type { EmailBlock, EmailStyle } from "@/types/email-editor";
 import type { TextBlockSettings } from "./types";
@@ -22,14 +21,6 @@ export function TextSettings({ block, style, updateBlock }: TextSettingsProps) {
     });
   };
 
-  // Helper function to convert px string to number
-  const pxToNumber = (value: string | undefined, defaultValue: number): number => {
-    if (!value) return defaultValue;
-    const match = value.match(/^(\d+)px$/);
-    return match ? Number.parseInt(match[1], 10) : defaultValue;
-  };
-
-  // Font size options
   const fontSizeOptions = [
     { value: "12px", label: "12px" },
     { value: "14px", label: "14px" },
@@ -44,7 +35,6 @@ export function TextSettings({ block, style, updateBlock }: TextSettingsProps) {
     { value: "48px", label: "48px" },
   ];
 
-  // Line height options
   const lineHeightOptions = [
     { value: "1", label: "1" },
     { value: "1.2", label: "1.2" },
@@ -53,7 +43,6 @@ export function TextSettings({ block, style, updateBlock }: TextSettingsProps) {
     { value: "2", label: "2" },
   ];
 
-  // Alignment options
   const alignmentOptions = [
     { value: "left", label: "Left" },
     { value: "center", label: "Center" },
@@ -95,53 +84,18 @@ export function TextSettings({ block, style, updateBlock }: TextSettingsProps) {
         defaultValue="1.5"
       />
 
-      {/* <SettingsColorPicker
-                label="Text Color"
-                value={block.settings.textColor || "#000000"}
-                onChange={(value) => handleSettingChange("textColor", value)}
-                defaultValue="#000000"
-            /> */}
-
-      {/* Common Block Settings */}
-      <SettingsSection title="Block Settings">
-        <SettingsColorPicker
-          label="Background Color"
-          value={block.settings.backgroundColor || "transparent"}
-          onChange={(value) => handleSettingChange("backgroundColor", value)}
-          defaultValue="transparent"
-        />
-
+      <BlockSettingsSection
+        settings={block.settings}
+        style={style}
+        onChange={handleSettingChange}
+      >
         <SettingsColorPicker
           label="Foreground Color"
           value={block.settings.foregroundColor || "#000000"}
           onChange={(value) => handleSettingChange("foregroundColor", value)}
           defaultValue="#000000"
         />
-
-        <SettingsSlider
-          label="Padding Top"
-          value={pxToNumber(
-            block.settings.paddingTop || style?.structure.section.padding?.y,
-            16,
-          )}
-          onChange={(value) => handleSettingChange("paddingTop", `${value}px`)}
-          min={0}
-          max={100}
-          defaultValue={pxToNumber(style?.structure.section.padding?.y, 16)}
-        />
-
-        <SettingsSlider
-          label="Padding Bottom"
-          value={pxToNumber(
-            block.settings.paddingBottom || style?.structure.section.padding?.y,
-            16,
-          )}
-          onChange={(value) => handleSettingChange("paddingBottom", `${value}px`)}
-          min={0}
-          max={100}
-          defaultValue={pxToNumber(style?.structure.section.padding?.y, 16)}
-        />
-      </SettingsSection>
+      </BlockSettingsSection>
     </div>
   );
 }

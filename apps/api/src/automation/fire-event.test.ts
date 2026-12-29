@@ -49,93 +49,51 @@ async function enrolledContactIds(sequenceId: string) {
 }
 
 describe("fireEvent", () => {
-  it("enrolls the contact when a TAG_ADDED rule matches the tag", async () => {
-    const { team, contact } = await seedTeamAndContact(tdb);
-    const { sequenceRow } = await seedSequence(tdb, {
-      teamId: team.id,
-      emails: [{ emailId: "email_e1" }],
-    });
-    await seedRule({
-      teamId: team.id,
-      sequenceId: sequenceRow.id,
+  it.each([
+    {
+      name: "enrolls the contact when a TAG_ADDED rule matches the tag",
       event: EventType.TAG_ADDED,
+      ruleData: "vip",
       eventData: "vip",
-    });
-
-    await fireEvent({
-      teamId: team.id,
+      enrolled: true,
+    },
+    {
+      name: "ignores TAG_ADDED rules for a different tag",
       event: EventType.TAG_ADDED,
-      eventData: "vip",
-      contactId: contact.id,
-    });
-
-    expect(await enrolledContactIds(sequenceRow.id)).toEqual([contact.id]);
-  });
-
-  it("ignores TAG_ADDED rules for a different tag", async () => {
-    const { team, contact } = await seedTeamAndContact(tdb);
-    const { sequenceRow } = await seedSequence(tdb, {
-      teamId: team.id,
-      emails: [{ emailId: "email_e1" }],
-    });
-    await seedRule({
-      teamId: team.id,
-      sequenceId: sequenceRow.id,
-      event: EventType.TAG_ADDED,
-      eventData: "vip",
-    });
-
-    await fireEvent({
-      teamId: team.id,
-      event: EventType.TAG_ADDED,
+      ruleData: "vip",
       eventData: "newsletter",
-      contactId: contact.id,
-    });
-
-    expect(await enrolledContactIds(sequenceRow.id)).toEqual([]);
-  });
-
-  it("does not enroll into sequences that are not active", async () => {
-    const { team, contact } = await seedTeamAndContact(tdb);
-    const { sequenceRow } = await seedSequence(tdb, {
-      teamId: team.id,
+      enrolled: false,
+    },
+    {
+      name: "does not enroll into sequences that are not active",
       status: "paused",
-      emails: [{ emailId: "email_e1" }],
-    });
-    await seedRule({
-      teamId: team.id,
-      sequenceId: sequenceRow.id,
       event: EventType.SUBSCRIBER_ADDED,
-    });
-
-    await fireEvent({
-      teamId: team.id,
+      enrolled: false,
+    },
+    {
+      name: "enrolls on SUBSCRIBER_ADDED without any eventData matching",
       event: EventType.SUBSCRIBER_ADDED,
-      contactId: contact.id,
-    });
-
-    expect(await enrolledContactIds(sequenceRow.id)).toEqual([]);
-  });
-
-  it("enrolls on SUBSCRIBER_ADDED without any eventData matching", async () => {
+      enrolled: true,
+    },
+  ])("$name", async ({ status, event, ruleData, eventData, enrolled }) => {
     const { team, contact } = await seedTeamAndContact(tdb);
     const { sequenceRow } = await seedSequence(tdb, {
       teamId: team.id,
+      status,
       emails: [{ emailId: "email_e1" }],
     });
     await seedRule({
       teamId: team.id,
       sequenceId: sequenceRow.id,
-      event: EventType.SUBSCRIBER_ADDED,
+      event,
+      eventData: ruleData,
     });
 
-    await fireEvent({
-      teamId: team.id,
-      event: EventType.SUBSCRIBER_ADDED,
-      contactId: contact.id,
-    });
+    await fireEvent({ teamId: team.id, event, eventData, contactId: contact.id });
 
-    expect(await enrolledContactIds(sequenceRow.id)).toEqual([contact.id]);
+    expect(await enrolledContactIds(sequenceRow.id)).toEqual(
+      enrolled ? [contact.id] : [],
+    );
   });
 
   it("schedules the first email its own delay after entry", async () => {

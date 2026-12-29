@@ -105,6 +105,25 @@ export async function seedSequence(
   return { sequenceRow, emailRows };
 }
 
+/** Inserts a contact on a real domain: `example.com` addresses are reserved
+ * test addresses, which never reach the ESP. */
+export async function seedContact(
+  db: Awaited<ReturnType<typeof makeTestDb>>,
+  teamId: string,
+  values: Partial<typeof schema.contacts.$inferInsert> = {},
+) {
+  const [row] = await db
+    .insert(schema.contacts)
+    .values({
+      teamId,
+      email: `reader-${crypto.randomUUID()}@inbox.sendlit.app`,
+      unsubscribeToken: crypto.randomUUID(),
+      ...values,
+    })
+    .returning();
+  return row;
+}
+
 /** Inserts one ongoing_sequences row (due now unless overridden). */
 export async function seedOngoingSequence(
   db: Awaited<ReturnType<typeof makeTestDb>>,

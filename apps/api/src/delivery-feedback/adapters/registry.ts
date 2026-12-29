@@ -1,4 +1,4 @@
-import { feedbackCapableProviders } from "../../config/constants";
+import type { FeedbackCapableProvider } from "../../config/constants";
 import { mailgunAdapter } from "./mailgun";
 import { postmarkAdapter } from "./postmark";
 import { resendAdapter } from "./resend";
@@ -16,18 +16,8 @@ const adapters: Record<string, ProviderAdapter> = {
   sendgrid: sendgridAdapter,
   mailgun: mailgunAdapter,
   ses: sesAdapter,
-};
+} satisfies Record<FeedbackCapableProvider, ProviderAdapter>;
 
 export function getProviderAdapter(provider: string): ProviderAdapter | null {
   return adapters[provider] ?? null;
-}
-
-// Fails fast if a capable provider is ever declared without a matching
-// adapter registered, rather than discovering the gap at request time.
-for (const provider of feedbackCapableProviders) {
-  if (!adapters[provider]) {
-    throw new Error(
-      `feedbackCapableProviders declares "${provider}" but no adapter is registered for it`,
-    );
-  }
 }

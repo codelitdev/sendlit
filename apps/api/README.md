@@ -152,9 +152,9 @@ package helper:
 bun --filter @sendlit/api run access-token email@address.com
 ```
 
-The email must already belong to a registered SendLit account and Better Auth
-user. The account must also belong to a team. If the account belongs to more
-than one team, pass the public team ID explicitly:
+The email must already belong to a registered SendLit user who is a member of a
+team. If the user belongs to more than one team, pass the public team ID
+explicitly:
 
 ```sh
 bun --filter @sendlit/api run access-token email@address.com --team team_...

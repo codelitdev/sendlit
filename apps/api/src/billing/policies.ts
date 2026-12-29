@@ -1,18 +1,16 @@
-import { type BillingPlan, type PaidPlan, paidPlans } from "@sendlit/api-contract";
+import {
+  type BillingPlan,
+  type PaidPlan,
+  paidPlans,
+  type paymentStatusSchema,
+} from "@sendlit/api-contract";
+import type { z } from "zod";
+import type { BillingInterval } from "./catalog";
+import { positiveInt } from "./reputation-config";
 
 export type PlanId = BillingPlan;
 
-export type BillingInterval = "month" | "year";
-
-export type PaymentStatus =
-  | "free"
-  | "checkout_pending"
-  | "trialing"
-  | "active"
-  | "past_due"
-  | "cancel_at_period_end"
-  | "cancelled"
-  | "expired";
+export type PaymentStatus = z.infer<typeof paymentStatusSchema>;
 
 export type PlanPolicy = {
   teamsLimit: number | null;
@@ -100,21 +98,10 @@ export function cheapestPlanWith(
 /** Paid marketing ramp defaults are operational policy knobs, not code-level
  * price constants. They are read when a reservation is made so a deployment
  * can tune ramp stages without rebuilding the API. */
-function positiveRampInt(name: string, fallback: number): number {
-  const raw = process.env[name];
-  if (raw === undefined || raw === "") return fallback;
-  if (!/^\d+$/.test(raw)) throw new Error(`${name}_invalid`);
-  const value = Number(raw);
-  if (!Number.isSafeInteger(value) || value <= 0 || value > 2_147_483_647) {
-    throw new Error(`${name}_invalid`);
-  }
-  return value;
-}
-
 export function marketingRampDailyLimit(stage: number): number | null {
-  if (stage <= 0) return positiveRampInt("BILLING_RAMP_DAYS_0_2_LIMIT", 200);
-  if (stage === 1) return positiveRampInt("BILLING_RAMP_DAYS_3_6_LIMIT", 1_000);
-  if (stage === 2) return positiveRampInt("BILLING_RAMP_DAYS_7_13_LIMIT", 10_000);
+  if (stage <= 0) return positiveInt("BILLING_RAMP_DAYS_0_2_LIMIT", 200);
+  if (stage === 1) return positiveInt("BILLING_RAMP_DAYS_3_6_LIMIT", 1_000);
+  if (stage === 2) return positiveInt("BILLING_RAMP_DAYS_7_13_LIMIT", 10_000);
   return null;
 }
 
@@ -142,22 +129,13 @@ export type CommercialStateLike = {
   paidThroughAt: Date | null;
   cancelAtPeriodEnd: boolean;
   pendingCheckout: boolean;
-  pendingPlanChange: boolean;
 };
 
-export type OrganizationEntitlements = {
+export type OrganizationEntitlements = PlanPolicy & {
   organizationId: string;
   plan: PlanId;
   interval: BillingInterval | null;
   paymentStatus: PaymentStatus;
-  teamsLimit: number | null;
-  subscribedContactsLimit: number | null;
-  monthlySendsLimit: number | null;
-  sharedOrganizationMailbox: boolean;
-  provisioning: boolean;
-  organizationApiKeys: boolean;
-  marketingBranding: boolean;
-  fairUse: boolean;
   canSend: boolean;
   graceEndsAt: Date | null;
   trialEndsAt: Date | null;
@@ -256,15 +234,10 @@ export function resolveEntitlements({
     plan: effectivePlan,
     interval,
     paymentStatus,
+    ...effectiveBase,
     teamsLimit: overrides?.teamsLimitOverride ?? effectiveBase.teamsLimit,
     subscribedContactsLimit:
       overrides?.contactsLimitOverride ?? effectiveBase.subscribedContactsLimit,
-    monthlySendsLimit: effectiveBase.monthlySendsLimit,
-    sharedOrganizationMailbox: effectiveBase.sharedOrganizationMailbox,
-    provisioning: effectiveBase.provisioning,
-    organizationApiKeys: effectiveBase.organizationApiKeys,
-    marketingBranding: effectiveBase.marketingBranding,
-    fairUse: effectiveBase.fairUse,
     canSend,
     graceEndsAt: grace,
     ...dates,

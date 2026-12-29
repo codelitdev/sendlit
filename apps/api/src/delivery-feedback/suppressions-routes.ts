@@ -3,6 +3,7 @@ import { createExpressEndpoints, initServer } from "@ts-rest/express";
 import { Router } from "express";
 import { requireAuth } from "../auth/middleware";
 import { requireTeam } from "../auth/require-team";
+import type { SuppressionReason } from "../config/constants";
 import { captureEvent } from "../observability";
 import {
   addOrStrengthenSuppression,
@@ -22,12 +23,7 @@ function toPublicShape(suppression: Suppression) {
   return {
     suppressionId: suppression.suppressionId,
     recipientEmail: suppression.recipientEmail,
-    reason: suppression.reason as
-      | "hard_bounce"
-      | "complaint"
-      | "repeated_soft_bounce"
-      | "provider_suppression"
-      | "manual",
+    reason: suppression.reason as SuppressionReason,
     active: suppression.active,
     firstSuppressedAt: suppression.firstSuppressedAt.toISOString(),
     lastSuppressedAt: suppression.lastSuppressedAt.toISOString(),

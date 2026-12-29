@@ -8,7 +8,6 @@ const bootstrapMocks = {
   getOrganizationMembership: vi.fn(),
   insert: vi.fn(),
   info: vi.fn(),
-  error: vi.fn(),
 };
 
 mock.module("./apikey/queries", () => ({
@@ -22,7 +21,7 @@ mock.module("./organization/queries", () => ({
   getOrganizationMembership: bootstrapMocks.getOrganizationMembership,
 }));
 mock.module("./services/log", () => ({
-  default: { info: bootstrapMocks.info, error: bootstrapMocks.error },
+  default: { info: bootstrapMocks.info },
 }));
 mock.module("./user/queries", () => ({
   findUserByEmail: bootstrapMocks.findUserByEmail,
@@ -61,8 +60,7 @@ afterEach(() => {
 });
 
 describe("initial organization owner bootstrap", () => {
-  it("does not use the old SUPER_ADMIN_EMAIL setting", async () => {
-    stubEnv("SUPER_ADMIN_EMAIL", "legacy@example.com");
+  it("does nothing when no owner email is configured", async () => {
     stubEnv("BOOTSTRAP_ORGANIZATION_OWNER_EMAIL", "");
 
     await createInitialOrganizationOwnerIfMissing();

@@ -6,20 +6,11 @@ import { useSetBreadcrumb } from "@/components/dashboard/breadcrumb-context";
 import { Loading } from "@/components/dashboard/loading";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { ScrollablePage } from "@/components/dashboard/scrollable-page";
+import { TRANSACTIONAL_STATUS_VARIANT } from "@/components/dashboard/transactional-status";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getTransactionalEmail, type TransactionalEmailDetail } from "@/lib/api";
 import { ApiError } from "@/lib/api-client";
-
-const STATUS_BADGE_VARIANT: Record<
-  TransactionalEmailDetail["status"],
-  "success" | "secondary" | "destructive"
-> = {
-  sent: "success",
-  queued: "secondary",
-  failed: "destructive",
-  bounced: "destructive",
-};
 
 function formatDate(value: string | null) {
   return value ? new Date(value).toLocaleString() : "—";
@@ -66,7 +57,9 @@ export default function TransactionalDetailPage({
           title={email.subject}
           description={email.to}
           action={
-            <Badge variant={STATUS_BADGE_VARIANT[email.status]}>{email.status}</Badge>
+            <Badge variant={TRANSACTIONAL_STATUS_VARIANT[email.status]}>
+              {email.status}
+            </Badge>
           }
         />
 

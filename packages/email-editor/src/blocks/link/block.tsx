@@ -12,10 +12,8 @@ export function LinkBlock({ block, style }: LinkBlockProps) {
     text = "Link Text",
     url = "#",
     alignment = "left",
-    fontSize = block.settings.fontSize || style?.typography.link.fontSize || "16px",
-    textDecoration = block.settings.textDecoration ||
-      style?.typography.link.textDecoration ||
-      "underline",
+    fontSize = style?.typography.link.fontSize || "16px",
+    textDecoration = style?.typography.link.textDecoration || "underline",
     isButton = false,
     textColor = style?.colors.accent,
     buttonColor = style?.colors.accent,
@@ -27,51 +25,52 @@ export function LinkBlock({ block, style }: LinkBlockProps) {
     buttonBorderStyle = "solid",
     buttonBorderColor = "#0284c7",
     backgroundColor = "transparent",
-    // foregroundColor = style?.colors.accent || "#000000",
     paddingTop = style?.structure.section.padding?.y,
     paddingBottom = style?.structure.section.padding?.y,
   } = block.settings;
 
-  // If it's a button, use the Button component
-  if (isButton) {
-    return (
-      <Section>
-        <div
-          style={{
-            backgroundColor,
-            textAlign: alignment,
-            padding: `${paddingTop} ${style?.structure.section.padding?.x} ${paddingBottom} ${style?.structure.section.padding?.x}`,
-          }}
-        >
-          <Button
-            href={url}
-            style={{
-              backgroundColor: buttonColor || style?.colors.accent,
-              color: buttonTextColor || style?.colors.accentForeground,
-              borderRadius: buttonBorderRadius,
-              padding: `${buttonPaddingY} ${buttonPaddingX}`,
-              fontSize,
-              textDecoration: "none",
-              display: "inline-block",
-              textAlign: "center",
-              border:
-                buttonBorderWidth !== "0px"
-                  ? `${buttonBorderWidth} ${buttonBorderStyle} ${buttonBorderColor}`
-                  : "none",
-              fontFamily: style?.typography.link.fontFamily || "Arial, sans-serif",
-              lineHeight:
-                block.settings.lineHeight || style?.typography.link.lineHeight || "1.5",
-              maxWidth: "100%",
-            }}
-          >
-            {text}
-          </Button>
-        </div>
-      </Section>
-    );
-  }
+  const content = isButton ? (
+    <Button
+      href={url}
+      style={{
+        backgroundColor: buttonColor || style?.colors.accent,
+        color: buttonTextColor || style?.colors.accentForeground,
+        borderRadius: buttonBorderRadius,
+        padding: `${buttonPaddingY} ${buttonPaddingX}`,
+        fontSize,
+        textDecoration: "none",
+        display: "inline-block",
+        textAlign: "center",
+        border:
+          buttonBorderWidth !== "0px"
+            ? `${buttonBorderWidth} ${buttonBorderStyle} ${buttonBorderColor}`
+            : "none",
+        fontFamily: style?.typography.link.fontFamily || "Arial, sans-serif",
+        lineHeight:
+          block.settings.lineHeight || style?.typography.link.lineHeight || "1.5",
+        maxWidth: "100%",
+      }}
+    >
+      {text}
+    </Button>
+  ) : (
+    <Link
+      href={url}
+      style={{
+        color: textColor,
+        fontSize,
+        textDecoration,
+        display: "inline-block", // Ensure the link is selectable even when empty
+        padding: "4px 0", // Add minimal padding to ensure the link is clickable
+        fontFamily: style?.typography.link.fontFamily || "Arial, sans-serif",
+        lineHeight:
+          block.settings.lineHeight || style?.typography.link.lineHeight || "1.5",
+      }}
+    >
+      {text}
+    </Link>
+  );
 
-  // Otherwise, use the Link component
   return (
     <Section>
       <div
@@ -81,21 +80,7 @@ export function LinkBlock({ block, style }: LinkBlockProps) {
           padding: `${paddingTop} ${style?.structure.section.padding?.x} ${paddingBottom} ${style?.structure.section.padding?.x}`,
         }}
       >
-        <Link
-          href={url}
-          style={{
-            color: textColor,
-            fontSize,
-            textDecoration,
-            display: "inline-block", // Ensure the link is selectable even when empty
-            padding: "4px 0", // Add minimal padding to ensure the link is clickable
-            fontFamily: style?.typography.link.fontFamily || "Arial, sans-serif",
-            lineHeight:
-              block.settings.lineHeight || style?.typography.link.lineHeight || "1.5",
-          }}
-        >
-          {text}
-        </Link>
+        {content}
       </div>
     </Section>
   );

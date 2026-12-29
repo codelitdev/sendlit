@@ -21,7 +21,7 @@ mock.module("../billing/entitlements", () => ({
 
 const { db } = await import("../db/client");
 const { contactCustomFieldValues, contacts } = await import("../db/schema");
-const { addOrStrengthenSuppression, getActiveSuppression } = await import(
+const { addOrStrengthenSuppression, getActiveSuppressionReasons } = await import(
   "../delivery-feedback/suppression-queries"
 );
 const { seedTeamAndContact, truncateAll } = await import("../test/db");
@@ -86,9 +86,11 @@ describe("importContacts", () => {
     });
     expect((await contactByEmail("inactive@example.com")).subscribed).toBe(false);
     expect((await contactByEmail("bounced@example.com")).subscribed).toBe(false);
-    expect((await getActiveSuppression(team.id, "bounced@example.com"))?.reason).toBe(
-      "hard_bounce",
-    );
+    expect(
+      (await getActiveSuppressionReasons(team.id, ["bounced@example.com"])).get(
+        "bounced@example.com",
+      ),
+    ).toBe("hard_bounce");
   });
 
   it("returns the contact each imported row created or matched", async () => {
@@ -251,9 +253,11 @@ describe("importContacts", () => {
     });
 
     expect(result).toMatchObject({ created: 2, suppressed: 1 });
-    expect((await getActiveSuppression(team.id, "spam@example.com"))?.reason).toBe(
-      "complaint",
-    );
+    expect(
+      (await getActiveSuppressionReasons(team.id, ["spam@example.com"])).get(
+        "spam@example.com",
+      ),
+    ).toBe("complaint");
     const zip = await contactByEmail("zip@example.com");
     const indexed = await tdb
       .select({ text: contactCustomFieldValues.valueText })

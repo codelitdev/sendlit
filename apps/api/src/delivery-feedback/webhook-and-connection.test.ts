@@ -41,6 +41,24 @@ beforeEach(async () => {
   await truncateAll(tdb);
 });
 
+/** Seeds a team and connects its default ESP to provider feedback. */
+async function seedConnection(
+  input: Partial<Parameters<typeof upsertFeedbackConnection>[0]>,
+) {
+  const { team } = await seedTeamAndContact(tdb);
+  const [esp] = await tdb
+    .select()
+    .from(espConfigs)
+    .where(eq(espConfigs.teamId, team.id));
+  const connection = await upsertFeedbackConnection({
+    teamId: team.id,
+    espConfigId: esp.id,
+    provider: "postmark",
+    ...input,
+  });
+  return { team, esp, connection };
+}
+
 describe("feedback connection + webhook receipts (integration)", () => {
   it("creates, rotates credentials with grace, and retires on provider change", async () => {
     const { team } = await seedTeamAndContact(tdb);
@@ -103,18 +121,7 @@ describe("feedback connection + webhook receipts (integration)", () => {
   });
 
   it("stores encrypted receipts, dedupes, claims, and processes them", async () => {
-    const { team } = await seedTeamAndContact(tdb);
-    const [esp] = await tdb
-      .select()
-      .from(espConfigs)
-      .where(eq(espConfigs.teamId, team.id));
-
-    const connection = await upsertFeedbackConnection({
-      teamId: team.id,
-      espConfigId: esp.id,
-      provider: "postmark",
-      credential: "hook-secret",
-    });
+    const { team, connection } = await seedConnection({ credential: "hook-secret" });
 
     const rawBody = Buffer.from(
       JSON.stringify({ RecordType: "Delivery", MessageID: "1" }),
@@ -147,8 +154,11 @@ describe("feedback connection + webhook receipts (integration)", () => {
     expect((await findDuplicateReceipt(connection.id, "req-1"))?.id).toBe(receipt.id);
 
     // Claim is exclusive.
-    expect(await claimReceiptForProcessing(receipt.id)).toBe(true);
-    expect(await claimReceiptForProcessing(receipt.id)).toBe(false);
+    expect(await claimReceiptForProcessing(receipt.id)).toMatchObject({
+      id: receipt.id,
+      status: "processing",
+    });
+    expect(await claimReceiptForProcessing(receipt.id)).toBeNull();
 
     await markReceiptProcessed(receipt.id);
     const [processed] = await tdb
@@ -160,17 +170,7 @@ describe("feedback connection + webhook receipts (integration)", () => {
   });
 
   it("retries with backoff and dead-letters exhausted receipts", async () => {
-    const { team } = await seedTeamAndContact(tdb);
-    const [esp] = await tdb
-      .select()
-      .from(espConfigs)
-      .where(eq(espConfigs.teamId, team.id));
-    const connection = await upsertFeedbackConnection({
-      teamId: team.id,
-      espConfigId: esp.id,
-      provider: "postmark",
-      credential: "hook-secret",
-    });
+    const { team, connection } = await seedConnection({ credential: "hook-secret" });
 
     const receipt = await createWebhookReceipt({
       connectionId: connection.id,
@@ -245,14 +245,11 @@ describe("SES feedback connections", () => {
   });
 
   it("is ready only once SNS confirms, and a new topic needs re-confirming", async () => {
-    const { team } = await seedTeamAndContact(tdb);
-    const [esp] = await tdb
-      .select()
-      .from(espConfigs)
-      .where(eq(espConfigs.teamId, team.id));
-    const created = await upsertFeedbackConnection({
-      teamId: team.id,
-      espConfigId: esp.id,
+    const {
+      team,
+      esp,
+      connection: created,
+    } = await seedConnection({
       provider: "ses",
       expectedTopicArn: topicArn,
     });
@@ -288,14 +285,7 @@ describe("SES feedback connections", () => {
   });
 
   it("goes healthy on a manual test without counting it as an event", async () => {
-    const { team } = await seedTeamAndContact(tdb);
-    const [esp] = await tdb
-      .select()
-      .from(espConfigs)
-      .where(eq(espConfigs.teamId, team.id));
-    const created = await upsertFeedbackConnection({
-      teamId: team.id,
-      espConfigId: esp.id,
+    const { connection: created } = await seedConnection({
       provider: "ses",
       expectedTopicArn: topicArn,
     });
@@ -318,14 +308,7 @@ describe("SES feedback connections", () => {
   });
 
   it("flags an unsubscribed connection", async () => {
-    const { team } = await seedTeamAndContact(tdb);
-    const [esp] = await tdb
-      .select()
-      .from(espConfigs)
-      .where(eq(espConfigs.teamId, team.id));
-    const connection = await upsertFeedbackConnection({
-      teamId: team.id,
-      espConfigId: esp.id,
+    const { connection } = await seedConnection({
       provider: "ses",
       expectedTopicArn: topicArn,
     });

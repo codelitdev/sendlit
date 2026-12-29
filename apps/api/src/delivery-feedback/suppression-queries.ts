@@ -94,25 +94,6 @@ export async function getActiveSuppressionReasons(
   return new Map([...suppressions].map(([email, { reason }]) => [email, reason]));
 }
 
-export async function getActiveSuppression(
-  teamId: string,
-  email: string,
-): Promise<Suppression | null> {
-  const hash = hashRecipient(normalizeEmail(email));
-  const [row] = await db
-    .select()
-    .from(emailSuppressions)
-    .where(
-      and(
-        eq(emailSuppressions.teamId, teamId),
-        eq(emailSuppressions.recipientHash, hash),
-        eq(emailSuppressions.active, true),
-      ),
-    )
-    .limit(1);
-  return row ?? null;
-}
-
 /**
  * Adds a new suppression or strengthens an existing one — one row per
  * `(teamId, recipientHash)`, enforced by the schema's unique index.

@@ -24,16 +24,9 @@ import { navigateTo } from "@/lib/navigation";
 import { resetPosthogUser } from "@/lib/posthog-browser";
 import { clearOrganizationIdCookie, clearTeamIdCookie } from "@/lib/tokens";
 
-const ACCOUNT_TABS = ["general"] as const;
-type AccountTab = (typeof ACCOUNT_TABS)[number];
-
 interface Account {
   email: string;
   name?: string | null;
-}
-
-function isAccountTab(value: string | null): value is AccountTab {
-  return ACCOUNT_TABS.includes(value as AccountTab);
 }
 
 export default function AccountPage() {
@@ -41,7 +34,6 @@ export default function AccountPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const tabParam = searchParams.get("tab");
-  const selectedTab = isAccountTab(tabParam) ? tabParam : "general";
   const [account, setAccount] = useState<Account | null>(null);
   const [name, setName] = useState("");
   const [isEditingProfile, setIsEditingProfile] = useState(false);
@@ -50,20 +42,10 @@ export default function AccountPage() {
   const [deleteOpen, setDeleteOpen] = useState(false);
 
   useEffect(() => {
-    if (tabParam !== "billing" && tabParam !== "notifications") return;
-
     if (tabParam === "billing") {
       router.replace("/organizations?tab=plan", { scroll: false });
-      return;
     }
-
-    const params = new URLSearchParams(searchParams.toString());
-    params.delete("tab");
-    const query = params.toString();
-    router.replace(`/account${query ? `?${query}` : ""}`, {
-      scroll: false,
-    });
-  }, [router, searchParams, tabParam]);
+  }, [router, tabParam]);
 
   useEffect(() => {
     fetch("/api/auth/get-session", { cache: "no-store" })
@@ -111,19 +93,6 @@ export default function AccountPage() {
     }
   }
 
-  function selectTab(tab: string) {
-    const params = new URLSearchParams(searchParams.toString());
-    if (tab === "general") {
-      params.delete("tab");
-    } else {
-      params.set("tab", tab);
-    }
-    const query = params.toString();
-    router.replace(`/account${query ? `?${query}` : ""}`, {
-      scroll: false,
-    });
-  }
-
   return (
     <ScrollablePage>
       <div className="w-full">
@@ -132,7 +101,7 @@ export default function AccountPage() {
           description="Manage your profile. Organization plans and billing are managed from Organizations."
         />
 
-        <Tabs value={selectedTab} defaultValue="general" onValueChange={selectTab}>
+        <Tabs defaultValue="general">
           <TabsList>
             <TabsTrigger value="general">General</TabsTrigger>
           </TabsList>

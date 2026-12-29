@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import express from "express";
 
-const requestContext = { teamId: "", accountId: "" };
+const requestContext = { teamId: "", userId: "" };
 
 mock.module("../db/client", async () => {
   const { makeTestDb } = await import("../test/db");
@@ -9,7 +9,7 @@ mock.module("../db/client", async () => {
 });
 mock.module("../auth/middleware", () => ({
   requireAuth: (req: any, _res: any, next: () => void) => {
-    req.accountId = requestContext.accountId;
+    req.userId = requestContext.userId;
     next();
   },
 }));
@@ -22,6 +22,7 @@ mock.module("../auth/require-team", () => ({
 mock.module("../observability", () => ({ captureEvent: mock() }));
 
 const { db } = await import("../db/client");
+const { emailSuppressionActions } = await import("../db/schema");
 const { seedTeamAndContact, truncateAll } = await import("../test/db");
 const { requestApp } = await import("../test/http");
 const { addOrStrengthenSuppression, getSuppressionBySuppressionId } = await import(
@@ -60,7 +61,7 @@ describe("suppression route tenant isolation", () => {
       actorType: "system",
     });
     requestContext.teamId = first.team.id;
-    requestContext.accountId = first.account.id;
+    requestContext.userId = first.account.id;
 
     const response = await requestApp(app(), "/suppressions?offset=1&itemsPerPage=20");
 
@@ -80,7 +81,7 @@ describe("suppression route tenant isolation", () => {
       actorType: "system",
     });
     requestContext.teamId = first.team.id;
-    requestContext.accountId = first.account.id;
+    requestContext.userId = first.account.id;
 
     const read = await requestApp(
       app(),
@@ -115,7 +116,7 @@ describe("suppression route tenant isolation", () => {
       actorType: "system",
     });
     requestContext.teamId = owner.team.id;
-    requestContext.accountId = owner.account.id;
+    requestContext.userId = owner.account.id;
 
     const response = await requestApp(
       app(),
@@ -134,8 +135,9 @@ describe("suppression route tenant isolation", () => {
   });
 
   it("adds a manual suppression", async () => {
-    const { team } = await seedTeamAndContact(tdb);
+    const { team, account } = await seedTeamAndContact(tdb);
     requestContext.teamId = team.id;
+    requestContext.userId = account.id;
     const response = await requestApp(app(), "/suppressions", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -143,5 +145,11 @@ describe("suppression route tenant isolation", () => {
     });
     expect(response.status).toBe(201);
     expect(response.json()).toMatchObject({ reason: "manual", active: true });
+    const actions = await tdb.select().from(emailSuppressionActions);
+    expect(actions).toHaveLength(1);
+    expect(actions[0]).toMatchObject({
+      actorType: "workspace_user",
+      actorUserId: account.id,
+    });
   });
 });

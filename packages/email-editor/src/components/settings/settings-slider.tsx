@@ -1,14 +1,6 @@
-import { X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Label } from "@/components/ui/label";
+import { SettingsFieldHeader } from "@/components/settings/settings-field-header";
 import { Slider } from "@/components/ui/slider";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
 
 interface SettingsSliderProps {
   label: string;
@@ -16,10 +8,8 @@ interface SettingsSliderProps {
   onChange: (value: number) => void;
   min?: number;
   max?: number;
-  step?: number;
   defaultValue?: number;
   tooltip?: string;
-  className?: string;
 }
 
 export function SettingsSlider({
@@ -28,10 +18,8 @@ export function SettingsSlider({
   onChange,
   min = 0,
   max = 100,
-  step = 1,
   defaultValue,
   tooltip,
-  className = "",
 }: SettingsSliderProps) {
   const [localValue, setLocalValue] = useState<number>(value);
 
@@ -52,50 +40,24 @@ export function SettingsSlider({
     onChange(resetValue);
   };
 
+  const id = `slider-${label.replace(/\s+/g, "-").toLowerCase()}`;
+
   return (
-    <div className={cn("space-y-2", className)}>
-      <div className="flex justify-between items-center">
-        <div className="flex items-center gap-1">
-          <Label
-            htmlFor={`slider-${label.replace(/\s+/g, "-").toLowerCase()}`}
-            className="text-sm font-medium"
-          >
-            {label}
-          </Label>
-          {tooltip && (
-            <TooltipProvider>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="rounded-full bg-muted text-muted-foreground w-4 h-4 flex items-center justify-center text-xs cursor-help">
-                    ?
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent>
-                  <p className="text-xs">{tooltip}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
-          )}
-        </div>
-        <div className="flex items-center">
-          <span className="text-sm mr-1">{localValue}</span>
-          <button
-            type="button"
-            onClick={handleReset}
-            className="text-muted-foreground hover:text-foreground transition-colors"
-            aria-label={`Reset ${label}`}
-          >
-            <X className="h-3 w-3" />
-          </button>
-        </div>
-      </div>
+    <div className="space-y-2">
+      <SettingsFieldHeader
+        id={id}
+        label={label}
+        tooltip={tooltip}
+        onReset={handleReset}
+      >
+        <span className="text-sm mr-1">{localValue}</span>
+      </SettingsFieldHeader>
       <Slider
         aria-label={label}
-        id={`slider-${label.replace(/\s+/g, "-").toLowerCase()}`}
+        id={id}
         value={[localValue]}
         min={min}
         max={max}
-        step={step}
         onValueChange={handleSliderChange}
         className="h-2"
       />

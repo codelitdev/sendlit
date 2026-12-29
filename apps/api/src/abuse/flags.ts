@@ -10,7 +10,8 @@ import {
   teams,
 } from "../db/schema";
 import { captureError } from "../observability";
-import { emailOperators, operatorRecipients } from "../operations/alerts";
+import { operatorRecipients } from "../operations/alerts";
+import { sendPlatformMail } from "../operations/platform-mail";
 import { recordAbuseEvent } from "./telemetry";
 
 export type AbuseFlag = typeof abuseFlags.$inferSelect;
@@ -86,13 +87,13 @@ export async function raiseAbuseFlag(input: {
     organizationId: input.organizationId,
     properties: { kind: flag.kind, severity: flag.severity },
   });
-  await emailOperators(
+  await sendPlatformMail(
     alertRecipients(),
-    `[SendLit abuse] ${flag.severity} ${flag.kind}: ${organization?.name ?? input.organizationId}`,
+    `[SendLit abuse] ${flag.severity} ${flag.kind}: ${organization.name}`,
     [
-      `${flag.reason}`,
+      flag.reason,
       `Flag: ${flag.flagId}`,
-      `Organization: ${organization?.name} (${organization?.publicId})`,
+      `Organization: ${organization.name} (${organization.publicId})`,
       `Details: ${JSON.stringify(flag.details, null, 2)}`,
       "",
       `Review with: bun scripts/abuse.ts show ${flag.flagId}`,
@@ -106,24 +107,6 @@ export async function raiseAbuseFlag(input: {
     }),
   );
   return flag;
-}
-
-export async function hasOpenAbuseFlag(
-  organizationId: string,
-  kind: AbuseFlagKind,
-): Promise<boolean> {
-  const [row] = await db
-    .select({ id: abuseFlags.id })
-    .from(abuseFlags)
-    .where(
-      and(
-        eq(abuseFlags.organizationId, organizationId),
-        eq(abuseFlags.kind, kind),
-        eq(abuseFlags.status, "open"),
-      ),
-    )
-    .limit(1);
-  return Boolean(row);
 }
 
 export async function listAbuseFlags(status: "open" | "all" = "open") {

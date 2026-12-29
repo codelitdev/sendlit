@@ -1,7 +1,6 @@
 export const responses = {
   action_not_allowed: "You are not allowed to perform this action",
   item_not_found: "Item not found",
-  invalid_input: "Invalid input",
   sequence_already_started: "This sequence has already been started",
   no_published_emails: "This sequence has no published emails",
   sequence_details_missing: "Sequence details are missing",
@@ -14,11 +13,4 @@ export const responses = {
   cannot_delete_last_email: "Cannot delete the last email in a sequence",
   mandatory_tags_missing:
     "Marketing email content must contain exactly one final managed footer",
-  duplicate_title: "An item with this title already exists",
-};
-
-export const internal = {
-  default_email_sequence_name: "Untitled",
-  default_email_broadcast_subject: "New broadcast",
-  default_email_sequence_subject: "New email",
 };

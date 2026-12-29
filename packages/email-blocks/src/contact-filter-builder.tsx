@@ -1,7 +1,7 @@
 "use client";
 
 import { ChartPie, Filter, Save, Search, Trash2, X } from "lucide-react";
-import { type FormEvent, useMemo, useState } from "react";
+import { type FormEvent, useState } from "react";
 import { Button } from "./components/ui/button";
 import {
   Dialog,
@@ -372,11 +372,7 @@ export function ContactFilterBuilder({
     ...defaultSegment,
     name: defaultSegmentLabel,
   };
-  // biome-ignore lint/correctness/useExhaustiveDependencies: resolvedDefaultSegment is rebuilt every render; defaultSegmentLabel is the value that changes it
-  const allSegments = useMemo(
-    () => [resolvedDefaultSegment, ...(segments ?? [])],
-    [segments, defaultSegmentLabel],
-  );
+  const allSegments = [resolvedDefaultSegment, ...(segments ?? [])];
   const selectedSegment =
     allSegments.find((segment) => segment.id === selectedSegmentId) ??
     resolvedDefaultSegment;
@@ -502,10 +498,7 @@ export function ContactFilterBuilder({
                       size="icon"
                       className="mr-1 size-8 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
                       aria-label={`Delete segment: ${segment.name}`}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        setSegmentPendingDelete(segment);
-                      }}
+                      onClick={() => setSegmentPendingDelete(segment)}
                     >
                       <Trash2 className="size-4" />
                     </Button>

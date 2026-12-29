@@ -3,6 +3,7 @@ import { createExpressEndpoints, initServer } from "@ts-rest/express";
 import { Router } from "express";
 import { requireAuth } from "../auth/middleware";
 import { requireTeam } from "../auth/require-team";
+import type { BounceClass, DeliveryEventType } from "../config/constants";
 import { getEspConfigByEspId, listEspConfigs } from "../settings/esp/queries";
 import {
   countDeliveryEvents,
@@ -41,8 +42,8 @@ async function toPublicEvents(teamId: string, events: DeliveryEvent[]) {
         (outbound?.deliverySourceType as "organization" | "team" | undefined) ?? null,
       messageId: outbound?.messageId ?? null,
       recipientEmail: event.recipientEmail,
-      eventType: event.eventType as any,
-      bounceClass: event.bounceClass as any,
+      eventType: event.eventType as DeliveryEventType,
+      bounceClass: event.bounceClass as BounceClass | null,
       smtpCode: event.smtpCode,
       enhancedStatusCode: event.enhancedStatusCode,
       reason: event.reason,

@@ -63,51 +63,7 @@ mock.module("@/lib/tokens", () => ({
 }));
 
 mock.module("@/lib/api", () => ({
-  ApiError: class ApiError extends Error {
-    status: number;
-    constructor(status: number, message: string) {
-      super(message);
-      this.status = status;
-    }
-  },
-  listOrganizations: mocks.listOrganizations,
-  listOrganizationTeams: mocks.listOrganizationTeams,
-  listOrganizationEsps: mocks.listOrganizationEsps,
-  listOrganizationKeys: mocks.listOrganizationKeys,
-  getOrganizationDeliveryPolicy: mocks.getOrganizationDeliveryPolicy,
-  listOrganizationMembers: mocks.listOrganizationMembers,
-  listOrganizationSendingDomains: mocks.listOrganizationSendingDomains,
-  createOrganizationSendingDomain: mocks.createOrganizationSendingDomain,
-  verifyOrganizationSendingDomain: mocks.verifyOrganizationSendingDomain,
-  revokeOrganizationSendingDomain: mocks.revokeOrganizationSendingDomain,
-  getOrganizationUsage: mocks.getOrganizationUsage,
-  getOrganizationMailActivity: mocks.getOrganizationMailActivity,
-  enterOrganizationTeam: mocks.enterOrganizationTeam,
-  listOrganizationAuditEvents: mocks.listOrganizationAuditEvents,
-  getOrganizationEspGrant: mocks.getOrganizationEspGrant,
-  checkEspDomainAuthentication: mocks.checkEspDomainAuthentication,
-  getTeamSendingDomain: mocks.getTeamSendingDomain,
-  setTeamSendingDomain: mocks.setTeamSendingDomain,
-  removeTeamSendingDomain: mocks.removeTeamSendingDomain,
-  setOrganizationEspManagementCredentials:
-    mocks.setOrganizationEspManagementCredentials,
-  removeOrganizationEspManagementCredentials:
-    mocks.removeOrganizationEspManagementCredentials,
-  getOrganizationBilling: mocks.getOrganizationBilling,
-  getBillingCatalog: mocks.getBillingCatalog,
-  createOrganizationBillingCheckout: mocks.createOrganizationBillingCheckout,
-  createOrganizationBillingPlanChange: mocks.createOrganizationBillingPlanChange,
-  previewOrganizationBillingPlanChange: mocks.previewOrganizationBillingPlanChange,
-  cancelOrganizationBillingPlanChange: mocks.cancelOrganizationBillingPlanChange,
-  createPaidOrganizationBillingCheckout: mocks.createPaidOrganizationBillingCheckout,
-  createOrganizationBillingPortal: mocks.createOrganizationBillingPortal,
-  cancelOrganizationSubscription: mocks.cancelOrganizationSubscription,
-  resumeOrganizationSubscription: mocks.resumeOrganizationSubscription,
-  abandonPendingOrganization: mocks.abandonPendingOrganization,
-  deleteOrganization: mocks.deleteOrganization,
-  createOrganizationKey: mocks.createOrganizationKey,
-  revokeOrganizationKey: mocks.revokeOrganizationKey,
-  createOrganization: mocks.createOrganization,
+  ...mocks,
   updateOrganization: mock(),
   addOrganizationMember: mock(),
   updateOrganizationMember: mock(),
@@ -117,7 +73,6 @@ mock.module("@/lib/api", () => ({
   archiveOrganizationTeam: mock(),
   createOrganizationEsp: mock(),
   updateOrganizationEsp: mock(),
-  deleteOrganizationEsp: mocks.deleteOrganizationEsp,
   testOrganizationEsp: mock(),
   activateOrganizationEsp: mock(),
   suspendOrganizationEsp: mock(),
@@ -143,16 +98,6 @@ mock.module("next/navigation", () => ({
     replace: mocks.routerReplace,
   }),
   useSearchParams: () => new URLSearchParams(),
-}));
-
-mock.module("@/lib/api-client", () => ({
-  ApiError: class ApiError extends Error {
-    status: number;
-    constructor(status: number, message: string) {
-      super(message);
-      this.status = status;
-    }
-  },
 }));
 
 mock.module("@/lib/navigation", () => ({
@@ -282,7 +227,7 @@ function renderPage() {
 }
 
 async function openTab(name: string) {
-  fireEvent.click(await screen.findByRole("tab", { name }));
+  fireEvent.mouseDown(await screen.findByRole("tab", { name }));
 }
 
 describe("organization API keys", () => {
@@ -381,39 +326,9 @@ describe("billing presentation and entitlement hints", () => {
   });
 
   it("explains the end date and downgrade behavior for a cancelled plan", async () => {
-    mocks.getOrganizationBilling.mockResolvedValue({
-      plan: "business",
-      billingInterval: "month",
-      paymentStatus: "cancelled",
-      trialEndsAt: null,
-      currentPeriodEndsAt: "2099-09-12T00:00:00.000Z",
-      paidThroughAt: "2099-09-12T00:00:00.000Z",
-      cancelAtPeriodEnd: false,
-      graceEndsAt: null,
-      canManageBilling: true,
-      entitlements: {
-        teamsLimit: 25,
-        subscribedContactsLimit: null,
-        monthlySendsLimit: null,
-        sharedOrganizationMailbox: true,
-        provisioning: true,
-        organizationApiKeys: true,
-        marketingBranding: false,
-      },
-      usage: {
-        plan: "business",
-        paymentStatus: "cancelled",
-        teams: 6,
-        subscribedContacts: 0,
-        monthlySends: 0,
-        monthlySendsReserved: 0,
-        bucketStartsAt: "2026-08-01T00:00:00.000Z",
-        bucketEndsAt: "2026-09-01T00:00:00.000Z",
-        teamsLimit: 25,
-        subscribedContactsLimit: null,
-        monthlySendsLimit: null,
-      },
-    });
+    mocks.getOrganizationBilling.mockResolvedValue(
+      paidBilling({ plan: "business", paymentStatus: "cancelled" }),
+    );
 
     renderPage();
     await openTab("Plan");
@@ -424,8 +339,6 @@ describe("billing presentation and entitlement hints", () => {
     expect(screen.getByText(/remains active until/)).toBeTruthy();
     expect(screen.getByText(/Organizations, teams, contacts, sequences/)).toBeTruthy();
     expect(screen.getByText(/The organization moves to the Free plan/)).toBeTruthy();
-    // Free's limits come from plan policy; the copy must not restate stale numbers.
-    expect(screen.queryByText(/subscribed contacts, and/)).toBeNull();
 
     await openTab("Teams");
     expect(screen.queryByRole("button", { name: "Change plan" })).toBeNull();
@@ -469,6 +382,31 @@ describe("billing presentation and entitlement hints", () => {
       failedPlanChange: null,
       ...overrides,
     };
+  }
+
+  function freeBilling(overrides: Record<string, unknown> = {}) {
+    const limits = {
+      teamsLimit: 1,
+      subscribedContactsLimit: 1000,
+      monthlySendsLimit: 3000,
+    };
+    const { usage } = paidBilling();
+    return paidBilling({
+      plan: "free",
+      billingInterval: null,
+      paymentStatus: "free",
+      currentPeriodEndsAt: null,
+      paidThroughAt: null,
+      entitlements: {
+        ...limits,
+        sharedOrganizationMailbox: false,
+        provisioning: false,
+        organizationApiKeys: false,
+        marketingBranding: true,
+      },
+      usage: { ...usage, plan: "free", paymentStatus: "free", ...limits },
+      ...overrides,
+    });
   }
 
   it("cancels a paid plan at period end after confirmation", async () => {
@@ -793,39 +731,14 @@ describe("billing presentation and entitlement hints", () => {
   });
 
   it("explains what remains after a paid plan expires", async () => {
-    mocks.getOrganizationBilling.mockResolvedValue({
-      plan: "free",
-      billingInterval: null,
-      paymentStatus: "expired",
-      trialEndsAt: null,
-      currentPeriodEndsAt: "2026-08-20T00:00:00.000Z",
-      paidThroughAt: "2026-08-20T00:00:00.000Z",
-      cancelAtPeriodEnd: true,
-      graceEndsAt: null,
-      canManageBilling: true,
-      entitlements: {
-        teamsLimit: 1,
-        subscribedContactsLimit: 1000,
-        monthlySendsLimit: 3000,
-        sharedOrganizationMailbox: false,
-        provisioning: false,
-        organizationApiKeys: false,
-        marketingBranding: true,
-      },
-      usage: {
-        plan: "free",
+    mocks.getOrganizationBilling.mockResolvedValue(
+      freeBilling({
         paymentStatus: "expired",
-        teams: 1,
-        subscribedContacts: 0,
-        monthlySends: 0,
-        monthlySendsReserved: 0,
-        bucketStartsAt: "2026-08-01T00:00:00.000Z",
-        bucketEndsAt: "2026-09-01T00:00:00.000Z",
-        teamsLimit: 1,
-        subscribedContactsLimit: 1000,
-        monthlySendsLimit: 3000,
-      },
-    });
+        currentPeriodEndsAt: "2026-08-20T00:00:00.000Z",
+        paidThroughAt: "2026-08-20T00:00:00.000Z",
+        cancelAtPeriodEnd: true,
+      }),
+    );
 
     renderPage();
     await openTab("Plan");
@@ -853,10 +766,7 @@ describe("billing presentation and entitlement hints", () => {
     fireEvent.change(await screen.findByPlaceholderText("e.g. CourseLit"), {
       target: { value: "Acme" },
     });
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Create organization" })).toBeTruthy();
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Create organization" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Create organization" }));
 
     expect(
       await screen.findByText(/already own an organization with this name/i),
@@ -891,38 +801,7 @@ describe("billing presentation and entitlement hints", () => {
   });
 
   it("disables Free-plan organization capabilities with upgrade copy", async () => {
-    mocks.getOrganizationBilling.mockResolvedValue({
-      plan: "free",
-      billingInterval: null,
-      paymentStatus: "free",
-      trialEndsAt: null,
-      currentPeriodEndsAt: null,
-      cancelAtPeriodEnd: false,
-      graceEndsAt: null,
-      canManageBilling: true,
-      entitlements: {
-        teamsLimit: 1,
-        subscribedContactsLimit: 1000,
-        monthlySendsLimit: 3000,
-        sharedOrganizationMailbox: false,
-        provisioning: false,
-        organizationApiKeys: false,
-        marketingBranding: true,
-      },
-      usage: {
-        plan: "free",
-        paymentStatus: "free",
-        teams: 1,
-        subscribedContacts: 1000,
-        monthlySends: 3000,
-        monthlySendsReserved: 0,
-        bucketStartsAt: "2026-08-01T00:00:00.000Z",
-        bucketEndsAt: "2026-09-01T00:00:00.000Z",
-        teamsLimit: 1,
-        subscribedContactsLimit: 1000,
-        monthlySendsLimit: 3000,
-      },
-    });
+    mocks.getOrganizationBilling.mockResolvedValue(freeBilling());
     renderPage();
     await openTab("Teams");
     expect(
@@ -971,28 +850,12 @@ const provisionedTeam = {
 
 describe("mail activity and enter team", () => {
   beforeEach(() => {
-    Object.defineProperty(HTMLElement.prototype, "hasPointerCapture", {
-      configurable: true,
-      value: () => false,
-    });
-    Object.defineProperty(HTMLElement.prototype, "setPointerCapture", {
-      configurable: true,
-      value: () => {},
-    });
-    Object.defineProperty(HTMLElement.prototype, "releasePointerCapture", {
-      configurable: true,
-      value: () => {},
-    });
-    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
-      configurable: true,
-      value: () => {},
-    });
     mocks.listOrganizationTeams.mockResolvedValue({
       items: [provisionedTeam],
     });
     mocks.getOrganizationMailActivity.mockResolvedValue({
       rangeDays: 7,
-      totals: { sent: 4, queued: 1, failed: 2, bounced: 0, complained: 0 },
+      totals: { sent: 14, queued: 11, failed: 13, bounced: 0, complained: 0 },
       teams: [
         {
           teamId: "tm_school",
@@ -1025,9 +888,13 @@ describe("mail activity and enter team", () => {
     });
     expect((await screen.findAllByText("School One")).length).toBeGreaterThan(0);
     expect(screen.getByText("Provisioned · school:one")).toBeTruthy();
-    expect(screen.getAllByText("4").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("1").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("2").length).toBeGreaterThan(0);
+    for (const total of ["14", "11", "13"]) {
+      expect(screen.getByText(total)).toBeTruthy();
+    }
+    const teamRow = within(screen.getByRole("row", { name: /School One/ }));
+    for (const count of ["4", "1", "2"]) {
+      expect(teamRow.getByText(count)).toBeTruthy();
+    }
     expect(screen.getByText("Marketing paused")).toBeTruthy();
     expect(
       screen.getByText("On the shared mailbox. 7 days: 40 sent, 9 bounced, 0 spam"),

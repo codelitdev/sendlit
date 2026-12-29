@@ -54,9 +54,7 @@ router.post(
       return res.status(404).json({ error: "not_found" });
     }
 
-    const rawBody: Buffer = Buffer.isBuffer(req.body)
-      ? req.body
-      : Buffer.from(typeof req.body === "string" ? req.body : "");
+    const rawBody: Buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
 
     if (adapter.maxBodyBytes && rawBody.length > adapter.maxBodyBytes) {
       return res.status(413).json({ error: "payload_too_large" });
@@ -77,7 +75,7 @@ router.post(
     try {
       verifyResult = await adapter.verify({
         rawBody,
-        headers: req.headers as Record<string, string | string[] | undefined>,
+        headers: req.headers,
         credential: decrypted?.credential ?? "",
         previousCredential: decrypted?.previousCredential,
         expectedTopicArn: connection.expectedTopicArn,
@@ -180,9 +178,7 @@ router.post(
         provider,
         providerRequestId: verifyResult.providerRequestId ?? null,
         rawBody: adapter.redactForStorage ? adapter.redactForStorage(rawBody) : rawBody,
-        safeHeaders: sanitizeHeaders(
-          req.headers as Record<string, string | string[] | undefined>,
-        ),
+        safeHeaders: sanitizeHeaders(req.headers),
       });
     } catch (err) {
       captureError({

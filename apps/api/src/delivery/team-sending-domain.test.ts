@@ -117,6 +117,34 @@ async function setup() {
 
 const actor = { type: "system" as const };
 
+function setDomain(
+  ctx: Awaited<ReturnType<typeof setup>>,
+  fromEmail: string,
+  teamId = ctx.team.id,
+) {
+  return domains.setTeamSendingDomain(
+    ctx.organization.id,
+    teamId,
+    { fromEmail },
+    actor,
+  );
+}
+
+/** Another team of the organization, granted the same shared ESP. */
+async function addTeam(ctx: Awaited<ReturnType<typeof setup>>) {
+  const [team] = await tdb
+    .insert(schema.teams)
+    .values({ name: "School B", organizationId: ctx.organization.id })
+    .returning();
+  await tdb.insert(schema.espConfigTeamGrants).values({
+    organizationId: ctx.organization.id,
+    espConfigId: ctx.esp.id,
+    teamId: team.id,
+    createdByType: "user",
+  });
+  return team;
+}
+
 async function fromFor(teamId: string, purpose: "marketing" | "transactional") {
   return (await resolveDeliverySource(teamId, { type: "organization" }, purpose))
     .fromEmail;
@@ -164,12 +192,7 @@ describe("team sending domains", () => {
   it("registers the domain and switches the From address once DKIM and DMARC pass", async () => {
     const ctx = await setup();
 
-    const view = await domains.setTeamSendingDomain(
-      ctx.organization.id,
-      ctx.team.id,
-      { fromEmail: "Office@School-A.example.org" },
-      actor,
-    );
+    const view = await setDomain(ctx, "Office@School-A.example.org");
 
     expect(view).toMatchObject({
       domain: "school-a.example.org",
@@ -202,12 +225,7 @@ describe("team sending domains", () => {
 
   it("keeps the team's domain through a grace period, then pauses marketing", async () => {
     const ctx = await setup();
-    await domains.setTeamSendingDomain(
-      ctx.organization.id,
-      ctx.team.id,
-      { fromEmail: "office@school-a.example.org" },
-      actor,
-    );
+    await setDomain(ctx, "office@school-a.example.org");
     identities.set("school-a.example.org", { verified: true, dkim: "verified" });
     dmarc.published = true;
     await recheck(ctx.team.id);
@@ -281,30 +299,11 @@ describe("team sending domains", () => {
 
   it("refuses a domain another team uses and removes a domain from the ESP", async () => {
     const ctx = await setup();
-    const [other] = await tdb
-      .insert(schema.teams)
-      .values({ name: "School B", organizationId: ctx.organization.id })
-      .returning();
-    await tdb.insert(schema.espConfigTeamGrants).values({
-      organizationId: ctx.organization.id,
-      espConfigId: ctx.esp.id,
-      teamId: other.id,
-      createdByType: "user",
-    });
-    await domains.setTeamSendingDomain(
-      ctx.organization.id,
-      ctx.team.id,
-      { fromEmail: "office@school-a.example.org" },
-      actor,
-    );
+    const other = await addTeam(ctx);
+    await setDomain(ctx, "office@school-a.example.org");
 
     await expect(
-      domains.setTeamSendingDomain(
-        ctx.organization.id,
-        other.id,
-        { fromEmail: "hello@school-a.example.org" },
-        actor,
-      ),
+      setDomain(ctx, "hello@school-a.example.org", other.id),
     ).rejects.toThrow("domain_in_use");
 
     expect(
@@ -320,12 +319,7 @@ describe("team sending domains", () => {
     expect(await domains.refreshTeamSendingDomain(ctx.team.id)).toBeNull();
 
     // The other team can now use it, reusing the revoked row.
-    const view = await domains.setTeamSendingDomain(
-      ctx.organization.id,
-      other.id,
-      { fromEmail: "hello@school-a.example.org" },
-      actor,
-    );
+    const view = await setDomain(ctx, "hello@school-a.example.org", other.id);
     expect(view.domain).toBe("school-a.example.org");
   });
 
@@ -335,12 +329,7 @@ describe("team sending domains", () => {
       ctx.organization.id,
       "district.example.org",
     );
-    await domains.setTeamSendingDomain(
-      ctx.organization.id,
-      ctx.team.id,
-      { fromEmail: "office@school-a.example.org" },
-      actor,
-    );
+    await setDomain(ctx, "office@school-a.example.org");
     const team = await domainRow(ctx.team.id);
 
     expect(
@@ -367,14 +356,9 @@ describe("team sending domains", () => {
       .update(schema.espConfigs)
       .set({ encryptedManagementSecret: null })
       .where(eq(schema.espConfigs.id, ctx.esp.id));
-    await expect(
-      domains.setTeamSendingDomain(
-        ctx.organization.id,
-        ctx.team.id,
-        { fromEmail: "office@school-a.example.org" },
-        actor,
-      ),
-    ).rejects.toThrow("esp_management_credentials_required");
+    await expect(setDomain(ctx, "office@school-a.example.org")).rejects.toThrow(
+      "esp_management_credentials_required",
+    );
 
     const saved = await domains.setEspManagementCredentials(
       ctx.organization.id,
@@ -400,32 +384,22 @@ describe("team sending domains", () => {
       .update(schema.espConfigs)
       .set({ provider: "smtp" })
       .where(eq(schema.espConfigs.id, ctx.esp.id));
-    await expect(
-      domains.setTeamSendingDomain(
-        ctx.organization.id,
-        ctx.team.id,
-        { fromEmail: "office@school-a.example.org" },
-        actor,
-      ),
-    ).rejects.toThrow("provider_domain_unsupported");
+    await expect(setDomain(ctx, "office@school-a.example.org")).rejects.toThrow(
+      "provider_domain_unsupported",
+    );
   });
 
   it("never takes over a domain SendLit didn't register, nor the shared mailbox's own", async () => {
     const ctx = await setup();
-    const set = (fromEmail: string) =>
-      domains.setTeamSendingDomain(
-        ctx.organization.id,
-        ctx.team.id,
-        { fromEmail },
-        actor,
-      );
     // Verified in the AWS account by someone else.
     identities.set("school-a.example.org", { verified: true, dkim: "verified" });
 
-    await expect(set("office@school-a.example.org")).rejects.toThrow(
+    await expect(setDomain(ctx, "office@school-a.example.org")).rejects.toThrow(
       "domain_exists_at_provider",
     );
-    await expect(set("office@District.example.org")).rejects.toThrow("domain_in_use");
+    await expect(setDomain(ctx, "office@District.example.org")).rejects.toThrow(
+      "domain_in_use",
+    );
     expect(registered()).toEqual(["CreateEmailIdentityCommand school-a.example.org"]);
     expect(removed()).toEqual([]);
     expect(identities.has("school-a.example.org")).toBe(true);
@@ -434,16 +408,9 @@ describe("team sending domains", () => {
 
   it("re-setting the same domain only refreshes it, without registering again", async () => {
     const ctx = await setup();
-    const set = (fromEmail: string) =>
-      domains.setTeamSendingDomain(
-        ctx.organization.id,
-        ctx.team.id,
-        { fromEmail },
-        actor,
-      );
-    await set("office@school-a.example.org");
+    await setDomain(ctx, "office@school-a.example.org");
 
-    const view = await set("hello@school-a.example.org");
+    const view = await setDomain(ctx, "hello@school-a.example.org");
     expect(view).toMatchObject({
       domain: "school-a.example.org",
       fromEmail: "hello@school-a.example.org",
@@ -454,18 +421,11 @@ describe("team sending domains", () => {
 
   it("switches domains by registering the new one before removing the old one", async () => {
     const ctx = await setup();
-    const set = (fromEmail: string) =>
-      domains.setTeamSendingDomain(
-        ctx.organization.id,
-        ctx.team.id,
-        { fromEmail },
-        actor,
-      );
-    await set("office@school-a.example.org");
+    await setDomain(ctx, "office@school-a.example.org");
     identities.set("school-b.example.org", { verified: true, dkim: "verified" });
 
     // The new domain fails at the provider: the old one stays, untouched.
-    await expect(set("office@school-b.example.org")).rejects.toThrow(
+    await expect(setDomain(ctx, "office@school-b.example.org")).rejects.toThrow(
       "domain_exists_at_provider",
     );
     expect(removed()).toEqual([]);
@@ -473,7 +433,7 @@ describe("team sending domains", () => {
     expect((await domainRow(ctx.team.id)).domain).toBe("school-a.example.org");
 
     calls = [];
-    const view = await set("office@school-c.example.org");
+    const view = await setDomain(ctx, "office@school-c.example.org");
     expect(view.domain).toBe("school-c.example.org");
     expect(
       calls.indexOf("CreateEmailIdentityCommand school-c.example.org"),
@@ -483,12 +443,7 @@ describe("team sending domains", () => {
 
   it("checks each due domain once across concurrent sweeps", async () => {
     const ctx = await setup();
-    await domains.setTeamSendingDomain(
-      ctx.organization.id,
-      ctx.team.id,
-      { fromEmail: "office@school-a.example.org" },
-      actor,
-    );
+    await setDomain(ctx, "office@school-a.example.org");
     await tdb
       .update(schema.sendingDomains)
       .set({ nextCheckAt: new Date(Date.now() - HOUR) })
@@ -504,12 +459,7 @@ describe("team sending domains", () => {
 
   it("shows no From address when the grant no longer points at the domain", async () => {
     const ctx = await setup();
-    await domains.setTeamSendingDomain(
-      ctx.organization.id,
-      ctx.team.id,
-      { fromEmail: "office@school-a.example.org" },
-      actor,
-    );
+    await setDomain(ctx, "office@school-a.example.org");
     await tdb
       .update(schema.espConfigTeamGrants)
       .set({ sendingDomainId: null })
@@ -521,33 +471,14 @@ describe("team sending domains", () => {
   it("removes the team's domain when its grant is cancelled or the mailbox retired", async () => {
     const ctx = await setup();
     const { transitionEspGrant } = await import("./queries");
-    await domains.setTeamSendingDomain(
-      ctx.organization.id,
-      ctx.team.id,
-      { fromEmail: "office@school-a.example.org" },
-      actor,
-    );
+    await setDomain(ctx, "office@school-a.example.org");
     await transitionEspGrant(ctx.organization.id, ctx.team.id, "cancel");
     expect((await domainRow(ctx.team.id)).status).toBe("revoked");
     expect(removed()).toEqual(["DeleteEmailIdentityCommand school-a.example.org"]);
 
     // Retiring the mailbox removes its other teams' domains and its API key.
-    const [other] = await tdb
-      .insert(schema.teams)
-      .values({ name: "School B", organizationId: ctx.organization.id })
-      .returning();
-    await tdb.insert(schema.espConfigTeamGrants).values({
-      organizationId: ctx.organization.id,
-      espConfigId: ctx.esp.id,
-      teamId: other.id,
-      createdByType: "user",
-    });
-    await domains.setTeamSendingDomain(
-      ctx.organization.id,
-      other.id,
-      { fromEmail: "office@school-b.example.org" },
-      actor,
-    );
+    const other = await addTeam(ctx);
+    await setDomain(ctx, "office@school-b.example.org", other.id);
     const { transitionEspConfig } = await import("../settings/esp/queries");
     const retired = await transitionEspConfig(ctx.esp, "retire", { cancel: true });
     expect((await domainRow(other.id)).status).toBe("revoked");
@@ -557,12 +488,7 @@ describe("team sending domains", () => {
 
   it("registers the domain again when the team was moved to another mailbox", async () => {
     const ctx = await setup();
-    await domains.setTeamSendingDomain(
-      ctx.organization.id,
-      ctx.team.id,
-      { fromEmail: "office@school-a.example.org" },
-      actor,
-    );
+    await setDomain(ctx, "office@school-a.example.org");
     const [esp2] = await tdb
       .insert(schema.espConfigs)
       .values({
@@ -582,24 +508,14 @@ describe("team sending domains", () => {
     );
 
     identities.delete("school-a.example.org"); // the second SES account
-    await domains.setTeamSendingDomain(
-      ctx.organization.id,
-      ctx.team.id,
-      { fromEmail: "office@school-a.example.org" },
-      actor,
-    );
+    await setDomain(ctx, "office@school-a.example.org");
     expect(registered()).toHaveLength(2);
     expect((await domainRow(ctx.team.id)).espConfigId).toBe(esp2.id);
   });
 
   it("keeps the API key while team domains need it", async () => {
     const ctx = await setup();
-    await domains.setTeamSendingDomain(
-      ctx.organization.id,
-      ctx.team.id,
-      { fromEmail: "office@school-a.example.org" },
-      actor,
-    );
+    await setDomain(ctx, "office@school-a.example.org");
     await expect(
       domains.removeEspManagementCredentials(ctx.organization.id, ctx.esp.espId, actor),
     ).rejects.toThrow("esp_management_credentials_in_use");
@@ -614,12 +530,7 @@ describe("team sending domains", () => {
 
   it("reuses a recent check instead of calling the provider on every read", async () => {
     const ctx = await setup();
-    await domains.setTeamSendingDomain(
-      ctx.organization.id,
-      ctx.team.id,
-      { fromEmail: "office@school-a.example.org" },
-      actor,
-    );
+    await setDomain(ctx, "office@school-a.example.org");
     const before = calls.length;
     await domains.refreshTeamSendingDomain(ctx.team.id);
     expect(calls.length).toBe(before);
@@ -633,12 +544,7 @@ describe("team sending domains", () => {
 
   it("lets the organization add a domain a team used before, not one it uses", async () => {
     const ctx = await setup();
-    await domains.setTeamSendingDomain(
-      ctx.organization.id,
-      ctx.team.id,
-      { fromEmail: "office@school-a.example.org" },
-      actor,
-    );
+    await setDomain(ctx, "office@school-a.example.org");
     await expect(
       orgDomains.createSendingDomain(ctx.organization.id, "school-a.example.org"),
     ).rejects.toThrow("domain_in_use");

@@ -2,6 +2,7 @@ import { evaluateTeamReputation } from "../billing/reputation";
 import {
   type DeliveryEventType,
   finalSoftBounceSuppressionThreshold,
+  type SuppressionReason,
 } from "../config/constants";
 import { evaluateSharedEspSoon } from "../delivery/shared-esp-guard";
 import { captureError } from "../observability";
@@ -21,7 +22,6 @@ import { addOrStrengthenSuppression } from "./suppression-queries";
 import {
   claimReceiptForProcessing,
   decryptReceiptPayload,
-  getWebhookReceiptById,
   markReceiptDeadLetter,
   markReceiptFailedForRetry,
   markReceiptPartial,
@@ -37,10 +37,7 @@ import {
  * concurrently for the same receipt (the claim is the guard).
  */
 export async function processWebhookReceipt(receiptId: string): Promise<void> {
-  const claimed = await claimReceiptForProcessing(receiptId);
-  if (!claimed) return;
-
-  const receipt = await getWebhookReceiptById(receiptId);
+  const receipt = await claimReceiptForProcessing(receiptId);
   if (!receipt) return;
 
   const adapter = getProviderAdapter(receipt.provider);
@@ -151,10 +148,9 @@ async function processOneEvent(
     recipientEmail: event.recipientEmail,
   });
 
-  // A custom connection's receipts always carry `teamId` already (assigned
-  // from the connection at receipt time); this only matters for a future
-  // platform connection, whose receipts are teamless until a uniquely
-  // matched outbound message assigns one — see
+  // A team connection's receipts already carry `teamId`. An organization
+  // connection serves several teams, so its receipts have none until a
+  // uniquely matched outbound message supplies one — see
   // docs/bounces-and-complaints.md#6-correlation.
   const teamId = receipt.teamId ?? outbound?.teamId ?? null;
 
@@ -182,6 +178,15 @@ async function processOneEvent(
   });
 }
 
+/** The event types that suppress a recipient, and why. A soft bounce only does
+ * once the recipient's streak reaches the threshold. */
+const SUPPRESSION_REASONS: Partial<Record<DeliveryEventType, SuppressionReason>> = {
+  hard_bounce: "hard_bounce",
+  complaint: "complaint",
+  suppressed: "provider_suppression",
+  soft_bounce: "repeated_soft_bounce",
+};
+
 async function applySuppressionSideEffect({
   teamId,
   recipientEmail,
@@ -198,49 +203,20 @@ async function applySuppressionSideEffect({
   // effect — see docs/bounces-and-complaints.md#6-correlation.
   if (!teamId || !recipientEmail) return;
 
-  if (eventType === "hard_bounce") {
-    await addOrStrengthenSuppression({
-      teamId,
-      recipientEmail,
-      reason: "hard_bounce",
-      sourceEventId,
-      actorType: "system",
-    });
-    return;
-  }
-  if (eventType === "complaint") {
-    await addOrStrengthenSuppression({
-      teamId,
-      recipientEmail,
-      reason: "complaint",
-      sourceEventId,
-      actorType: "system",
-    });
-    return;
-  }
-  if (eventType === "suppressed") {
-    await addOrStrengthenSuppression({
-      teamId,
-      recipientEmail,
-      reason: "provider_suppression",
-      sourceEventId,
-      actorType: "system",
-    });
-    return;
-  }
+  const reason = SUPPRESSION_REASONS[eventType];
+  if (!reason) return;
   if (eventType === "soft_bounce") {
     const streak = await computeFinalSoftBounceStreak(
       teamId,
       normalizeEmail(recipientEmail),
     );
-    if (streak >= finalSoftBounceSuppressionThreshold) {
-      await addOrStrengthenSuppression({
-        teamId,
-        recipientEmail,
-        reason: "repeated_soft_bounce",
-        sourceEventId,
-        actorType: "system",
-      });
-    }
+    if (streak < finalSoftBounceSuppressionThreshold) return;
   }
+  await addOrStrengthenSuppression({
+    teamId,
+    recipientEmail,
+    reason,
+    sourceEventId,
+    actorType: "system",
+  });
 }

@@ -172,7 +172,7 @@ export function TriggerPicker({
       : null;
 
   function setChangeSide(side: "from" | "to", raw: string) {
-    const next: PropertyChangeFilter = { ...(changeFilter ?? {}) };
+    const next: PropertyChangeFilter = { ...changeFilter };
     if (raw === "") delete next[side];
     else next[side] = raw;
     emit({ triggerFilter: Object.keys(next).length ? next : null });

@@ -5,9 +5,8 @@ import { ORGANIZATION_ID_COOKIE, TEAM_ID_COOKIE } from "@/lib/tokens";
 /**
  * Sets which team the dashboard is "in" — a plain cookie (not a secret; the
  * API re-validates membership on every request via `X-Sendlit-Team-Id`, see
- * `apps/api/src/auth/require-team.ts`). Submitted as a regular form POST
- * (same pattern as `/api/auth/logout`) so switching works with a plain
- * `<form>`, no client JS required.
+ * `apps/api/src/auth/require-team.ts`). Submitted as a regular form POST so
+ * switching works with a plain `<form>`, no client JS required.
  *
  * Redirects use a same-app relative `Location` (via `appRedirect`) rather
  * than `req.url` or `WEB_CLIENT`, so reverse-proxied deploys don't send the
@@ -23,26 +22,20 @@ export async function POST(req: NextRequest) {
   // 303: after a form POST, follow the redirect with GET (not re-POST).
   const res = appRedirect(redirectTo);
   if (teamId) {
-    const isProd = process.env.NODE_ENV === "production";
     // Not httpOnly, deliberately: this is just a "which team am I looking
     // at" selection, not a credential — the dashboard reads it client-side
     // to render the current team, and every API call is re-validated
     // against team membership server-side regardless of what it says.
-    res.cookies.set(TEAM_ID_COOKIE, teamId, {
+    const cookieOptions = {
       httpOnly: false,
-      sameSite: "lax",
-      secure: isProd,
+      sameSite: "lax" as const,
+      secure: process.env.NODE_ENV === "production",
       path: "/",
       maxAge: 60 * 60 * 24 * 365,
-    });
+    };
+    res.cookies.set(TEAM_ID_COOKIE, teamId, cookieOptions);
     if (organizationId) {
-      res.cookies.set(ORGANIZATION_ID_COOKIE, organizationId, {
-        httpOnly: false,
-        sameSite: "lax",
-        secure: isProd,
-        path: "/",
-        maxAge: 60 * 60 * 24 * 365,
-      });
+      res.cookies.set(ORGANIZATION_ID_COOKIE, organizationId, cookieOptions);
     }
   }
   return res;

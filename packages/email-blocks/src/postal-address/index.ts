@@ -57,26 +57,22 @@ export function isPostalCountryCode(code: string): boolean {
   return countryCodes.has(code);
 }
 
-const displayNames = new Map<string, Intl.DisplayNames | null>();
+const displayNames = new Map<string, Intl.DisplayNames>();
 
-function regionNames(locale: string): Intl.DisplayNames | null {
-  if (!displayNames.has(locale)) {
-    let names: Intl.DisplayNames | null = null;
-    try {
-      names = new Intl.DisplayNames([locale], { type: "region", fallback: "code" });
-    } catch {
-      names = null;
-    }
+function regionNames(locale: string): Intl.DisplayNames {
+  let names = displayNames.get(locale);
+  if (!names) {
+    names = new Intl.DisplayNames([locale], { type: "region", fallback: "code" });
     displayNames.set(locale, names);
   }
-  return displayNames.get(locale) ?? null;
+  return names;
 }
 
 /** The country's name in `locale` (`GB` → "United Kingdom"), or the code
  * itself when the runtime can't name it. */
 export function postalCountryName(code: string, locale = "en"): string {
   try {
-    return regionNames(locale)?.of(code) || code;
+    return regionNames(locale).of(code) || code;
   } catch {
     return code;
   }

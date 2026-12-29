@@ -125,6 +125,7 @@ describe("a contact's journey through a multi-day sequence", () => {
     expect(await pollAt(start + 60_000)).toEqual(["Welcome"]);
     expect(await pollAt(start + 0.9 * DAY)).toEqual([]);
     expect(await pollAt(start + 1.1 * DAY)).toEqual(["Day 1"]);
+    expect(earlySendEvents()).toEqual([]);
   });
 
   it("keeps later emails on schedule when one goes out late", async () => {
@@ -140,26 +141,12 @@ describe("a contact's journey through a multi-day sequence", () => {
     expect(await pollAt(start + 3.1 * DAY)).toEqual(["Day 3"]);
   });
 
-  it("never reports an on-schedule journey as early", async () => {
-    const start = Date.parse("2026-11-02T09:00:00Z");
-    await subscribeAt(start, [
-      { emailId: "email_welcome", subject: "Welcome", delayInMillis: 0 },
-      { emailId: "email_day1", subject: "Day 1", delayInMillis: DAY },
-    ]);
-
-    await pollAt(start + 60_000);
-    await pollAt(start + 1.1 * DAY);
-
-    expect(mockedSendMail).toHaveBeenCalledTimes(2);
-    expect(earlySendEvents()).toEqual([]);
-  });
-
   it("reports an email scheduled before its delay, and still sends it", async () => {
     const start = Date.parse("2026-11-02T09:00:00Z");
     await subscribeAt(start, [
       { emailId: "email_day13", subject: "Day 13", delayInMillis: 13 * DAY },
     ]);
-    // What the old enrollment did: due straight away.
+    // Due straight away, before its delay.
     await tdb.update(ongoingSequences).set({ nextEmailScheduledTime: start });
 
     expect(await pollAt(start + 60_000)).toEqual(["Day 13"]);

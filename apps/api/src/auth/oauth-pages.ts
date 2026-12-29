@@ -5,10 +5,10 @@ import {
   authBasePath,
   hostedLoginCaptcha,
   hostedLoginMethods,
-  oauthTeamSelectionAdapter,
   webClientUrl,
 } from "./better-auth";
 import { createSendLitOAuthTeamPages } from "./oauth-team-pages";
+import { oauthTeamSelectionAdapter } from "./oauth-team-selection";
 
 const router = Router();
 

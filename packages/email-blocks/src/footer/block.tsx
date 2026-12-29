@@ -1,5 +1,6 @@
 import type { BlockRenderProps } from "@sendlit/email-editor";
 import { Fragment } from "react";
+import { DEFAULT_FOOTER_SETTINGS } from "./defaults";
 import type { FooterSettings, SendLitEmailRenderContext } from "./types";
 
 export function FooterBlock({
@@ -18,13 +19,13 @@ export function FooterBlock({
   }
 
   const {
-    alignment = "center",
-    fontSize = "12px",
-    foregroundColor = "#64748b",
-    backgroundColor = "transparent",
-    paddingTop = "16px",
-    paddingBottom = "16px",
-    paddingX = "24px",
+    alignment = DEFAULT_FOOTER_SETTINGS.alignment,
+    fontSize = DEFAULT_FOOTER_SETTINGS.fontSize,
+    foregroundColor = DEFAULT_FOOTER_SETTINGS.foregroundColor,
+    backgroundColor = DEFAULT_FOOTER_SETTINGS.backgroundColor,
+    paddingTop = DEFAULT_FOOTER_SETTINGS.paddingTop,
+    paddingBottom = DEFAULT_FOOTER_SETTINGS.paddingBottom,
+    paddingX = DEFAULT_FOOTER_SETTINGS.paddingX,
   } = block.settings;
 
   const linkStyle = { color: foregroundColor, textDecoration: "underline" };

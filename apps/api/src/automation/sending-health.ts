@@ -67,9 +67,7 @@ export async function sequenceDeliveryRates(
         since ? gte(outboundMessages.acceptedAt, since) : undefined,
       ),
     );
-  const sent = Number(row?.sent ?? 0);
-  const bounced = Number(row?.bounced ?? 0);
-  const complained = Number(row?.complained ?? 0);
+  const { sent, bounced, complained } = row;
   return {
     sent,
     bounced,
@@ -95,11 +93,6 @@ export function isFatalEspError(error: unknown): boolean {
 
 const PERCENT = (value: number) => `${(value * 100).toFixed(2)}%`;
 
-/**
- * Pauses a running sequence or broadcast (only if it's still active, so it
- * happens once) and tells the organization's owners why. Its remaining
- * deliveries stay queued and continue when it is resumed.
- */
 /** Why a `render_error` auto-pause happened, in words for the team. */
 export function renderErrorReason(code: string): string {
   switch (code) {
@@ -199,6 +192,11 @@ function blockedReason(details: Record<string, unknown>) {
   );
 }
 
+/**
+ * Pauses a running sequence or broadcast (only if it's still active, so it
+ * happens once) and tells the organization's owners why. Its remaining
+ * deliveries stay queued and continue when it is resumed.
+ */
 export async function autoPauseSequence(
   sequence: Pick<
     typeof sequences.$inferSelect,

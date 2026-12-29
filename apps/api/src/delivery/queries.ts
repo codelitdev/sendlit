@@ -1,4 +1,6 @@
+import type { sendingOptionSchema } from "@sendlit/api-contract";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import type { z } from "zod";
 import { assertSendingEligibility } from "../billing/domains";
 import {
   assertCapability,
@@ -28,6 +30,8 @@ import {
   teamFromAddress,
 } from "./team-sending-domain";
 
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
 export type OrganizationDeliveryPolicy =
   typeof organizationDeliveryPolicies.$inferSelect;
 export type EspGrant = typeof espConfigTeamGrants.$inferSelect;
@@ -45,6 +49,30 @@ export type ResolvedDeliverySource = {
   fromEmail: string;
   replyTo: string | null;
 };
+
+/** Up to two of the team's active ESPs: enough to tell none, one or several. */
+function activeTeamEspIds(teamId: string) {
+  return db
+    .select({ id: espConfigs.id })
+    .from(espConfigs)
+    .where(
+      and(
+        eq(espConfigs.ownerScope, "team"),
+        eq(espConfigs.teamId, teamId),
+        eq(espConfigs.status, "active"),
+      ),
+    )
+    .limit(2);
+}
+
+function isDispatchable(row: { status: string; drainUntil: Date | null }): boolean {
+  return (
+    row.status === "active" ||
+    (row.status === "draining" &&
+      row.drainUntil !== null &&
+      row.drainUntil.getTime() > Date.now())
+  );
+}
 
 /**
  * Resolves a public source selection into an immutable internal pin. This is
@@ -84,17 +112,7 @@ export async function resolveDeliverySource(
   }
   if (!selection) {
     const grant = await getActiveEspGrantForTeam(teamId);
-    const teamEsps = await db
-      .select({ id: espConfigs.id })
-      .from(espConfigs)
-      .where(
-        and(
-          eq(espConfigs.ownerScope, "team"),
-          eq(espConfigs.teamId, teamId),
-          eq(espConfigs.status, "active"),
-        ),
-      )
-      .limit(2);
+    const teamEsps = await activeTeamEspIds(teamId);
     const organizationUsable = grant?.status === "active";
     const teamUsable =
       context.setting.teamEspEnabled &&
@@ -107,14 +125,11 @@ export async function resolveDeliverySource(
     }
     selection = organizationUsable ? { type: "organization" } : { type: "team" };
   }
-  if (selection?.type === "organization") {
+  if (selection.type === "organization") {
     assertCapability(
       await getOrganizationEntitlements(context.team.organizationId),
       "shared_organization_mailbox",
     );
-  }
-
-  if (selection.type === "organization") {
     const [row] = await db
       .select({ grant: espConfigTeamGrants, esp: espConfigs })
       .from(espConfigTeamGrants)
@@ -132,11 +147,7 @@ export async function resolveDeliverySource(
     if (!row?.esp.fromEmail) {
       throw new Error("organization_delivery_disabled");
     }
-    const fromEmail = await teamFromAddress(
-      row.grant,
-      row.esp.fromEmail,
-      purpose === "marketing" ? "marketing" : "transactional",
-    );
+    const fromEmail = await teamFromAddress(row.grant, row.esp.fromEmail, purpose);
     await assertSendingEligibility(
       context.team.organizationId,
       fromEmail,
@@ -162,17 +173,7 @@ export async function resolveDeliverySource(
   const requestedEspId = selection.espId;
   let defaultId = context.setting.defaultTeamEspConfigId;
   if (!requestedEspId && !defaultId) {
-    const active = await db
-      .select({ id: espConfigs.id })
-      .from(espConfigs)
-      .where(
-        and(
-          eq(espConfigs.ownerScope, "team"),
-          eq(espConfigs.teamId, teamId),
-          eq(espConfigs.status, "active"),
-        ),
-      )
-      .limit(2);
+    const active = await activeTeamEspIds(teamId);
     if (active.length === 0) {
       throw new Error("delivery_source_unavailable");
     }
@@ -253,11 +254,7 @@ export async function resolvePinnedDeliverySource(input: {
         ),
       )
       .limit(1);
-    const dispatchableEsp =
-      row?.esp.status === "active" ||
-      (row?.esp.status === "draining" &&
-        Boolean(row.esp.drainUntil && row.esp.drainUntil.getTime() > Date.now()));
-    if (!row?.esp.fromEmail || !dispatchableEsp)
+    if (!row?.esp.fromEmail || !isDispatchable(row.esp))
       throw new Error("delivery_source_unavailable");
     await assertSendingEligibility(
       row.team.organizationId,
@@ -296,19 +293,11 @@ export async function resolvePinnedDeliverySource(input: {
       ),
     )
     .limit(1);
-  const dispatchableGrant =
-    row?.grant.status === "active" ||
-    (row?.grant.status === "draining" &&
-      Boolean(row.grant.drainUntil && row.grant.drainUntil.getTime() > Date.now()));
-  const dispatchableEsp =
-    row?.esp.status === "active" ||
-    (row?.esp.status === "draining" &&
-      Boolean(row.esp.drainUntil && row.esp.drainUntil.getTime() > Date.now()));
   if (
     !row ||
-    !dispatchableGrant ||
+    !isDispatchable(row.grant) ||
     row.esp.ownerScope !== "organization" ||
-    !dispatchableEsp ||
+    !isDispatchable(row.esp) ||
     row.team.status !== "active" ||
     row.organizationStatus !== "active" ||
     !row.esp.fromEmail
@@ -318,7 +307,7 @@ export async function resolvePinnedDeliverySource(input: {
   const fromEmail = await teamFromAddress(
     row.grant,
     row.esp.fromEmail,
-    input.purpose === "marketing" ? "marketing" : "transactional",
+    input.purpose ?? "transactional",
   );
   await assertSendingEligibility(
     row.team.organizationId,
@@ -382,11 +371,13 @@ export async function updateOrganizationDeliveryPolicy(
     sharedDomainMonthlyLimit?: number | null;
   },
 ): Promise<Awaited<ReturnType<typeof getOrganizationDeliveryPolicyView>>> {
+  const { defaultEspId, ...fields } = input;
   const values: Partial<typeof organizationDeliveryPolicies.$inferInsert> = {
+    ...fields,
     updatedAt: new Date(),
   };
-  if (input.defaultEspId !== undefined) {
-    if (input.defaultEspId === null) {
+  if (defaultEspId !== undefined) {
+    if (defaultEspId === null) {
       values.defaultEspConfigId = null;
     } else {
       const [esp] = await db
@@ -396,7 +387,7 @@ export async function updateOrganizationDeliveryPolicy(
           and(
             eq(espConfigs.organizationId, organizationId),
             eq(espConfigs.ownerScope, "organization"),
-            eq(espConfigs.espId, input.defaultEspId),
+            eq(espConfigs.espId, defaultEspId),
             eq(espConfigs.status, "active"),
           ),
         )
@@ -404,19 +395,6 @@ export async function updateOrganizationDeliveryPolicy(
       if (!esp) throw new Error("organization_esp_unavailable");
       values.defaultEspConfigId = esp.id;
     }
-  }
-  for (const field of [
-    "autoGrantDefaultEsp",
-    "defaultDailyLimit",
-    "defaultMonthlyLimit",
-    "aggregateDailyLimit",
-    "aggregateMonthlyLimit",
-    "teamEspEnabledByDefault",
-    "teamCanChangeDefault",
-    "requireTeamSendingDomain",
-    "sharedDomainMonthlyLimit",
-  ] as const) {
-    if (input[field] !== undefined) values[field] = input[field] as never;
   }
   await db
     .update(organizationDeliveryPolicies)
@@ -586,7 +564,7 @@ export async function upsertEspGrant(
 /** Stop only work that has not reached the provider. Accepted delivery is
  * historical fact and must neither be cancelled nor have its quota refunded. */
 export async function cancelQueuedWorkForGrantInTransaction(
-  tx: any,
+  tx: Transaction,
   grantId: string,
   reason: string,
 ) {
@@ -604,10 +582,10 @@ export async function cancelQueuedWorkForGrantInTransaction(
     )
     .for("update");
   if (!queued.length) return;
-  const outboundIds = queued.map((row: { id: string }) => row.id);
+  const outboundIds = queued.map((row) => row.id);
   const transactionalIds = queued
-    .map((row: { transactionalEmailId: string | null }) => row.transactionalEmailId)
-    .filter((id: string | null): id is string => Boolean(id));
+    .map((row) => row.transactionalEmailId)
+    .filter((id): id is string => Boolean(id));
   const now = new Date();
   await tx
     .update(outboundMessages)
@@ -833,7 +811,7 @@ export async function updateTeamDeliverySource(
 export async function listSendingOptions(teamId: string) {
   const setting = await getTeamDeliverySetting(teamId);
   if (!setting) return [];
-  const options: Array<Record<string, unknown>> = [];
+  const options: z.infer<typeof sendingOptionSchema>[] = [];
   const [organizationOption] = await db
     .select({
       grant: espConfigTeamGrants,

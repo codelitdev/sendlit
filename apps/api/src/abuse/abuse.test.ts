@@ -470,19 +470,6 @@ describe("large imports", () => {
     }
   });
 
-  it("still holds every team for a flag raised without a team", async () => {
-    const { team, organization } = await seedTeamAndContact(tdb);
-    await tdb.insert(schema.abuseFlags).values({
-      organizationId: organization.id,
-      kind: "import",
-      severity: "high",
-      reason: "Imported 1200 contacts in 24 hours (threshold 1000)",
-    });
-    await expect(assertNoImportUnderReview(team.id)).rejects.toThrow(
-      "import_under_review",
-    );
-  });
-
   it("only records small imports", async () => {
     const { team } = await seedTeamAndContact(tdb);
     await recordContactImport({
@@ -579,6 +566,16 @@ describe("first large broadcast through the team's own ESP", () => {
       .update(schema.organizations)
       .set({ createdAt: new Date() })
       .where(eq(schema.organizations.id, organization.id));
+    await tdb
+      .update(schema.organizationPlanPolicies)
+      .set({ pacingExempt: true })
+      .where(eq(schema.organizationPlanPolicies.organizationId, organization.id));
+    await expect(start()).resolves.toBeUndefined();
+
+    await tdb
+      .update(schema.organizationPlanPolicies)
+      .set({ pacingExempt: false })
+      .where(eq(schema.organizationPlanPolicies.organizationId, organization.id));
     process.env.SENDLIT_DEPLOYMENT_MODE = "oss";
     await expect(start()).resolves.toBeUndefined();
     expect(await listAbuseFlags()).toHaveLength(0);

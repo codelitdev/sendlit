@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, ChevronDown, PlusCircle, X } from "lucide-react";
-import { type KeyboardEvent, useEffect, useMemo, useState } from "react";
+import { type KeyboardEvent, useEffect, useState } from "react";
 import { Badge } from "./components/ui/badge";
 import { Button, buttonVariants } from "./components/ui/button";
 import {
@@ -57,52 +57,35 @@ export function TagEditor({
     if (!open) setSearchValue("");
   }, [open]);
 
-  function announce(message: string) {
-    setAnnouncement(message);
-  }
-
-  const allOptions = useMemo(
-    () => Array.from(new Set([...options, ...tags])),
-    [options, tags],
-  );
-  const selected = useMemo(() => new Set(tags), [tags]);
+  const allOptions = Array.from(new Set([...options, ...tags]));
+  const selected = new Set(tags);
   const normalizedSearch = searchValue.trim().toLowerCase();
-
-  const filteredOptions = useMemo(() => {
-    if (!normalizedSearch) return allOptions;
-    return allOptions.filter((option) =>
-      option.toLowerCase().includes(normalizedSearch),
-    );
-  }, [allOptions, normalizedSearch]);
-
-  const existingValuesLower = useMemo(
-    () => new Set(allOptions.map((option) => option.toLowerCase())),
-    [allOptions],
+  const filteredOptions = allOptions.filter((option) =>
+    option.toLowerCase().includes(normalizedSearch),
   );
   const canCreateNewOption =
-    normalizedSearch.length > 0 && !existingValuesLower.has(normalizedSearch);
+    normalizedSearch.length > 0 &&
+    !allOptions.some((option) => option.toLowerCase() === normalizedSearch);
 
   function toggleOption(value: string) {
     if (selected.has(value)) {
-      onRemove(value);
-      announce(`${value} removed`);
+      removeTag(value);
     } else {
       onAdd(value);
-      announce(`${value} added`);
+      setAnnouncement(`${value} added`);
     }
   }
 
   function createOption() {
     const trimmed = searchValue.trim();
-    if (!trimmed) return;
     onAdd(trimmed);
-    announce(`${trimmed} added`);
+    setAnnouncement(`${trimmed} added`);
     setSearchValue("");
   }
 
   function removeTag(tag: string) {
     onRemove(tag);
-    announce(`${tag} removed`);
+    setAnnouncement(`${tag} removed`);
   }
 
   function handleInputKeyDown(event: KeyboardEvent<HTMLInputElement>) {

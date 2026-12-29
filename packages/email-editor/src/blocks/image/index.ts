@@ -22,18 +22,15 @@ const baseImageBlock: BlockComponent<ImageBlockSettings> = {
     height: "auto",
     maxWidth: "100%",
     borderRadius: "0px",
-    padding: "16px",
   }),
 };
 
 export const ImageBlock: ConfigurableImageBlock = {
   ...baseImageBlock,
   configure: ({ uploader }) => {
-    const Settings = settings;
-
     return {
       ...baseImageBlock,
-      settings: (props) => Settings({ ...props, uploader }),
+      settings: (props) => settings({ ...props, uploader }),
       quickEdit: (props) => ImageQuickEdit({ ...props, uploader }),
     };
   },

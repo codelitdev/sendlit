@@ -80,20 +80,9 @@ export const createdOrganizationApiKeySchema = organizationApiKeySchema.extend({
   key: z.string(),
 });
 
-const organizationUsageWindowSchema = z.object({
-  limit: z.number().int().nullable(),
-  accepted: z.number().int().nonnegative(),
-  reserved: z.number().int().nonnegative(),
-  remaining: z.number().int().nullable(),
-  resetsAt: z.string(),
-});
-
 /** Aggregate usage for the organization-owned delivery pool. Team-specific
  * usage remains available through the provisioning team usage endpoint. */
-export const organizationUsageSchema = z.object({
-  day: organizationUsageWindowSchema,
-  month: organizationUsageWindowSchema,
-});
+export const organizationUsageSchema = teamQuotaUsageSchema;
 
 /** Transactional-mail window, in days. Defaults to the last 7 days. */
 export const organizationMailActivityQuerySchema = z.object({

@@ -33,24 +33,9 @@ function toNumber(value: unknown): number | null {
  * value to the property's type (the dashboard sends strings). */
 function scalarEquals(property: unknown, value: Scalar | undefined): boolean {
   if (value === undefined) return false;
-  if (typeof property === "string") {
-    return typeof value === "string"
-      ? property.toLowerCase() === value.toLowerCase()
-      : property.toLowerCase() === String(value).toLowerCase();
-  }
-  if (typeof property === "number") {
-    const n = toNumber(value);
-    return n !== null && n === property;
-  }
-  if (typeof property === "boolean") {
-    if (typeof value === "boolean") return property === value;
-    if (typeof value === "string") {
-      const lowered = value.toLowerCase();
-      return (
-        (lowered === "true" || lowered === "false") && property === (lowered === "true")
-      );
-    }
-    return false;
+  if (typeof property === "number") return toNumber(value) === property;
+  if (typeof property === "string" || typeof property === "boolean") {
+    return String(property).toLowerCase() === String(value).toLowerCase();
   }
   return false;
 }
@@ -58,7 +43,7 @@ function scalarEquals(property: unknown, value: Scalar | undefined): boolean {
 function compare(property: unknown, value: Scalar | undefined): number | null {
   const left = toNumber(property);
   const right = toNumber(value);
-  if (left === null || right === null || typeof property === "boolean") return null;
+  if (left === null || right === null) return null;
   return left - right;
 }
 
@@ -77,26 +62,25 @@ export function matchesCondition(
   condition: Condition,
 ): boolean {
   const property = readPath(properties, condition.key);
-  const missing = isMissing(property);
-  const structured = typeof property === "object" && property !== null;
+  // Missing and structured values equal and contain nothing, so `is_not` and
+  // `not_contains` are true for them.
   switch (condition.condition) {
     case "exists":
-      return !missing;
+      return !isMissing(property);
     case "not_exists":
-      return missing;
+      return isMissing(property);
     case "is":
-      return !missing && !structured && scalarEquals(property, condition.value);
+      return scalarEquals(property, condition.value);
     case "is_not":
-      return missing || structured || !scalarEquals(property, condition.value);
+      return !scalarEquals(property, condition.value);
     case "contains":
-      return !missing && containsMatch(property, condition.value);
+      return containsMatch(property, condition.value);
     case "not_contains":
-      return missing || !containsMatch(property, condition.value);
+      return !containsMatch(property, condition.value);
     case "gt":
     case "gte":
     case "lt":
     case "lte": {
-      if (missing) return false;
       const diff = compare(property, condition.value);
       if (diff === null) return false;
       if (condition.condition === "gt") return diff > 0;
@@ -130,7 +114,7 @@ export function matchesPropertyChange(
   const side = (expected: Scalar | null | undefined, actual: unknown) => {
     if (expected === undefined) return true;
     if (expected === null) return isMissing(actual);
-    return !isMissing(actual) && scalarEquals(actual, expected);
+    return scalarEquals(actual, expected);
   };
   return side(filter.from, from) && side(filter.to, to);
 }

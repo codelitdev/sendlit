@@ -13,16 +13,9 @@ const deleteSequence = mock(async (_sequenceId: string) => undefined);
 
 mock.module("@/lib/api", () => ({ getSequenceDeletionPreview, deleteSequence }));
 
-const { act, cleanup, fireEvent, render, screen } = await import(
-  "@testing-library/react"
-);
+const { cleanup, fireEvent, render, screen } = await import("@testing-library/react");
+const { settle } = await import("@/lib/test/settle");
 const { DeleteSequenceDialog } = await import("./delete-sequence-dialog");
-
-async function settle() {
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-}
 
 function confirmButton() {
   return screen.getByRole("button", { name: "Delete sequence" }) as HTMLButtonElement;

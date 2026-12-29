@@ -1,5 +1,5 @@
 import type { BounceClass, DeliveryEventType } from "../../config/constants";
-import { constantTimeEqual, headerString } from "./header-utils";
+import { constantTimeEqual, headerString, parsePayload } from "./header-utils";
 import type { NormalizedCanonicalEvent, SyncProviderAdapter } from "./types";
 
 /**
@@ -16,13 +16,9 @@ function extractBasicAuthPassword(
 ): string | null {
   const auth = headerString(headers, "authorization");
   if (!auth.toLowerCase().startsWith("basic ")) return null;
-  try {
-    const decoded = Buffer.from(auth.slice(6), "base64").toString("utf8");
-    const separatorIndex = decoded.indexOf(":");
-    return separatorIndex === -1 ? decoded : decoded.slice(separatorIndex + 1);
-  } catch {
-    return null;
-  }
+  const decoded = Buffer.from(auth.slice(6), "base64").toString("utf8");
+  const separatorIndex = decoded.indexOf(":");
+  return separatorIndex === -1 ? decoded : decoded.slice(separatorIndex + 1);
 }
 
 const HARD_BOUNCE_TYPES = new Set([
@@ -38,10 +34,6 @@ const SOFT_BOUNCE_TYPES = new Set([
   "MailboxFull",
   "SpamNotification",
 ]);
-
-function parsePayload(rawBody: Buffer): any {
-  return JSON.parse(rawBody.toString("utf8"));
-}
 
 export const postmarkAdapter: SyncProviderAdapter = {
   provider: "postmark",
@@ -104,7 +96,6 @@ export const postmarkAdapter: SyncProviderAdapter = {
         bounceClass,
         reason: data.Description ?? data.Details ?? null,
         occurredAt: occurredAt ? new Date(occurredAt) : new Date(),
-        metadata: {},
       },
     ];
   },

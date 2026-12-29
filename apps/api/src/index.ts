@@ -33,7 +33,7 @@ import sequenceWorker from "./mail/sequence-worker";
 import mailWorker from "./mail/worker";
 import { closeMediaDeletionQueue } from "./media/deletion-queue";
 import mediaDeletionWorker from "./media/deletion-worker";
-import { captureError, getTeamId, shutdownObservability } from "./observability";
+import { captureError, shutdownObservability } from "./observability";
 import { startReputationSync, stopReputationSync } from "./reputation/sync";
 import logger from "./services/log";
 import { startTrackingDomainChecks } from "./settings/tracking-domain/queries";
@@ -122,7 +122,6 @@ checkConfig()
     captureError({
       error: err,
       source: "service.startup",
-      teamId: getTeamId(),
     });
     process.exit(1);
   });

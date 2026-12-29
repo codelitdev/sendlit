@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { and, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import { db } from "../db/client";
 import { espWebhookReceipts } from "../db/schema";
 import { decryptSecret, encryptSecret } from "../utils/secret-crypto";
@@ -84,17 +84,6 @@ export async function findDuplicateReceipt(
   return row ?? null;
 }
 
-export async function getWebhookReceiptById(
-  id: string,
-): Promise<WebhookReceipt | null> {
-  const [row] = await db
-    .select()
-    .from(espWebhookReceipts)
-    .where(eq(espWebhookReceipts.id, id))
-    .limit(1);
-  return row ?? null;
-}
-
 export function decryptReceiptPayload(receipt: WebhookReceipt): Buffer | null {
   if (!receipt.encryptedPayload) return null;
   return Buffer.from(decryptSecret(receipt.encryptedPayload), "base64");
@@ -103,18 +92,15 @@ export function decryptReceiptPayload(receipt: WebhookReceipt): Buffer | null {
 /** Claims a `pending` receipt for processing — the WHERE guard against the
  * current status is the processing lease: two workers racing this update
  * can't both succeed, so a receipt is never processed twice concurrently. */
-export async function claimReceiptForProcessing(id: string): Promise<boolean> {
+export async function claimReceiptForProcessing(
+  id: string,
+): Promise<WebhookReceipt | null> {
   const [row] = await db
     .update(espWebhookReceipts)
     .set({ status: "processing" })
-    .where(
-      and(
-        eq(espWebhookReceipts.id, id),
-        inArray(espWebhookReceipts.status, ["pending"]),
-      ),
-    )
+    .where(and(eq(espWebhookReceipts.id, id), eq(espWebhookReceipts.status, "pending")))
     .returning();
-  return Boolean(row);
+  return row ?? null;
 }
 
 /** `dropPayload` purges the raw payload right away instead of waiting for

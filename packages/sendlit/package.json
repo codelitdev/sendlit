@@ -46,7 +46,6 @@
   },
   "scripts": {
     "test": "bun test --parallel --timeout 20000 src",
-    "clean": "rimraf dist/",
     "build": "tsup && node -e \"require('fs').copyFileSync('dist/index.d.ts', 'dist/index.d.mts')\"",
     "prepublishOnly": "bun run build",
     "dev": "tsup --watch",
@@ -60,7 +59,6 @@
     "@sendlit/api-contract": "workspace:*",
     "@sendlit/test-utils": "workspace:*",
     "@types/node": "^22.20.0",
-    "rimraf": "^4.4.1",
     "tsup": "6.6.0",
     "typescript": "5.9.3"
   }

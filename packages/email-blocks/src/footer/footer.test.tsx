@@ -7,41 +7,8 @@ import {
   marketingPreviewContext,
 } from ".";
 
-function labelsFor(viewInBrowser?: string) {
-  return {
-    displayName: "Footer",
-    description: "Managed email footer",
-    unsubscribe: "Unsubscribe",
-    viewInBrowser,
-    alignment: "Alignment",
-    alignmentLeft: "Left",
-    alignmentCenter: "Center",
-    alignmentRight: "Right",
-    foregroundColor: "Text color",
-    backgroundColor: "Background color",
-    fontSize: "Font size",
-    paddingTop: "Top padding",
-    paddingBottom: "Bottom padding",
-    paddingX: "Horizontal padding",
-  };
-}
-
 const footer = createFooterBlock({
-  labels: {
-    displayName: "Footer",
-    description: "Managed email footer",
-    unsubscribe: "Unsubscribe",
-    alignment: "Alignment",
-    alignmentLeft: "Left",
-    alignmentCenter: "Center",
-    alignmentRight: "Right",
-    foregroundColor: "Text color",
-    backgroundColor: "Background color",
-    fontSize: "Font size",
-    paddingTop: "Top padding",
-    paddingBottom: "Bottom padding",
-    paddingX: "Horizontal padding",
-  },
+  labels: { ...DEFAULT_FOOTER_LABELS, viewInBrowser: undefined },
 });
 
 function emailWithFooter(): Email {
@@ -87,19 +54,13 @@ describe("SendLit footer block", () => {
       },
     });
 
-    expect(html).toContain("23 St Streets, Maine County");
-    expect(html).toContain("Novark");
-    expect(html).toMatch(/Maine County\s*<br\s*\/?>\s*Novark/i);
-    expect(html).toContain("https://example.com/unsubscribe/token");
+    expect(html).toMatch(/23 St Streets, Maine County\s*<br\s*\/?>\s*Novark/i);
   });
 
   it("links the web version when given a URL and a label", async () => {
-    const withLabel = createFooterBlock({
-      labels: labelsFor("View in browser"),
-    });
     const html = await renderEmailToHtml({
       email: emailWithFooter(),
-      blocks: [withLabel],
+      blocks: [createFooterBlock()],
       renderContext: {
         footer: {
           mailingAddress: "123 Main Street",

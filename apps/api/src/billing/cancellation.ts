@@ -46,7 +46,7 @@ function mapCancellationError(error: unknown): Error {
   }
 }
 
-async function payerFor(userId: string) {
+export async function payerFor(userId: string) {
   const [payer] = await db
     .select({ id: user.id, email: user.email, name: user.name })
     .from(user)
@@ -56,7 +56,7 @@ async function payerFor(userId: string) {
   return { id: payer.id, email: payer.email, name: payer.name || payer.email };
 }
 
-function assertCloud() {
+export function assertCloud() {
   let cloud = false;
   try {
     cloud = readBillingConfig().deploymentMode === "cloud";

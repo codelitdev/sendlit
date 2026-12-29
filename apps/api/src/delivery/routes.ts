@@ -29,7 +29,7 @@ function serializeSettings(
 const impl = s.router(contract.delivery, {
   sendingOptions: async ({ req }) => {
     const items = await listSendingOptions((req as any).teamId);
-    return { status: 200, body: { items: items as any } };
+    return { status: 200, body: { items } };
   },
   getSettings: async ({ req }) => {
     const view = await getTeamDeliverySettingView((req as any).teamId);

@@ -26,18 +26,27 @@ beforeEach(async () => {
   await truncateAll(tdb);
 });
 
+/** Seeds a team and connects its default ESP to provider feedback. */
+async function seedConnection(
+  input: Partial<Parameters<typeof upsertFeedbackConnection>[0]>,
+) {
+  const { team } = await seedTeamAndContact(tdb);
+  const [esp] = await tdb
+    .select()
+    .from(espConfigs)
+    .where(eq(espConfigs.teamId, team.id));
+  const connection = await upsertFeedbackConnection({
+    teamId: team.id,
+    espConfigId: esp.id,
+    provider: "postmark",
+    ...input,
+  });
+  return { team, esp, connection };
+}
+
 describe("processWebhookReceipt (integration)", () => {
   it("normalizes a Postmark hard bounce into a canonical event, projection update, and suppression", async () => {
-    const { team } = await seedTeamAndContact(tdb);
-    const [esp] = await tdb
-      .select()
-      .from(espConfigs)
-      .where(eq(espConfigs.teamId, team.id));
-
-    const connection = await upsertFeedbackConnection({
-      teamId: team.id,
-      espConfigId: esp.id,
-      provider: "postmark",
+    const { team, esp, connection } = await seedConnection({
       credential: "hook-secret",
     });
 
@@ -111,14 +120,7 @@ describe("processWebhookReceipt (integration)", () => {
   });
 
   it("does not suppress on an unknown event type or unmatched recipient", async () => {
-    const { team } = await seedTeamAndContact(tdb);
-    const [esp] = await tdb
-      .select()
-      .from(espConfigs)
-      .where(eq(espConfigs.teamId, team.id));
-    const connection = await upsertFeedbackConnection({
-      teamId: team.id,
-      espConfigId: esp.id,
+    const { team, connection } = await seedConnection({
       provider: "resend",
       credential: "whsec_test",
     });
@@ -155,14 +157,7 @@ describe("processWebhookReceipt (integration)", () => {
 
   describe("Amazon SES", () => {
     async function seedSes() {
-      const { team } = await seedTeamAndContact(tdb);
-      const [esp] = await tdb
-        .select()
-        .from(espConfigs)
-        .where(eq(espConfigs.teamId, team.id));
-      const connection = await upsertFeedbackConnection({
-        teamId: team.id,
-        espConfigId: esp.id,
+      const { team, esp, connection } = await seedConnection({
         provider: "ses",
         expectedTopicArn: TEST_TOPIC_ARN,
       });

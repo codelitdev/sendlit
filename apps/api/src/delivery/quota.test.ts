@@ -22,7 +22,7 @@ const {
   getOrganizationQuotaUsage,
   getTeamQuotaUsage,
   releaseQuotaForOutbound,
-  reserveOrganizationQuotaForOutbound,
+  reserveOrganizationQuota,
 } = await import("./quota");
 type TestDb = import("../test/db").TestDb;
 
@@ -77,10 +77,12 @@ async function reserveOne(ctx: Awaited<ReturnType<typeof setup>>) {
       rfcMessageId: `<${crypto.randomUUID()}@example.com>`,
     })
     .returning();
-  await reserveOrganizationQuotaForOutbound({
-    outboundMessageId: outbound.id,
-    grantId: ctx.grant.id,
-  });
+  await db.transaction((tx) =>
+    reserveOrganizationQuota(tx, {
+      outboundMessageId: outbound.id,
+      grantId: ctx.grant.id,
+    }),
+  );
   return outbound;
 }
 

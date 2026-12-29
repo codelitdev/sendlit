@@ -35,7 +35,7 @@ const {
   chargeOrganizationQuotaForTests,
   getOrganizationQuotaUsage,
   refundOrganizationQuotaForTests,
-  reserveOrganizationQuotaForOutbound,
+  reserveOrganizationQuota,
 } = await import("../delivery/quota");
 const { createOrganizationEspConfig } = await import("../settings/esp/queries");
 const { createTeam } = await import("../team/queries");
@@ -247,10 +247,12 @@ describe("organizations", () => {
         rfcMessageId: `<${crypto.randomUUID()}@example.com>`,
       })
       .returning();
-    await reserveOrganizationQuotaForOutbound({
-      outboundMessageId: outbound.id,
-      grantId: grantBeforeCancel.id,
-    });
+    await db.transaction((tx) =>
+      reserveOrganizationQuota(tx, {
+        outboundMessageId: outbound.id,
+        grantId: grantBeforeCancel.id,
+      }),
+    );
     const [pausedSequence] = await tdb
       .insert(sequences)
       .values({

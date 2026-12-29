@@ -88,7 +88,7 @@ describe("resolveAuth", () => {
     const authDeps = deps({ authenticateBearer: vi.fn(async () => null) });
 
     await expect(
-      resolveAuth({ authorization: "Bearer expired" }, authDeps),
+      resolveAuth({ headers: { authorization: "Bearer expired" } }, authDeps),
     ).resolves.toEqual({ status: "invalid_token" });
     expect(authDeps.getApiKeyBySecret).not.toHaveBeenCalled();
     expect(authDeps.resolveSession).not.toHaveBeenCalled();
@@ -96,9 +96,9 @@ describe("resolveAuth", () => {
 
   it("rejects more than one credential as ambiguous without checking any", async () => {
     const cases = [
-      { authorization: "Bearer token", apiKeyHeader: "api-key" },
+      { headers: { authorization: "Bearer token" }, apiKeyHeader: "api-key" },
       { apiKeyHeader: "api-key", headers: { cookie: "sendlit.session_token=s" } },
-      { authorization: "Bearer token", headers: { cookie: "sendlit.session_token=s" } },
+      { headers: { authorization: "Bearer token", cookie: "sendlit.session_token=s" } },
       { apiKeyHeader: "api-key", bodyApiKey: "other-key" },
       { apiKeyHeader: "api-key", headers: { "x-api-key": "api-key" } },
     ];
@@ -117,7 +117,7 @@ describe("resolveAuth", () => {
     const authDeps = deps();
     await expect(
       resolveAuth(
-        { authorization: "Basic dXNlcjpwYXNz", apiKeyHeader: "api-key" },
+        { headers: { authorization: "Basic dXNlcjpwYXNz" }, apiKeyHeader: "api-key" },
         authDeps,
       ),
     ).resolves.toEqual({ status: "invalid_token" });
@@ -129,8 +129,10 @@ describe("resolveAuth", () => {
     await expect(
       resolveAuth(
         {
-          authorization: "Bearer better-auth-token",
-          headers: { cookie: "sendlit.session_token=s" },
+          headers: {
+            authorization: "Bearer better-auth-token",
+            cookie: "sendlit.session_token=s",
+          },
           transport: "mcp",
         },
         authDeps,
@@ -149,7 +151,7 @@ describe("resolveAuth", () => {
     const authDeps = deps();
 
     await expect(
-      resolveAuth({ authorization: "Bearer better-auth-token" }, authDeps),
+      resolveAuth({ headers: { authorization: "Bearer better-auth-token" } }, authDeps),
     ).resolves.toMatchObject({
       status: "authenticated",
       kind: "oauth",
@@ -171,7 +173,7 @@ describe("resolveAuth", () => {
     });
 
     await expect(
-      resolveAuth({ authorization: "Bearer token" }, authDeps),
+      resolveAuth({ headers: { authorization: "Bearer token" } }, authDeps),
     ).resolves.toMatchObject({
       status: "authenticated",
       kind: "oauth",
@@ -188,7 +190,10 @@ describe("resolveAuth", () => {
       })),
     });
 
-    const result = await resolveAuth({ authorization: "Bearer token" }, authDeps);
+    const result = await resolveAuth(
+      { headers: { authorization: "Bearer token" } },
+      authDeps,
+    );
     expect(result).toMatchObject({
       status: "authenticated",
       kind: "oauth",
@@ -229,7 +234,10 @@ describe("resolveAuth", () => {
     });
 
     await expect(
-      resolveAuth({ authorization: "Bearer sl_org_live_example" }, authDeps),
+      resolveAuth(
+        { headers: { authorization: "Bearer sl_org_live_example" } },
+        authDeps,
+      ),
     ).resolves.toMatchObject({
       status: "authenticated",
       kind: "organization_key",

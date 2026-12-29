@@ -204,7 +204,7 @@ export default function ContactDetailPage({
             onNewFieldChange={setNewCustomField}
           />
 
-          <ConsentHistoryCard contactId={contactId} refreshKey={contact?.subscribed} />
+          <ConsentHistoryCard contactId={contactId} refreshKey={contact.subscribed} />
 
           <ContactEventsCard contactId={contactId} />
 

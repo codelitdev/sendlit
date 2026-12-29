@@ -23,23 +23,30 @@ beforeEach(async () => {
   await truncateAll(tdb);
 });
 
+/** A campaign send from a new team, without its submission key. */
+async function campaignInput() {
+  const { team } = await seedTeamAndContact(tdb);
+  const [esp] = await tdb
+    .select()
+    .from(espConfigs)
+    .where(eq(espConfigs.teamId, team.id));
+  return {
+    teamId: team.id,
+    deliverySourceType: "team" as const,
+    espConfigId: esp.id,
+    espGrantId: null,
+    provider: esp.provider,
+    sourceType: "campaign" as const,
+    recipientEmail: "reader@example.com",
+    normalizedRecipient: "reader@example.com",
+  };
+}
+
 describe("outbound submission idempotency", () => {
   it("reuses the ledger row and RFC Message-ID across a campaign retry", async () => {
-    const { team } = await seedTeamAndContact(tdb);
-    const [esp] = await tdb
-      .select()
-      .from(espConfigs)
-      .where(eq(espConfigs.teamId, team.id));
     const input = {
-      teamId: team.id,
-      deliverySourceType: "team" as const,
-      espConfigId: esp.id,
-      espGrantId: null,
-      provider: esp.provider,
-      sourceType: "campaign" as const,
+      ...(await campaignInput()),
       submissionKey: "campaign:ongoing-1:email-1",
-      recipientEmail: "reader@example.com",
-      normalizedRecipient: "reader@example.com",
     };
 
     const first = await createPinnedOutboundMessage(input);
@@ -56,21 +63,7 @@ describe("outbound submission idempotency", () => {
   });
 
   it("does not share ledger rows between distinct submissions", async () => {
-    const { team } = await seedTeamAndContact(tdb);
-    const [esp] = await tdb
-      .select()
-      .from(espConfigs)
-      .where(eq(espConfigs.teamId, team.id));
-    const base = {
-      teamId: team.id,
-      deliverySourceType: "team" as const,
-      espConfigId: esp.id,
-      espGrantId: null,
-      provider: esp.provider,
-      sourceType: "campaign" as const,
-      recipientEmail: "reader@example.com",
-      normalizedRecipient: "reader@example.com",
-    };
+    const base = await campaignInput();
 
     const first = await createPinnedOutboundMessage({
       ...base,

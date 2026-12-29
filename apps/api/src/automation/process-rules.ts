@@ -16,8 +16,7 @@ import {
 } from "./queries";
 
 /**
- * Ported from `courselit/apps/queue/src/domain/process-rules.ts`. Only handles
- * `DATE_OCCURRED` rules (used to schedule broadcasts). Tag/subscriber based
+ * Only handles `DATE_OCCURRED` rules (used to schedule broadcasts). Tag/subscriber based
  * triggers are handled immediately by `automation/fire-event.ts` instead of
  * being polled here.
  *

@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import type { BounceClass, DeliveryEventType } from "../../config/constants";
-import { headerString } from "./header-utils";
+import { headerString, parsePayload } from "./header-utils";
 import type { NormalizedCanonicalEvent, SyncProviderAdapter } from "./types";
 
 /**
@@ -17,8 +17,6 @@ const SIGNATURE_HEADER = "x-twilio-email-event-webhook-signature";
 const TIMESTAMP_HEADER = "x-twilio-email-event-webhook-timestamp";
 
 function toPublicKey(base64Der: string): crypto.KeyObject {
-  // SendGrid presents the key as single-line base64 DER; PEM-wrapping it is
-  // how their library feeds it to OpenSSL.
   const pem = `-----BEGIN PUBLIC KEY-----\n${base64Der}\n-----END PUBLIC KEY-----\n`;
   return crypto.createPublicKey({ key: pem, format: "pem" });
 }
@@ -70,10 +68,6 @@ function classifyBounce(event: any): {
   return { eventType: "hard_bounce", bounceClass: "permanent" };
 }
 
-function parsePayload(rawBody: Buffer): any {
-  return JSON.parse(rawBody.toString("utf8"));
-}
-
 export const sendgridAdapter: SyncProviderAdapter = {
   provider: "sendgrid",
   verify({ rawBody, headers, credential, previousCredential }) {
@@ -81,8 +75,8 @@ export const sendgridAdapter: SyncProviderAdapter = {
     const timestamp = headerString(headers, TIMESTAMP_HEADER);
     const valid =
       verifySignature(credential, rawBody, signature, timestamp) ||
-      (Boolean(previousCredential) &&
-        verifySignature(previousCredential!, rawBody, signature, timestamp));
+      (previousCredential !== undefined &&
+        verifySignature(previousCredential, rawBody, signature, timestamp));
     // SendGrid has no per-batch request id header; event-level
     // `sg_event_id` idempotency (below) is the dedup key.
     return { valid, providerRequestId: null };
@@ -97,7 +91,6 @@ export const sendgridAdapter: SyncProviderAdapter = {
 
   normalize(rawBody): NormalizedCanonicalEvent[] {
     const events = parsePayload(rawBody);
-    if (!Array.isArray(events)) return [];
 
     return events.map((event: any): NormalizedCanonicalEvent => {
       const name = String(event.event ?? "");
@@ -130,7 +123,6 @@ export const sendgridAdapter: SyncProviderAdapter = {
         enhancedStatusCode: event.status ?? null,
         reason: event.reason ?? null,
         occurredAt,
-        metadata: {},
       };
     });
   },

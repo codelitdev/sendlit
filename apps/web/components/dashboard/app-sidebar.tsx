@@ -151,10 +151,7 @@ export function AppSidebar({
 
   useEffect(() => {
     const onOrganizationChanged = (event: Event) => {
-      const nextOrganizationId = (event as CustomEvent<string>).detail;
-      if (typeof nextOrganizationId === "string" && nextOrganizationId) {
-        setOrganizationId(nextOrganizationId);
-      }
+      setOrganizationId((event as CustomEvent<string>).detail);
     };
     window.addEventListener(ORGANIZATION_CONTEXT_CHANGED, onOrganizationChanged);
     return () =>

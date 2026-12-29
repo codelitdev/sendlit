@@ -3,6 +3,7 @@ import { createExpressEndpoints, initServer } from "@ts-rest/express";
 import { and, desc, eq } from "drizzle-orm";
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
+import { billingMutationOrigin, ensureCsrfCookie } from "../auth/csrf";
 import { requireAuth } from "../auth/middleware";
 import { db } from "../db/client";
 import {
@@ -41,9 +42,7 @@ import { createOrganizationPortal } from "./portal";
 import {
   type BillingAction,
   billingGrantFromToken,
-  billingMutationOrigin,
   consumeNewOrganizationCheckoutToken,
-  ensureCsrfCookie,
   issueBillingActionToken,
   readBillingActionToken,
 } from "./security";
@@ -51,10 +50,14 @@ import { usageForOrganization } from "./usage";
 
 const router = Router();
 const s = initServer();
+type PublicOffer = Omit<
+  BillingOffer,
+  "catalogRevision" | "provider" | "providerProductId"
+>;
 let publicCatalogCache: {
   revision: number;
   expiresAt: number;
-  offers: ReturnType<typeof readBillingConfig>["offers"];
+  offers: PublicOffer[];
   checkoutAvailable: boolean;
 } | null = null;
 
@@ -66,7 +69,7 @@ const catalogLimiter = rateLimit({
   message: { error: "too_many_requests" },
 });
 
-function billingError(error: BillingCheckoutError) {
+function billingError(error: BillingCheckoutError | BillingPlanChangeError) {
   return {
     status: error.status,
     body: { error: error.code, ...error.details },
@@ -83,13 +86,6 @@ function cancellationError(error: unknown) {
 
 /** How long the dashboard shows that a plan change's payment failed. */
 const FAILED_PLAN_CHANGE_NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
-
-function planChangeError(error: BillingPlanChangeError) {
-  return {
-    status: error.status,
-    body: { error: error.code, ...error.details },
-  } as any;
-}
 
 async function authorizeOrganization(req: any, publicId: string) {
   if (!req.userId || !["session", "oauth"].includes(req.authKind)) {
@@ -152,7 +148,7 @@ const impl = s.router(contract.billing, {
   catalog: async ({ req }: { req: any }) => {
     try {
       const config = readBillingConfig();
-      let offers = config.offers;
+      let offers: PublicOffer[] = [];
       let activeRevision = config.catalogRevision;
       let checkoutAvailable = false;
       if (config.deploymentMode === "cloud") {
@@ -172,13 +168,10 @@ const impl = s.router(contract.billing, {
             );
             return {
               catalogKey: offer.key as BillingOffer["catalogKey"],
-              catalogRevision: active.revision,
               plan: offer.plan as PaidPlan,
               interval: offer.interval as "month" | "year",
               currency: offer.currency,
               amountMinor: offer.amountMinor,
-              provider: configured?.provider ?? config.checkoutProvider ?? "",
-              providerProductId: configured?.providerProductId ?? "",
               trialDays: configured?.trialDays ?? offer.displayTrialDays,
             };
           });
@@ -195,23 +188,12 @@ const impl = s.router(contract.billing, {
       const etag = `W/"billing-${activeRevision ?? "oss"}"`;
       req.res?.setHeader?.("Cache-Control", "public, max-age=300");
       req.res?.setHeader?.("ETag", etag);
-      if (req.headers?.["if-none-match"] === etag)
-        return { status: 304, body: undefined } as any;
       return {
         status: 200,
         body: {
           catalogRevision: activeRevision,
           currency: offers[0]?.currency ?? config.currency,
-          offers: offers.map(
-            ({ catalogKey, plan, interval, currency, amountMinor, trialDays }) => ({
-              catalogKey,
-              plan,
-              interval,
-              currency,
-              amountMinor,
-              trialDays,
-            }),
-          ),
+          offers,
           plans: paidPlans.map((plan) => {
             const policy = planPolicies[plan];
             return {
@@ -462,7 +444,6 @@ const impl = s.router(contract.billing, {
         plan: body.plan,
         interval: body.interval,
         catalogRevision: body.catalogRevision,
-        idempotencyKey: body.idempotencyKey,
         discountCodes: body.discountCodes,
         expectedAmountDueMinor: body.expectedAmountDueMinor,
         grant,
@@ -480,7 +461,7 @@ const impl = s.router(contract.billing, {
     } catch (error) {
       if (error instanceof BillingPlanChangeError) {
         recordBillingMetric("billing.plan_change.refused", { error_code: error.code });
-        return planChangeError(error);
+        return billingError(error);
       }
       throw error;
     }
@@ -510,7 +491,7 @@ const impl = s.router(contract.billing, {
       });
       return { status: 200, body: quote } as any;
     } catch (error) {
-      if (error instanceof BillingPlanChangeError) return planChangeError(error);
+      if (error instanceof BillingPlanChangeError) return billingError(error);
       throw error;
     }
   },
@@ -533,7 +514,7 @@ const impl = s.router(contract.billing, {
       });
       return { status: 200, body: result } as any;
     } catch (error) {
-      if (error instanceof BillingPlanChangeError) return planChangeError(error);
+      if (error instanceof BillingPlanChangeError) return billingError(error);
       throw error;
     }
   },

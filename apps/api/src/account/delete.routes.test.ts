@@ -50,6 +50,7 @@ const { requestApp } = await import("../test/http");
 const { addOrganizationMemberByEmail, createOrganization, ensureDefaultOrganization } =
   await import("../organization/queries");
 const { resolveAuth } = await import("../auth/resolve-auth");
+const { getUser } = await import("../user/queries");
 const { default: accountRoutes } = await import("./routes");
 
 const tdb = db as unknown as TestDb;
@@ -442,16 +443,31 @@ describe("POST /account/deletion", () => {
     authState.userId = owner.id;
     await deleteRequest({ email: owner.email, code: "123456" });
 
-    const resolved = await resolveAuth(
-      { headers: { cookie: "sendlit.session_token=whatever" } },
-      {
-        resolveSession: async () => ({
-          status: "authenticated",
-          identity: { method: "session", subject: owner.id },
-        }),
-      } as any,
-    ).catch(() => ({ status: "unauthorized" }));
-    expect(resolved.status).not.toBe("authenticated");
+    const dependencies = {
+      getUser,
+      // Always finds one, so only the deleted-account check can refuse.
+      ensureDefaultOrganization: async () => ({}),
+      resolveSession: async () => ({
+        status: "authenticated",
+        identity: { method: "session", subject: owner.id },
+      }),
+      authenticateBearer: async () => ({
+        identity: {
+          method: "oauth",
+          subject: owner.id,
+          clientId: "client",
+          scopes: [],
+        },
+      }),
+    } as any;
+    for (const headers of [
+      { cookie: `${realAuth.SESSION_COOKIE_NAME}=whatever` },
+      { authorization: "Bearer oauth-token" },
+    ]) {
+      expect(await resolveAuth({ headers }, dependencies)).toEqual({
+        status: "unauthorized",
+      });
+    }
     expect(await ensureDefaultOrganization(owner.id)).toBeNull();
   });
 

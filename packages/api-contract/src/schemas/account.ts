@@ -2,9 +2,12 @@ import { z } from "zod";
 import { organizationRoleSchema } from "./organizations";
 
 export const accountDeletionBlockerSchema = z.enum([
+  /** A paid subscription is running on an organization that would be deleted. */
   "active_subscription_exists",
   "billing_checkout_pending",
+  /** They are the last owner and other people are still members. */
   "last_organization_owner",
+  /** They pay for a running subscription of an organization they would leave. */
   "billing_manager_required",
 ]);
 

@@ -1,29 +1,17 @@
 import { useEffect, useState } from "react";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
 
 interface SettingsSwitchProps {
   label: string;
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
-  defaultChecked?: boolean;
-  tooltip?: string;
-  className?: string;
 }
 
 export function SettingsSwitch({
   label,
   checked,
   onCheckedChange,
-  tooltip,
-  className = "",
 }: SettingsSwitchProps) {
   const [localChecked, setLocalChecked] = useState<boolean>(checked);
 
@@ -38,7 +26,7 @@ export function SettingsSwitch({
   };
 
   return (
-    <div className={cn("flex items-center justify-between", className)}>
+    <div className="flex items-center justify-between">
       <div className="flex items-center gap-1">
         <Label
           htmlFor={`switch-${label.replace(/\s+/g, "-").toLowerCase()}`}
@@ -46,20 +34,6 @@ export function SettingsSwitch({
         >
           {label}
         </Label>
-        {tooltip && (
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <div className="rounded-full bg-muted text-muted-foreground w-4 h-4 flex items-center justify-center text-xs cursor-help">
-                  ?
-                </div>
-              </TooltipTrigger>
-              <TooltipContent>
-                <p className="text-xs">{tooltip}</p>
-              </TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-        )}
       </div>
       <Switch
         id={`switch-${label.replace(/\s+/g, "-").toLowerCase()}`}

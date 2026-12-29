@@ -1,6 +1,9 @@
+import { randomUUID } from "node:crypto";
 import {
   type ContactImportStatus,
   type CustomFields,
+  type ImportContactRow,
+  type ImportContactsResult,
   normalizeImportStatus,
 } from "@sendlit/api-contract";
 import { and, count, eq, inArray } from "drizzle-orm";
@@ -15,7 +18,6 @@ import {
   getActiveSuppressionReasons,
 } from "../delivery-feedback/suppression-queries";
 import { captureEvent } from "../observability";
-import { generateUniqueId } from "../utils/id";
 import { recordConsentEvents } from "./consent";
 import type { ConsentContext } from "./consent-context";
 import {
@@ -34,34 +36,7 @@ export class ImportError extends Error {
   }
 }
 
-export interface ImportContactRow {
-  email: string;
-  name?: string;
-  tags?: string[];
-  status?: string;
-  createdAt?: string;
-  optedInAt?: string;
-  customFields?: CustomFields;
-  row?: number;
-}
-
-export type ImportSkipReason =
-  | "invalid_email"
-  | "duplicate"
-  | "pending_confirmation"
-  | "unknown_status"
-  | "plan_limit_reached";
-
-export interface ImportContactsResult {
-  importId: string;
-  /** Every row that wasn't skipped, with the contact it created or matched. */
-  contacts: { row?: number; email: string; contactId: string }[];
-  created: number;
-  updated: number;
-  unchanged: number;
-  suppressed: number;
-  skipped: { row?: number; email: string; reason: ImportSkipReason }[];
-}
+type ImportSkipReason = ImportContactsResult["skipped"][number]["reason"];
 
 interface PreparedRow {
   row?: number;
@@ -299,7 +274,7 @@ export async function importContacts({
       tags: row.tags,
       customFields: row.customFields ?? {},
       subscribed,
-      unsubscribeToken: generateUniqueId(),
+      unsubscribeToken: randomUUID(),
       ...(row.createdAt && { createdAt: row.createdAt }),
     });
   }
