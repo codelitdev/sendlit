@@ -1,5 +1,12 @@
 # @sendlit/email-editor
 
+## 0.3.2
+
+### Patch Changes
+
+- 4bc6404: A new image lines up with the email's text instead of touching the edge, and Style mode has a Side Padding setting for it. Images already in emails keep their layout. The editor shows that an image is loading until it arrives. A block's `defaultSettings` now receives the email's style.
+- 3e0db72: The image block no longer opens a browser prompt for the image's address. Without an `uploader` it has an inline URL field.
+
 ## 0.3.1
 
 ### Patch Changes
