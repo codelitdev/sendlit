@@ -47,10 +47,9 @@ describe("send rate limit", () => {
       // resume late and land next to the following one.)
       expect(sentAt.at(-1)!).toBeGreaterThanOrEqual(9 * 50 - 15);
       expect(sentAt.filter((at) => at < 100).length).toBeLessThanOrEqual(2);
-      // A different ESP has its own budget.
-      const other = Date.now();
-      await waitForSendSlot(`test-${crypto.randomUUID()}`, rate);
-      expect(Date.now() - other).toBeLessThan(40);
+      // A different ESP has its own budget: sharing one would defer this send.
+      await waitForSendSlot(esp, 0.1);
+      await waitForSendSlot(`test-${crypto.randomUUID()}`, 0.1, { maxWaitMs: 1000 });
     },
   );
 
