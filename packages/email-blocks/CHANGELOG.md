@@ -1,5 +1,13 @@
 # @sendlit/email-blocks
 
+## 0.8.1
+
+### Patch Changes
+
+- Updated dependencies [4bc6404]
+- Updated dependencies [3e0db72]
+  - @sendlit/email-editor@0.3.2
+
 ## 0.8.0
 
 ### Minor Changes
