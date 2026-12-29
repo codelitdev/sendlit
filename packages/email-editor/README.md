@@ -146,7 +146,7 @@ const blocks = [Text, Link, Image.configure({ uploader: MyUploader })];
 
 A block is an object with a `block` component (how it looks), a `settings`
 component (its form in Style mode), `metadata` (name, label and icon) and
-`defaultSettings`. It can also have a `quickEdit` component with the few fields
+`defaultSettings` (called with the email's style). It can also have a `quickEdit` component with the few fields
 worth changing while writing, shown in a small popover. Writing paragraph by
 paragraph only works with the built-in `text` block; without it, every block
 is added from the menu and edited through its settings.

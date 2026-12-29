@@ -8,6 +8,8 @@ if (!GlobalRegistrator.isRegistered)
 const { cleanup, fireEvent, render, screen } = await import("@testing-library/react");
 const { ImageQuickEdit } = await import("./quick-edit");
 const { ImageSettings } = await import("./settings");
+const { ImageBlock } = await import("./block");
+const { defaultEmail } = await import("../../lib/default-email");
 
 afterEach(() => cleanup());
 // Leave no DOM behind: the email renderer's tests need the real stream globals.
@@ -61,3 +63,42 @@ for (const [name, View] of [
     });
   });
 }
+
+describe("image layout", () => {
+  const padding = (settings: object) =>
+    render(<ImageBlock block={{ blockType: "image", settings } as never} />)
+      .container.querySelector("img")
+      ?.parentElement?.getAttribute("style");
+
+  it("keeps an image saved without side padding full width", () => {
+    // What the block saved before it had side padding.
+    expect(padding({ src: "https://x.test/a.png", padding: "16px" })).toContain(
+      "padding: 0px",
+    );
+  });
+
+  it("indents an image with side padding", () => {
+    expect(padding({ src: "https://x.test/a.png", paddingX: "24px" })).toContain(
+      "0px 24px",
+    );
+  });
+
+  it("shows and changes the side padding in the settings", () => {
+    const updateBlock = mock();
+    render(
+      <ImageSettings
+        block={{ ...block, settings: { ...block.settings, paddingX: "8px" } } as never}
+        style={defaultEmail.style}
+        updateBlock={updateBlock}
+      />,
+    );
+    // Reset puts the image back in line with the text.
+    fireEvent.click(screen.getByLabelText("Reset Side Padding"));
+    expect(updateBlock).toHaveBeenLastCalledWith("b1", {
+      settings: {
+        ...block.settings,
+        paddingX: defaultEmail.style.structure.section.padding?.x,
+      },
+    });
+  });
+});

@@ -249,12 +249,10 @@ export function ImageSettings({
           defaultValue="transparent"
         />
 
+        {/* Unset is 0, as the block renders it. */}
         <SettingsSlider
           label="Padding Top"
-          value={pxToNumber(
-            block.settings.paddingTop || style?.structure.section.padding?.y,
-            16,
-          )}
+          value={pxToNumber(block.settings.paddingTop, 0)}
           onChange={(value) => handleSettingChange("paddingTop", `${value}px`)}
           min={0}
           max={100}
@@ -263,14 +261,20 @@ export function ImageSettings({
 
         <SettingsSlider
           label="Padding Bottom"
-          value={pxToNumber(
-            block.settings.paddingBottom || style?.structure.section.padding?.y,
-            16,
-          )}
+          value={pxToNumber(block.settings.paddingBottom, 0)}
           onChange={(value) => handleSettingChange("paddingBottom", `${value}px`)}
           min={0}
           max={100}
           defaultValue={pxToNumber(style?.structure.section.padding?.y, 16)}
+        />
+
+        <SettingsSlider
+          label="Side Padding"
+          value={pxToNumber(block.settings.paddingX, 0)}
+          onChange={(value) => handleSettingChange("paddingX", `${value}px`)}
+          min={0}
+          max={100}
+          defaultValue={pxToNumber(style?.structure.section.padding?.x, 16)}
         />
       </SettingsSection>
     </div>
