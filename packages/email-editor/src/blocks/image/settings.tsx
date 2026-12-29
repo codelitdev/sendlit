@@ -30,13 +30,6 @@ export function ImageSettings({
     });
   };
 
-  const handleImageUpload = () => {
-    const url = window.prompt("Enter image URL:", block.settings.src || "");
-    if (url !== null) {
-      handleSettingChange("src", url);
-    }
-  };
-
   const handleUploadedImageChange = (image: UploadedImage) => {
     updateBlock(block.id, {
       settings: {
@@ -56,40 +49,6 @@ export function ImageSettings({
   // Get numeric values from settings
   const borderRadius = pxToNumber(block.settings.borderRadius, 0);
   const borderWidth = pxToNumber(block.settings.borderWidth, 0);
-
-  const uploadButton = (
-    <Button
-      type="button"
-      variant="outline"
-      size="icon"
-      onClick={
-        UploaderComponent
-          ? undefined
-          : (event) => {
-              event.preventDefault();
-              handleImageUpload();
-            }
-      }
-      title="Browse for image"
-    >
-      <Upload className="h-4 w-4" />
-    </Button>
-  );
-
-  let uploadControl = uploadButton;
-  if (UploaderComponent) {
-    uploadControl = (
-      <UploaderComponent
-        value={{
-          ...block.settings,
-          src: block.settings.src || "",
-        }}
-        onChange={handleUploadedImageChange}
-      >
-        {uploadButton}
-      </UploaderComponent>
-    );
-  }
 
   // Sample images
   const sampleImages = [
@@ -154,7 +113,24 @@ export function ImageSettings({
             placeholder="https://example.com/image.jpg"
             className="flex-1"
           />
-          {uploadControl}
+          {UploaderComponent && (
+            <UploaderComponent
+              value={{
+                ...block.settings,
+                src: block.settings.src || "",
+              }}
+              onChange={handleUploadedImageChange}
+            >
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                title="Browse for image"
+              >
+                <Upload className="h-4 w-4" />
+              </Button>
+            </UploaderComponent>
+          )}
         </div>
       </div>
 

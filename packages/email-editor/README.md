@@ -128,6 +128,22 @@ import { Image, Link, Text } from "@sendlit/email-editor/blocks";
 <EmailEditor email={email} onChange={setEmail} blocks={[Text, Link, Image]} />;
 ```
 
+The image block asks for an image's URL. To let people upload or pick images instead, give it your own `uploader`. It wraps the block's button and calls `onChange` with the chosen image:
+
+```tsx
+import type { UploaderProps } from "@sendlit/email-editor";
+
+function MyUploader({ children, onChange }: UploaderProps) {
+  return (
+    <MyMediaDialog onSelect={(file) => onChange({ src: file.url, alt: file.alt })}>
+      {children}
+    </MyMediaDialog>
+  );
+}
+
+const blocks = [Text, Link, Image.configure({ uploader: MyUploader })];
+```
+
 A block is an object with a `block` component (how it looks), a `settings`
 component (its form in Style mode), `metadata` (name, label and icon) and
 `defaultSettings`. It can also have a `quickEdit` component with the few fields
