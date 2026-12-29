@@ -67,6 +67,8 @@ const {
   updateSequence,
 } = await import("./queries");
 
+const { processRule } = await import("../automation/process-rules");
+
 const tdb = db as unknown as TestDb;
 
 beforeEach(async () => {
@@ -1219,6 +1221,128 @@ describe("broadcast delete and archive (#147)", () => {
         archived: "include",
       }),
     ).toHaveLength(0);
+  });
+});
+
+describe("rescheduling an active broadcast", () => {
+  const HOUR = 3_600_000;
+
+  /** An active broadcast scheduled for `sendAt`, and a way to change its time. */
+  async function scheduled(sendAt: number) {
+    const { team } = await seedTeamAndContact(tdb);
+    const template = await makeTemplate(team.id);
+    const { id, sequenceId, emails } = await createSequence({
+      teamId: team.id,
+      type: "broadcast",
+      templateId: template.templateId,
+    });
+    await tdb
+      .update(sequenceEmails)
+      .set({ delayInMillis: sendAt })
+      .where(eq(sequenceEmails.sequenceId, id));
+    await tdb.update(sequences).set({ status: "active" }).where(eq(sequences.id, id));
+    const [rule] = await tdb
+      .insert(rules)
+      .values({
+        teamId: team.id,
+        sequenceId: id,
+        event: EventType.DATE_OCCURRED,
+        eventDateInMillis: sendAt,
+      })
+      .returning();
+    const update = (patch: { delayInMillis?: number; content?: Email }) =>
+      updateMailInSequence({
+        teamId: team.id,
+        sequenceId,
+        emailId: emails[0].emailId,
+        ...patch,
+      });
+    const times = async () => {
+      const [email] = await tdb.select().from(sequenceEmails);
+      const [current] = await tdb.select().from(rules);
+      return { email: email.delayInMillis, rule: current?.eventDateInMillis };
+    };
+    return { id, rule, update, times };
+  }
+
+  it("moves its rule, so the scheduler's earlier read of it sends nothing", async () => {
+    const { id, rule, update, times } = await scheduled(Date.now() + HOUR);
+    const friday = Date.now() + 72 * HOUR;
+
+    await update({ delayInMillis: friday });
+    expect(await times()).toEqual({ email: friday, rule: friday });
+
+    await processRule(rule);
+    expect(await tdb.select().from(ongoingSequences)).toHaveLength(0);
+    expect(await times()).toEqual({ email: friday, rule: friday });
+
+    // Sends at the new time once that has come.
+    await update({ delayInMillis: Date.now() - 1_000 });
+    await processRule(rule);
+    const enrolled = await tdb.select().from(ongoingSequences);
+    expect(enrolled.map((row) => row.sequenceId)).toEqual([id]);
+    expect((await times()).rule).toBeUndefined();
+  });
+
+  it("refuses once the send time has passed or its rule is gone", async () => {
+    const sendAt = Date.now() - 1_000;
+    const { update, times } = await scheduled(sendAt);
+
+    await expect(update({ delayInMillis: Date.now() + HOUR })).rejects.toThrow(
+      responses.mail_already_sent,
+    );
+    expect(await times()).toEqual({ email: sendAt, rule: sendAt });
+
+    await tdb.delete(rules);
+    await expect(update({ delayInMillis: Date.now() + HOUR })).rejects.toThrow(
+      responses.mail_already_sent,
+    );
+    expect((await times()).email).toBe(sendAt);
+  });
+
+  it("accepts other edits, and the same time, while its rule is due", async () => {
+    const sendAt = Date.now() - 1_000;
+    const { update, times } = await scheduled(sendAt);
+
+    const result = await update({
+      delayInMillis: sendAt,
+      content: emailWithImage("late-edit"),
+    });
+
+    expect(result?.emails[0].draftContent).toBeTruthy();
+    expect(await times()).toEqual({ email: sendAt, rule: sendAt });
+  });
+
+  it("leaves a sequence's rule alone when an email's delay changes", async () => {
+    const { team } = await seedTeamAndContact(tdb);
+    const template = await makeTemplate(team.id);
+    const created = await createSequence({
+      teamId: team.id,
+      type: "sequence",
+      templateId: template.templateId,
+    });
+    await tdb
+      .update(sequences)
+      .set({ status: "active" })
+      .where(eq(sequences.id, created.id));
+    const [rule] = await tdb
+      .insert(rules)
+      .values({
+        teamId: team.id,
+        sequenceId: created.id,
+        event: EventType.SUBSCRIBER_ADDED,
+      })
+      .returning();
+
+    const updated = await updateMailInSequence({
+      teamId: team.id,
+      sequenceId: created.sequenceId,
+      emailId: created.emails[0].emailId,
+      delayInMillis: HOUR,
+    });
+
+    expect(updated?.emails[0].delayInMillis).toBe(HOUR);
+    expect(await tdb.select().from(rules)).toEqual([rule]);
   });
 });
 

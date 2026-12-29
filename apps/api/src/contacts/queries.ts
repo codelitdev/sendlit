@@ -32,6 +32,7 @@ import {
   buildContactExclusionCondition,
   buildContactFilterCondition,
   type ContactFilterWithAggregator,
+  isStorableDate,
 } from "./segment";
 
 export type Contact = typeof contacts.$inferSelect;
@@ -522,6 +523,21 @@ function scalarValues(value: CustomFieldValue): Array<string | number | boolean>
   return Array.isArray(value) ? value : [value];
 }
 
+const ISO_DATE =
+  /^(\d{4}-\d{2}-\d{2})(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
+
+/** The date an ISO 8601 date or date-time string stands for. Anything else, such
+ * as a ZIP code or "Suite 5", is text even though `Date` can parse it. */
+function isoDate(value: string): Date | null {
+  const day = ISO_DATE.exec(value)?.[1];
+  if (!day) return null;
+  // `Date` rolls an impossible day such as February 30 over to the next month.
+  const midnight = new Date(`${day}T00:00:00Z`);
+  if (!isStorableDate(midnight) || !midnight.toISOString().startsWith(day)) return null;
+  const date = new Date(value);
+  return isStorableDate(date) ? date : null;
+}
+
 function customFieldRow({
   teamId,
   contactId,
@@ -552,8 +568,8 @@ function customFieldRow({
     };
   }
 
-  const date = new Date(value);
-  if (Number.isFinite(date.getTime())) {
+  const date = isoDate(value);
+  if (date) {
     return {
       teamId,
       contactId,
@@ -585,23 +601,16 @@ async function syncContactCustomFieldValues({
   await replaceContactCustomFieldValues(teamId, [{ contactId, customFields }]);
 }
 
+/** Rows per insert, well under Postgres's 65,535 bind parameters a statement. */
+const INDEX_CHUNK = 1_000;
+
 /** Rewrites the searchable custom-field index of many contacts (internal
- * ids) in two statements. */
+ * ids). If that fails, they keep the index they had. */
 export async function replaceContactCustomFieldValues(
   teamId: string,
   entries: { contactId: string; customFields: CustomFields }[],
 ) {
   if (entries.length === 0) return;
-  await db.delete(contactCustomFieldValues).where(
-    and(
-      eq(contactCustomFieldValues.teamId, teamId),
-      inArray(
-        contactCustomFieldValues.contactId,
-        entries.map((entry) => entry.contactId),
-      ),
-    ),
-  );
-
   const rows = entries.flatMap(({ contactId, customFields }) =>
     Object.entries(customFields).flatMap(([key, value]) =>
       scalarValues(value).map((item) =>
@@ -610,9 +619,20 @@ export async function replaceContactCustomFieldValues(
     ),
   );
 
-  if (rows.length) {
-    await db.insert(contactCustomFieldValues).values(rows);
-  }
+  await db.transaction(async (tx) => {
+    await tx.delete(contactCustomFieldValues).where(
+      and(
+        eq(contactCustomFieldValues.teamId, teamId),
+        inArray(
+          contactCustomFieldValues.contactId,
+          entries.map((entry) => entry.contactId),
+        ),
+      ),
+    );
+    for (let i = 0; i < rows.length; i += INDEX_CHUNK) {
+      await tx.insert(contactCustomFieldValues).values(rows.slice(i, i + INDEX_CHUNK));
+    }
+  });
 }
 
 export interface ContactDelivery {

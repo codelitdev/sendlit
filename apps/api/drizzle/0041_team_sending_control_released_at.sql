@@ -1,0 +1,1 @@
+ALTER TABLE "team_sending_controls" ADD COLUMN "released_at" timestamp with time zone;

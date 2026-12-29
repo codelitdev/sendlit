@@ -68,6 +68,7 @@ mock.module("./queries", () => ({
   updateSequence: vi.fn(),
 }));
 
+const { responses } = await import("../config/strings");
 const { requestApp } = await import("../test/http");
 const { default: sequenceRoutes } = await import("./routes");
 
@@ -123,6 +124,23 @@ describe("marketing template route boundary", () => {
 
     expect(response.status).toBe(422);
     expect(response.json<unknown>()).toEqual({ error: "template_not_marketing" });
+  });
+});
+
+describe("PATCH /sequences/:sequenceId/emails/:emailId", () => {
+  it("answers 400 when a broadcast's send time can no longer change", async () => {
+    mocks.updateMailInSequence.mockRejectedValue(
+      new Error(responses.mail_already_sent),
+    );
+
+    const response = await requestApp(app(), "/sequences/seq_1/emails/eml_1", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ delayInMillis: 1_800_000_000_000 }),
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.json<unknown>()).toEqual({ error: responses.mail_already_sent });
   });
 });
 

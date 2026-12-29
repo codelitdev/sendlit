@@ -87,6 +87,56 @@ describe("enrollContactsInOngoingSequence", () => {
   });
 });
 
+describe("enrollContactsInOngoingSequence at scale", () => {
+  async function seedLargeBroadcast(count: number) {
+    const { team } = await seedTeamAndContact(tdb);
+    const { sequenceRow } = await seedSequence(tdb, {
+      teamId: team.id,
+      type: "broadcast",
+      emails: [{ emailId: "email_e1" }],
+    });
+    const contactIds: string[] = [];
+    for (let i = 0; i < count; i += 1_000) {
+      const rows = await tdb
+        .insert(contacts)
+        .values(
+          Array.from({ length: Math.min(1_000, count - i) }, (_, j) => ({
+            teamId: team.id,
+            email: `reader-${i + j}@example.com`,
+            unsubscribeToken: crypto.randomUUID(),
+          })),
+        )
+        .returning({ id: contacts.id });
+      contactIds.push(...rows.map((row) => row.id));
+    }
+    return { teamId: team.id, sequenceId: sequenceRow.id, contactIds };
+  }
+  const enrolled = () => tdb.$count(ongoingSequences);
+
+  it("enrolls more contacts than fit in one insert, and a retry adds none", async () => {
+    const broadcast = await seedLargeBroadcast(11_000);
+
+    await enrollContactsInOngoingSequence(broadcast);
+    expect(await enrolled()).toBe(11_000);
+
+    await enrollContactsInOngoingSequence(broadcast);
+    expect(await enrolled()).toBe(11_000);
+  }, 60_000);
+
+  it("enrolls nobody when a later chunk fails", async () => {
+    const broadcast = await seedLargeBroadcast(1_000);
+
+    await expect(
+      enrollContactsInOngoingSequence({
+        ...broadcast,
+        contactIds: [...broadcast.contactIds, crypto.randomUUID()],
+      }),
+    ).rejects.toThrow();
+
+    expect(await enrolled()).toBe(0);
+  });
+});
+
 describe("getDueOngoingSequences", () => {
   it("returns only rows that are due and under the bounce limit", async () => {
     const { team } = await seedTeamAndContact(tdb);

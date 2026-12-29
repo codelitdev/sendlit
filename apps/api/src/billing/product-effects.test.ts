@@ -204,6 +204,58 @@ describe("SendLit projection effects", () => {
     expect(claim?.checkoutAttemptId).not.toBe(first.id);
   });
 
+  it("keeps the trial when the same checkout is started again", async () => {
+    const { userId, organization } = await pendingOrganization();
+    const provider = await fakeProvider();
+    const first = await checkout(userId, organization.id);
+    expect((await checkout(userId, organization.id)).id).toBe(first.id);
+
+    // Coming back after the checkout expired.
+    await tdb
+      .update(billingCheckoutAttempts)
+      .set({ expiresAt: new Date(Date.now() - 1000) });
+    await getBillingEngine().runDeadlineBatch();
+    await checkout(userId, organization.id);
+    expect(provider.lastCreateCheckoutInput?.trialDays).toBe(14);
+
+    const attempts = await tdb.select().from(billingCheckoutAttempts);
+    expect(attempts).toMatchObject([{ id: first.id, status: "open", trialDays: 14 }]);
+    expect(await tdb.select().from(trialClaims)).toMatchObject([
+      { status: "reserved", checkoutAttemptId: first.id },
+    ]);
+  });
+
+  it("gives no second trial to another organization or after redemption", async () => {
+    const { userId, organization } = await pendingOrganization();
+    const first = await checkout(userId, organization.id);
+    const [other] = await tdb
+      .insert(organizations)
+      .values({ name: "Second org", status: "active" })
+      .returning();
+    await tdb
+      .insert(organizationMembers)
+      .values({ organizationId: other!.id, userId, role: "owner" });
+    expect((await checkout(userId, other!.id)).trialDays).toBe(0);
+
+    await payAndDeliverWebhook(first.providerCheckoutSessionId!);
+    expect(await tdb.select().from(trialClaims)).toMatchObject([
+      { status: "redeemed", checkoutAttemptId: first.id },
+    ]);
+    expect((await checkout(userId, other!.id)).trialDays).toBe(0);
+  });
+
+  it("redeems the claim when an earlier attempt with the trial is paid late", async () => {
+    const { userId, organization } = await pendingOrganization();
+    const first = await checkout(userId, organization.id);
+    await tdb.update(trialClaims).set({ checkoutAttemptId: crypto.randomUUID() });
+
+    await payAndDeliverWebhook(first.providerCheckoutSessionId!);
+
+    expect(await tdb.select().from(trialClaims)).toMatchObject([
+      { status: "redeemed", checkoutAttemptId: first.id },
+    ]);
+  });
+
   it("records when the entitlement subscription goes past due and clears it on recovery", async () => {
     const { organization } = await pendingOrganization();
     const subscription = {

@@ -76,6 +76,44 @@ describe("heuristicScan", () => {
     expect(result.verdict).toBe("blocked");
   });
 
+  it.each([
+    "Built with [Node.js](https://nodejs.org)",
+    "[Read README.md](https://github.com/a/b)",
+    "[Download report.pdf](https://acme.com/r)",
+    "[blog.acme.com](https://acme.com/blog)",
+    "[acme.co.uk](https://www.acme.co.uk/)",
+  ])("accepts link text that matches or names no domain: %s", (content) => {
+    expect(heuristicScan("News", textEmail(content))).toEqual({
+      verdict: "clean",
+      reasons: [],
+    });
+  });
+
+  it("only reviews a mismatch without a known brand or a lure", () => {
+    const link = "[acme.com](https://click.example/x)";
+    expect(heuristicScan("News", textEmail(link)).verdict).toBe("review");
+    expect(heuristicScan("Verify your account", textEmail(link)).verdict).toBe(
+      "blocked",
+    );
+    // Neighbours under one public suffix have different owners.
+    expect(
+      heuristicScan("News", textEmail("[acme.co.uk](https://evil.co.uk)")).verdict,
+    ).toBe("review");
+    expect(
+      heuristicScan("News", textEmail("[https://maib.md](https://evil.example)"))
+        .verdict,
+    ).toBe("review");
+  });
+
+  it.each([
+    "[paypal.com](https://evil.example)",
+    "[paypal.com](https://evilpaypal.com)",
+    "[www.paypal.com](https://paypal.com.evil.example)",
+    "[README.md on paypal.com](https://evil.example)",
+  ])("blocks a spoofed brand domain: %s", (content) => {
+    expect(heuristicScan("Hi", textEmail(content)).verdict).toBe("blocked");
+  });
+
   it("still finds a mismatched link in awkward markdown", () => {
     for (const content of [
       "[Go to www.paypal.com now](https://evil.example)",
@@ -99,6 +137,9 @@ describe("heuristicScan", () => {
       "[a](https://".repeat(80_000),
       `[${"a".repeat(1_000_000)}](https://a.example)`,
       `[${"a.".repeat(500_000)}](https://a.example)`,
+      `[${"aa.".repeat(300_000)}](https://a.example)`,
+      `[${"a.js ".repeat(200_000)}](https://a.example)`,
+      "[aa.bb](https://a.example)".repeat(40_000),
     ]) {
       heuristicScan("Hi", textEmail(content));
     }
@@ -184,6 +225,25 @@ describe("content scan enforcement", () => {
       .from(schema.teamSendingControls)
       .where(eq(schema.teamSendingControls.teamId, team.id));
     expect(released.status).toBe("warned");
+  });
+
+  it("holds an unbranded mismatch for review without pausing the team", async () => {
+    const { team } = await seedTeamAndContact(tdb);
+    const { emailRows } = await seedSequence(tdb, {
+      teamId: team.id,
+      type: "broadcast",
+      status: "draft",
+      emails: [{ emailId: "email_e1", subject: "News" }],
+    });
+
+    await expect(
+      assertEmailContentAllowed({
+        teamId: team.id,
+        email: emailRows[0],
+        content: textEmail("[acme.com](https://click.example/x)"),
+      }),
+    ).rejects.toThrow("content_held_for_review");
+    expect(await tdb.select().from(schema.teamSendingControls)).toHaveLength(0);
   });
 
   it("does nothing on self-hosted installs", async () => {

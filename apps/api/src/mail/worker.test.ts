@@ -232,6 +232,62 @@ describe("mail worker transactional processing", () => {
     await expect(isRecipientSuppressed(team.id, row.toEmail)).resolves.toBe(true);
   });
 
+  it.each([
+    ["Invalid login: 535 Authentication failed", { code: "EAUTH", responseCode: 535 }],
+    ["Invalid login: 530 Access denied", { code: "EAUTH", responseCode: 530 }],
+    [
+      "Message failed: 554 Message rejected: Email address is not verified.",
+      { code: "EMESSAGE", responseCode: 554, command: "DATA" },
+    ],
+    [
+      "Message failed: 550 The from address does not match a verified Sender Identity",
+      { code: "EMESSAGE", responseCode: 550, command: "DATA" },
+    ],
+    [
+      "Message failed: 554 Your account has been suspended",
+      { code: "EMESSAGE", responseCode: 554, command: "DATA" },
+    ],
+    [
+      "Mail command failed: 550 Rejected",
+      { code: "EENVELOPE", responseCode: 550, command: "MAIL FROM" },
+    ],
+  ])(
+    "retries, then fails, without blaming the recipient: %s",
+    async (message, fields) => {
+      const { team } = await seedTeamAndContact(tdb);
+      const row = await queuedEmail(team.id);
+      const error = Object.assign(new Error(message), fields);
+      sendMailMock.mockRejectedValueOnce(error).mockRejectedValueOnce(error);
+
+      await expect(processor(job(row.id))).rejects.toBe(error);
+      await expect(getTransactionalEmailById(row.id)).resolves.toMatchObject({
+        status: "queued",
+      });
+      await expect(processor(job(row.id, 2))).rejects.toBe(error);
+
+      await expect(getTransactionalEmailById(row.id)).resolves.toMatchObject({
+        status: "failed",
+      });
+      await expect(isRecipientSuppressed(team.id, row.toEmail)).resolves.toBe(false);
+    },
+  );
+
+  it("suppresses a recipient refused at the RCPT TO step", async () => {
+    const { team } = await seedTeamAndContact(tdb);
+    const row = await queuedEmail(team.id);
+    sendMailMock.mockRejectedValueOnce(
+      Object.assign(new Error("550 5.1.1 The email account does not exist"), {
+        code: "EENVELOPE",
+        responseCode: 550,
+        command: "RCPT TO",
+      }),
+    );
+
+    await expect(processor(job(row.id))).rejects.toBeInstanceOf(UnrecoverableError);
+
+    await expect(isRecipientSuppressed(team.id, row.toEmail)).resolves.toBe(true);
+  });
+
   it("embeds tracking links that resolve against the tracking routes", async () => {
     const { team } = await seedTeamAndContact(tdb);
     const row = await queuedEmail(team.id, {

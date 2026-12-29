@@ -198,6 +198,9 @@ export const teamSendingControls = pgTable(
     }),
     operatorReason: text("operator_reason"),
     overriddenAt: timestamp("overridden_at", { withTimezone: true }),
+    /** When an operator last released an all-pause. Bounces and complaints
+     * from before it were reviewed, so they no longer count against the team. */
+    releasedAt: timestamp("released_at", { withTimezone: true }),
     cleanEvaluationDays: integer("clean_evaluation_days").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

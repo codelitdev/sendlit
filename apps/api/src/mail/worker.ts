@@ -1,5 +1,6 @@
 import { DelayedError, type Job, UnrecoverableError, Worker } from "bullmq";
 import { eq } from "drizzle-orm";
+import { isFatalEspError } from "../automation/sending-health";
 import {
   commitSendReservation,
   releaseSendReservation,
@@ -83,10 +84,33 @@ async function processCampaignJob(job: Job) {
 }
 
 /**
+ * Whether the ESP permanently refused this recipient (or the message to them).
+ * A 5xx to the login, connection or sender address, or one that names the
+ * account or sender, says nothing about the recipient, who must not be
+ * suppressed for it. Nodemailer sets `command` to the step that failed.
+ */
+function isRecipientRejection(err: any): boolean {
+  const { responseCode, command, code } = err ?? {};
+  if (typeof responseCode !== "number" || responseCode < 500 || responseCode >= 600) {
+    return false;
+  }
+  if (code === "EAUTH" || (command && command !== "RCPT TO" && command !== "DATA")) {
+    return false;
+  }
+  return (
+    !isFatalEspError(err) &&
+    !/verified sender|sender (identity|signature)|from address|your account/i.test(
+      String(err.message),
+    )
+  );
+}
+
+/**
  * Transactional jobs let BullMQ's own `attempts`/backoff drive retries: a
- * transient error rethrows so BullMQ retries it, a permanent SMTP rejection
- * (5xx) throws `UnrecoverableError` so it doesn't, and only the final attempt
- * marks the row `failed`. See `docs/transactional-emails.md#send-pipeline`.
+ * transient or ESP account error rethrows so BullMQ retries it, a permanent
+ * rejection of the recipient (5xx) throws `UnrecoverableError` so it doesn't,
+ * and only the final attempt marks the row `failed`. See
+ * `docs/transactional-emails.md#send-pipeline`.
  */
 async function processTransactionalJob(job: Job, token?: string) {
   const { transactionalEmailId } = job.data as {
@@ -215,9 +239,6 @@ async function processTransactionalJob(job: Job, token?: string) {
       throw new DelayedError();
     }
     const responseCode = err?.responseCode;
-    const isPermanentRejection =
-      typeof responseCode === "number" && responseCode >= 500 && responseCode < 600;
-
     const logContext = {
       error: err.message,
       job_id: String(job.id),
@@ -226,7 +247,7 @@ async function processTransactionalJob(job: Job, token?: string) {
       response_code: responseCode,
     };
 
-    if (isPermanentRejection) {
+    if (isRecipientRejection(err)) {
       await markTransactionalEmailBounced(row.id, err.message);
       if (outbound) {
         await markOutboundBounced(outbound.id);

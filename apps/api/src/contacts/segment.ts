@@ -128,6 +128,13 @@ function toCondition(filter: ContactFilterCondition): SQL | undefined {
   }
 }
 
+/** Whether a date is valid and in the years 1 to 9999. Postgres rejects the
+ * way JavaScript writes any other year. */
+export function isStorableDate(date: Date): boolean {
+  const year = date.getUTCFullYear();
+  return year >= 1 && year <= 9999;
+}
+
 function customFieldExists({
   key,
   valueCondition,
@@ -186,7 +193,7 @@ function customFieldCondition(filter: ContactFilterCondition): SQL | undefined {
   }
 
   const date = new Date(filter.value);
-  if (!Number.isFinite(date.getTime())) return undefined;
+  if (!isStorableDate(date)) return undefined;
 
   if (filter.condition === "before") {
     return customFieldExists({
@@ -216,15 +223,18 @@ function customFieldCondition(filter: ContactFilterCondition): SQL | undefined {
   return undefined;
 }
 
+/** CSV imports and the dashboard store numbers and booleans as text, the API
+ * may store them typed, so a value matches in either form. */
 function customFieldValueEquals(value: string): SQL {
+  const text = eq(contactCustomFieldValues.valueText, value);
   if (value === "true" || value === "false") {
-    return eq(contactCustomFieldValues.valueBoolean, value === "true");
+    return or(eq(contactCustomFieldValues.valueBoolean, value === "true"), text)!;
   }
 
   const numberValue = Number(value);
   if (value.trim() !== "" && Number.isFinite(numberValue)) {
-    return eq(contactCustomFieldValues.valueNumber, numberValue);
+    return or(eq(contactCustomFieldValues.valueNumber, numberValue), text)!;
   }
 
-  return eq(contactCustomFieldValues.valueText, value);
+  return text;
 }

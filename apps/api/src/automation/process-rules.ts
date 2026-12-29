@@ -3,6 +3,7 @@ import { processUnmatchedEvents } from "../events/queries";
 import { captureError, captureEvent } from "../observability";
 import logger from "../services/log";
 import {
+  claimDueRule,
   completeBroadcastsWithoutRecipients,
   deleteRule,
   enrollContactsInOngoingSequence,
@@ -96,6 +97,9 @@ export async function processRule(rule: {
   teamId: string;
   sequenceId: string;
 }) {
+  // Rescheduled or paused since the scheduler listed it.
+  if (!(await claimDueRule(rule.ruleId))) return;
+
   // sequenceId on a rule is now the internal sequences.id; find its row.
   const sequenceRow = await getSequenceRowById(rule.sequenceId);
   if (!sequenceRow) {

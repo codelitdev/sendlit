@@ -43,7 +43,10 @@ Before a broadcast or sequence starts, before a test is sent, and when a
 running sequence's email is edited, SendLit checks the email for phishing,
 malware and spam patterns (link text that hides the real destination,
 account-verification lures, executable downloads, link shorteners, and
-similar), optionally with an AI classifier.
+similar), optionally with an AI classifier. Link text that names one domain
+while the link goes to another is held for review, or blocked if it names a
+well-known brand or the email also asks readers to verify an account.
+Subdomains of the same domain are fine.
 
 - **Held for review:** the email can't be sent until a SendLit operator
   approves it, usually within a business day. You get an email.
@@ -99,7 +102,12 @@ and duplicate provider events count once.
 | 10 complaints in seven days      | Stop all new sends for that team, regardless of list size                              |
 
 `all_paused` does not auto-recover. A SendLit operator must review the list and
-release the team, which starts at `warned`.
+release the team, which starts at `warned`. Bounces and complaints from before
+the release no longer count, but new ones can pause the team again.
+
+A warning or a broadcast pause lifts after seven clean daily checks, and a
+pause lasts at least 72 hours. This also works when the team sends fewer than
+500 messages a week.
 
 ## Shared mailboxes
 

@@ -36,8 +36,9 @@ SendLit currently has three partial views of delivery:
 
 - Campaign opens and clicks are stored in `email_events`; the schema has
   bounce-shaped fields but no ingestion path that populates them.
-- Transactional email catches a synchronous SMTP `5xx` response, marks the
-  message `bounced`, and avoids retrying it.
+- Transactional email catches a synchronous SMTP `5xx` rejection of the
+  recipient, marks the message `bounced`, and avoids retrying it. A `5xx` about
+  the ESP account or sender is retried, then marked `failed`.
 - `sendMail` treats an accepted SMTP submission as sent, does not persist the
   returned provider/RFC message identifier, and receives no later feedback.
 

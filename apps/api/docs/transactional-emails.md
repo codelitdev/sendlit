@@ -385,8 +385,8 @@ POST /emails
   worker (mail/worker.ts)
   └─ load row → apply tracking rewrites (if opted in) → sendMail()
        ├─ success → status='sent', sent_at=now()
-       ├─ permanent SMTP rejection (5xx) → status='bounced' (no retry)
-       └─ transient failure → retry w/ backoff; attempts exhausted →
+       ├─ recipient rejected (5xx) → status='bounced', suppressed (no retry)
+       └─ transient or ESP account failure → retry w/ backoff; attempts exhausted →
           status='failed', error=<message>
 ```
 
@@ -432,8 +432,10 @@ Details:
     Failure handling in the worker, branched by job name: campaign jobs keep
     the current catch-and-swallow (the sequence layer owns their retries).
     Transactional jobs classify the error — a permanent SMTP rejection
-    (`err.responseCode` 5xx from nodemailer) marks the row `bounced` and
-    throws BullMQ's `UnrecoverableError` so no retry burns on a dead address;
+    of the recipient (`err.responseCode` 5xx from nodemailer) marks the row
+    `bounced` and throws BullMQ's `UnrecoverableError` so no retry burns on a
+    dead address. A 5xx about the ESP account or sender (failed login, suspended
+    account, unverified sender) isn't the recipient's fault and never suppresses;
     anything else rethrows so retry/backoff applies, and the final attempt
     (`job.attemptsMade + 1 >= job.opts.attempts`) marks the row `failed`.
 

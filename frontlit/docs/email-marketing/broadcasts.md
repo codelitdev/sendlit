@@ -146,6 +146,11 @@ Broadcast delivery uses the same sequence state machine as automations:
 - `completed` means sent.
 
 The first email's `delayInMillis` stores the absolute send timestamp for broadcasts.
+Over the API or MCP you can change it while the broadcast is scheduled, without
+pausing it: the send moves to the new time, and a time in the past sends it
+right away. Once the scheduled time has come, changing it fails with "This
+broadcast has already been sent" (MCP reason `mail_already_sent`) and the
+request saves nothing.
 
 ## Delete or archive a broadcast
 

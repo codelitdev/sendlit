@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
+import { isApexHostname } from "@codelitdev/platform";
 import { eq } from "drizzle-orm";
 import * as z from "zod/v4";
 import { notifyOrganizationOwners } from "../billing/notifications";
@@ -63,26 +64,62 @@ function hostOf(url: string): string | null {
   }
 }
 
+/** Last labels that make a dotted word in link text a file or product name
+ * (`report.pdf`, `Node.js`). A few, such as `md` and `zip`, are also top-level
+ * domains, so a site there is only recognised when written with `www.` or
+ * `https://`. */
+const FILE_EXTENSIONS = new Set(
+  "js ts jsx tsx mjs cjs css html htm json xml yml yaml md mdx txt csv pdf doc docx xls xlsx ppt pptx odt rtf epub ics png jpg jpeg gif svg webp mp3 mp4 mov wav zip gz rar py rb rs sh sql psd fig".split(
+    " ",
+  ),
+);
+
 /** The first domain name in a link's text. Splits the text instead of matching
  * one pattern, which keeps the time linear in its length. */
 function domainIn(text: string): string | undefined {
-  for (const run of text.toLowerCase().split(/[^a-z0-9.-]+|\.\.+/)) {
+  let previous = "";
+  for (const run of text.toLowerCase().split(/([^a-z0-9.-]+|\.\.+)/)) {
+    const separator = previous;
+    previous = run;
     const labels = run.split(".").filter(Boolean);
     const last = labels
       .map((label, index) => index > 0 && /^[a-z]{2}/.test(label))
       .lastIndexOf(true);
     if (last > 0) {
       const tld = /^[a-z]+/.exec(labels[last]!)![0];
-      return [...labels.slice(0, last), tld].join(".");
+      const isUrl = labels[0] === "www" || separator.endsWith("://");
+      if (isUrl || !FILE_EXTENSIONS.has(tld)) {
+        return [...labels.slice(0, last), tld].join(".");
+      }
     }
   }
+}
+
+/** The part of a host name its owner registered (`acme.co.uk` for
+ * `blog.acme.co.uk`), or the whole name when it has none, like an IP address.
+ * Looks at the last few labels only, which keeps the scan linear. */
+function registrableDomain(host: string): string {
+  const labels = host.split(".").filter(Boolean).slice(-10);
+  for (let start = labels.length - 2; start >= 0; start--) {
+    const candidate = labels.slice(start).join(".");
+    if (isApexHostname(candidate)) return candidate;
+  }
+  return host;
+}
+
+/** Whether a domain is the kind an impersonated brand uses, such as
+ * `paypal.com` or `amazon.co.uk`. */
+function isBrandDomain(domain: string): boolean {
+  const name = domain.split(".")[0];
+  return IMPERSONATED_BRANDS.some((brand) => brand.replace(/\s+/g, "") === name);
 }
 
 /**
  * Fast, free checks for the usual phishing and spam tells: credential lures,
  * brand impersonation with off-brand links, link text naming one domain while
- * pointing at another, raw IP or punycode links, link shorteners, executable
- * downloads and classic spam phrases.
+ * pointing at another (blocked for a well-known brand or next to a lure, else
+ * only reviewed, since tracked links do it too), raw IP or punycode links, link
+ * shorteners, executable downloads and classic spam phrases.
  */
 export function heuristicScan(subject: string, content: unknown): ScanResult {
   const strings = walkStrings(content);
@@ -92,17 +129,21 @@ export function heuristicScan(subject: string, content: unknown): ScanResult {
   const blocked: string[] = [];
   const review: string[] = [];
 
+  const lure = CREDENTIAL_LURES.test(text);
+
   // [paypal.com](https://evil.example) or [https://a.com](https://b.com). The
   // text stops at `[` and the closing `)` is optional, which keeps the scan
   // linear in the length of the email.
   for (const match of text.matchAll(/\[([^[\]]+)\]\((https?:\/\/[^)\s]+)/gi)) {
     const shown = domainIn(match[1]);
     const target = hostOf(match[2]);
-    if (shown && target && !target.endsWith(shown.replace(/^www\./, ""))) {
-      blocked.push(`Link text shows ${shown} but goes to ${target}`);
-    }
+    if (!shown || !target) continue;
+    const shownDomain = registrableDomain(shown);
+    if (shownDomain === registrableDomain(target)) continue;
+    (lure || isBrandDomain(shownDomain) ? blocked : review).push(
+      `Link text shows ${shown} but goes to ${target}`,
+    );
   }
-  const lure = CREDENTIAL_LURES.test(text);
   if (lure && urls.length > 0) {
     const brand = IMPERSONATED_BRANDS.find((name) => text.toLowerCase().includes(name));
     const brandKey = brand?.replace(/\s+/g, "");

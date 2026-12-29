@@ -73,6 +73,7 @@ import {
   addRule,
   defaultEmailContent,
   removeRule,
+  rescheduleBroadcast,
   verifyMandatoryTags,
 } from "./helpers";
 import { TRIGGERS_NEEDING_DATA, validateTriggerState } from "./trigger";
@@ -648,15 +649,24 @@ export async function updateMailInSequence({
   if (actionType !== undefined) patch.actionType = actionType;
   if (actionData !== undefined) patch.actionData = actionData as any;
 
-  await db
-    .update(sequenceEmails)
-    .set(patch)
-    .where(
-      and(
-        eq(sequenceEmails.sequenceId, sequence.id),
-        eq(sequenceEmails.emailId, emailId),
-      ),
-    );
+  await db.transaction(async (tx) => {
+    if (sequence.type === "broadcast" && delayInMillis !== undefined) {
+      await rescheduleBroadcast(tx, {
+        sequenceId: sequence.id,
+        savedSendAt: email.delayInMillis,
+        sendAt: delayInMillis,
+      });
+    }
+    await tx
+      .update(sequenceEmails)
+      .set(patch)
+      .where(
+        and(
+          eq(sequenceEmails.sequenceId, sequence.id),
+          eq(sequenceEmails.emailId, emailId),
+        ),
+      );
+  });
 
   captureEvent({
     event: "sequence_email_updated",

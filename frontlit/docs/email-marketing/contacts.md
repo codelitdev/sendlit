@@ -10,6 +10,8 @@ Tags are the primary automation and segmentation primitive. They can be applied 
 
 Custom fields store generic contact attributes as scalar values or scalar arrays. Use namespaced keys for data synced from another system, for example `courselit.products: ["course_123"]` or `courselit.permissions: ["manageUsers"]`. SendLit treats these as CRM contact attributes; it does not need to understand the source system's product, community, or permission model.
 
+A text value counts as a date only when it is an ISO 8601 date or date-time, such as `2026-01-10` or `2026-01-10T08:00:00Z`. Only those match the `before`, `after` and `on` filter conditions; anything else, such as a ZIP code or `01/10/2026`, is plain text.
+
 ## Import contacts
 
 **Contacts → Import** takes a CSV export from beehiiv, Mailchimp, Substack,
@@ -229,3 +231,5 @@ at `GET /contacts/bulk-delete/{deletionId}`. The MCP tools are
 A segment is a saved, named contact filter — a combination of tag, email, subscription status, and signup date conditions joined with `and`/`or`. Build the filter once, save it as a segment, and reuse it instead of rebuilding it for every broadcast or sequence.
 
 Segments are dynamic: they store the filter, not a list of contacts, so the matching contacts are computed at the time the segment is used. Manage them via the `/segments` endpoints (the Segments section in the API reference), and preview the currently matching contacts with `GET /contacts?segmentId={segmentId}`. For one-off filtering, `GET /contacts` also accepts `filter` as serialized `ContactFilterWithAggregator` JSON. Filters can target fixed contact fields, tags, and `customField` keys. `q`, `segmentId`, and `filter` combine with AND.
+
+For a custom field, `is` matches a number or boolean whether it was stored as such or as text, so `is 42` finds both `42` and `"42"`. Text has to match exactly: `is 501` doesn't find the ZIP code `"00501"`. `is_not` matches every other contact, including those without the field.

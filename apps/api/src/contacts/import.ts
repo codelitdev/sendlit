@@ -350,7 +350,6 @@ export async function importContacts({
       }
     }
   }
-  await replaceContactCustomFieldValues(teamId, customFieldUpdates);
   for (const row of prepared.values()) {
     const contactId = contactIds.get(row.email);
     if (!contactId) continue;
@@ -384,6 +383,8 @@ export async function importContacts({
     importId,
     consentConfirmed: !!consentConfirmed,
   });
+  // After the suppressions and the audit entry, so a failure can't skip them.
+  await replaceContactCustomFieldValues(teamId, customFieldUpdates);
   captureEvent({
     event: "contacts_imported",
     source: "contacts.import",

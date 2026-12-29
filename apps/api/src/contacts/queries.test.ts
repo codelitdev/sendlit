@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
+import { eq } from "drizzle-orm";
 import { testConsent } from "../test/fixtures";
 
 mock.module("../db/client", async () => {
@@ -13,16 +14,20 @@ mock.module("../automation/fire-event", () => ({ fireEvent: mocks.fireEvent }));
 
 const { EventType } = await import("../config/constants");
 const { db } = await import("../db/client");
-const { contacts, emailDeliveries } = await import("../db/schema");
+const { contactCustomFieldValues, contacts, emailDeliveries } = await import(
+  "../db/schema"
+);
 const { seedTeamAndContact, truncateAll } = await import("../test/db");
 const { seedSequence } = await import("../test/fixtures");
 const {
   addTagToContact,
+  countContacts,
   createContact,
   findContactByEmail,
   getDeliveriesByContact,
   listContacts,
   removeTagFromContact,
+  replaceContactCustomFieldValues,
   updateContact,
 } = await import("./queries");
 type TestDb = import("../test/db").TestDb;
@@ -302,6 +307,79 @@ describe("contact queries", () => {
         })
       ).map((row) => row.contactId),
     ).toEqual([contact.contactId]);
+  });
+
+  it("indexes only ISO 8601 strings as dates", async () => {
+    const { team } = await seedTeamAndContact(tdb);
+    const dates = [
+      "2026-01-10",
+      "2026-01-10T08:00",
+      "2026-01-10 08:00:00",
+      "2026-01-10T08:00:00.000Z",
+      "2026-01-10T08:00:00+05:30",
+    ];
+    const strings = [
+      "94103",
+      "10001",
+      "00501",
+      "2026",
+      "Suite 5",
+      "2026-02-30",
+      "0000-01-01",
+      "9999-12-31T23:00:00-05:00",
+    ];
+    const contact = await createContact({
+      teamId: team.id,
+      email: "zip@example.com",
+      customFields: { dates, strings },
+      consent: testConsent,
+    });
+
+    const rows = await tdb
+      .select()
+      .from(contactCustomFieldValues)
+      .where(eq(contactCustomFieldValues.contactId, contact.id));
+    const indexed = (type: string) =>
+      rows
+        .filter((row) => row.valueType === type)
+        .map((row) => row.valueText)
+        .sort();
+    expect(indexed("date")).toEqual([...dates].sort());
+    expect(indexed("string")).toEqual([...strings].sort());
+
+    const total = (condition: string, value: string) =>
+      countContacts(team.id, {
+        filter: {
+          aggregator: "and",
+          filters: [{ name: "customField", key: "strings", condition, value }],
+        },
+      });
+    expect(await total("is", "94103")).toBe(1);
+    // A filter date Postgres can't hold matches nobody instead of failing.
+    expect(await total("after", "94103")).toBe(0);
+  });
+
+  it("keeps a contact's index when rewriting it fails", async () => {
+    const { team } = await seedTeamAndContact(tdb);
+    const contact = await createContact({
+      teamId: team.id,
+      email: "index@example.com",
+      customFields: { plan: "pro" },
+      consent: testConsent,
+    });
+
+    await expect(
+      replaceContactCustomFieldValues(team.id, [
+        { contactId: contact.id, customFields: { plan: "free" } },
+        { contactId: crypto.randomUUID(), customFields: { plan: "free" } },
+      ]),
+    ).rejects.toThrow();
+
+    const rows = await tdb
+      .select()
+      .from(contactCustomFieldValues)
+      .where(eq(contactCustomFieldValues.contactId, contact.id));
+    expect(rows.map((row) => row.valueText)).toEqual(["pro"]);
   });
 
   it("adds/removes tags idempotently and emits tag events only on updates", async () => {
