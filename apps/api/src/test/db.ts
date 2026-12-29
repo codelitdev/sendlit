@@ -128,6 +128,7 @@ export async function truncateAll(db: Awaited<ReturnType<typeof makeTestDb>>) {
   // truncating ESP rows to preserve the composite foreign-key invariant.
   await db.delete(schema.organizationDeliveryPolicies);
   await db.delete(schema.espConfigs);
+  await db.delete(schema.teamPurges);
   await db.delete(schema.teams);
   await db.delete(schema.trialClaims);
   await db.delete(schema.organizationPlanPolicies);

@@ -1,13 +1,14 @@
-import { and, desc, eq, gte } from "drizzle-orm";
+import { and, desc, eq, gte, inArray } from "drizzle-orm";
 import { db } from "../db/client";
 import { outboundMessages } from "../db/schema";
 import { normalizeEmail } from "../utils/email";
 import type { OutboundMessage } from "./outbound-queries";
+import { purgedRecipientMarker } from "./suppression-hash";
 
 /** How far back tier-4 (recipient + bounded window) correlation looks — see
  * `docs/bounces-and-complaints.md#6-correlation`, "a bounded send-time
  * window". */
-const CORRELATION_WINDOW_DAYS = 7;
+export const CORRELATION_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * Correlation priority per `docs/bounces-and-complaints.md#6-correlation`:
@@ -33,6 +34,10 @@ const CORRELATION_WINDOW_DAYS = 7;
  * see `mail/send.ts`'s `SendMailResult.providerResponse`), falling back to
  * tier 4. Every query is scoped to `connectionId`, which is itself pinned
  * to one team-owned ESP — a payload can never select its own workspace.
+ *
+ * Recent rows of a purged team hold a hash of the recipient, so they match too:
+ * otherwise their late events would land on another team that mailed the same
+ * address.
  */
 export async function correlateOutboundMessage({
   connectionId,
@@ -79,16 +84,17 @@ export async function correlateOutboundMessage({
 
   if (recipientEmail) {
     const normalized = normalizeEmail(recipientEmail);
-    const windowStart = new Date(
-      Date.now() - CORRELATION_WINDOW_DAYS * 24 * 60 * 60 * 1000,
-    );
+    const windowStart = new Date(Date.now() - CORRELATION_WINDOW_MS);
     const [row] = await db
       .select()
       .from(outboundMessages)
       .where(
         and(
           eq(outboundMessages.feedbackConnectionId, connectionId),
-          eq(outboundMessages.normalizedRecipient, normalized),
+          inArray(outboundMessages.normalizedRecipient, [
+            normalized,
+            purgedRecipientMarker(normalized),
+          ]),
           gte(outboundMessages.createdAt, windowStart),
         ),
       )

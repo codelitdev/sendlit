@@ -22,7 +22,8 @@ plans and on **OSS**. After a downgrade to Pro or Free, existing organization
 keys remain stored for audit and revocation, but mutating provisioning
 operations (`provision`, update, rotate keys, suspend, resume, archive) return
 `plan_feature_unavailable`. Idempotent replay of an already-provisioned
-`(externalId)` still succeeds.
+`(externalId)` still succeeds, and so does
+[deleting a team for good](#delete-a-team-for-good).
 
 ## How provisioning is scoped
 
@@ -53,7 +54,8 @@ one team's contacts and email APIs. Keep these credentials separate.
       configure its own provider later using its team key or the dashboard.
 3. Create an organization API key and store its plaintext value in your
    backend secret manager. It is displayed only once. For a team-provisioning
-   integration, use `organization:read`, `teams:provision`, `teams:read`, `teams:manage`, `teams:keys`, and `usage:read`;
+   integration, use `organization:read`, `teams:provision`, `teams:read`, `teams:manage`, `teams:keys`, and `usage:read`,
+   plus `teams:purge` if it also deletes customers for good;
    do not give its runtime key delivery administration scopes.
 
 Use the minimum scopes your integration needs:
@@ -64,6 +66,7 @@ Use the minimum scopes your integration needs:
 | `teams:read`      | Read provisioned team state                  |
 | `teams:manage`    | Update, suspend, resume, or archive teams    |
 | `teams:keys`      | Replace a provisioned team's integration key |
+| `teams:purge`     | Delete a provisioned team and its data for good |
 | `usage:read`      | Read team quota usage                        |
 
 `organization:read` also enables `GET /provisioning/organization`, which
@@ -346,7 +349,72 @@ curl --request DELETE \
 
 Archival is a soft deprovisioning operation and returns `204 No Content`. The
 provisioning API does not provide an unarchive operation, so do not archive a
-team as a temporary sending pause.
+team as a temporary sending pause. An archived team keeps all its data until you
+purge it.
+
+## Delete a team for good
+
+When a customer is deleted on your side, purge their team. This can't be
+undone. It needs the `teams:purge` scope, which no other scope includes. Scopes
+can't be added to an existing key, so create a new key if yours lacks it, and tick **Permanently delete
+provisioned teams**, which is off by default. The
+key that self-hosted SendLit registers from
+`BOOTSTRAP_TEAM_PROVISIONING_API_KEY` gets the scope when SendLit is upgraded.
+
+Repeat the team's `externalId` in the body. If it doesn't match, nothing is
+deleted:
+
+```bash
+curl --request POST \
+  "$SENDLIT_API_URL/provisioning/teams/team_01JXYZ/purge" \
+  --header "Authorization: Bearer $SENDLIT_ORGANIZATION_API_KEY" \
+  --header 'Content-Type: application/json' \
+  --data '{ "externalId": "workspace_01JABCDEF" }'
+```
+
+```json
+{
+  "teamId": "team_01JXYZ",
+  "externalId": "workspace_01JABCDEF",
+  "status": "in_progress",
+  "requestedAt": "2026-12-29T10:00:00.000Z",
+  "completedAt": null
+}
+```
+
+The team stops sending, its API keys stop working and every other endpoint
+returns `404` for it right away. Its data is then erased in the background. That
+starts after two minutes, so mail already being handed to the provider can
+finish, and takes longer for a large team. Send the same request again, or `GET`
+the same path, until `status` is `completed`. A failure on SendLit's side is
+retried until it succeeds.
+
+You can purge an active, suspended or archived team, and repeat the request as
+often as you like: `202` means it's under way and `200` that it's done. The
+`externalId` is free as soon as the first request returns. Provisioning it again
+creates a new, empty team.
+
+**Deleted:** contacts and everything about them, broadcasts, sequences,
+templates, segments, sign-up forms, media, transactional emails, opens and
+clicks, delivery events, suppressed addresses, the team's own ESPs and sending
+domain, its settings, members and keys.
+
+**Kept, with no recipient address or email content:** one record per email sent
+(when, through which mailbox and how it ended) and usage counters, so your
+monthly sends, quotas and bounce rates stay correct; your organization's audit
+log, which names the `externalId`; and any abuse flags. For up to 7 days after
+the purge, recent sends through a shared mailbox also keep a one-way hash of the
+recipient, so a late bounce isn't counted against another team that mails the
+same person. A provider webhook that matched no team can remain, encrypted, for
+up to 30 days.
+
+| Status | Error                         | Meaning                                                                             |
+| ------ | ----------------------------- | ----------------------------------------------------------------------------------- |
+| `403`  | `organization_scope_required` | The key doesn't have `teams:purge`                                                  |
+| `404`  | `team_not_found`              | Your organization has no such team. Treat it as already gone                        |
+| `404`  | `team_purge_not_found`        | Only from `GET`: no purge was requested. The team may still exist                   |
+| `409`  | `external_id_mismatch`        | The team belongs to a different `externalId`                                        |
+| `409`  | `team_not_provisioned`        | The team was created in the dashboard, not by provisioning                          |
 
 ## Read shared-delivery usage
 

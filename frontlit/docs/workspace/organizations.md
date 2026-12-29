@@ -105,7 +105,9 @@ Each team also shows:
 Recipients, subjects, and email bodies are not shown.
 
 > A team that is archived is removed from normal team switching and cannot
-> send. Its operational history is retained.
+> send. Its operational history is retained. A platform can
+> [delete a team it provisioned for good](/docs/developers/provisioning#delete-a-team-for-good)
+> through the API.
 
 ## Shared mailboxes
 
@@ -217,7 +219,8 @@ guide:
 2. Add, test, and activate a shared mailbox.
 3. Set the default-delivery policy and any quotas.
 4. Create a runtime organization API key with `organization:read`,
-   `teams:provision`, `teams:read`, `teams:manage`, `teams:keys`, and `usage:read`. Store it in your platform’s server-side
+   `teams:provision`, `teams:read`, `teams:manage`, `teams:keys`, and `usage:read`. Add
+   `teams:purge` if your backend also deletes customers for good. Store it in your platform’s server-side
    secret manager and do not include delivery-administration scopes.
 5. On each customer signup, your backend calls `POST /provisioning/teams` with
    `Authorization: Bearer <organization key>`, a stable `externalId`, and the

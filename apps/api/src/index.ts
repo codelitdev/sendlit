@@ -37,6 +37,7 @@ import { captureError, getTeamId, shutdownObservability } from "./observability"
 import { startReputationSync, stopReputationSync } from "./reputation/sync";
 import logger from "./services/log";
 import { startTrackingDomainChecks } from "./settings/tracking-domain/queries";
+import { startTeamPurges, stopTeamPurges } from "./team/purge-worker";
 import { assertEspEncryptionKeyConfigured } from "./utils/secret-crypto";
 
 const state: ProcessState = { started: false, shuttingDown: false };
@@ -74,6 +75,7 @@ checkConfig()
     const billingMaintenance = startBillingMaintenance();
     startFeedbackReceiptPoller();
     startRetentionLoop();
+    startTeamPurges();
     const stopTrackingDomainChecks = startTrackingDomainChecks();
     state.started = true;
 
@@ -86,6 +88,7 @@ checkConfig()
         { name: "shared_esp_guard", run: stopSharedEspGuard },
         { name: "team_sending_domain_checks", run: stopTeamSendingDomainChecks },
         { name: "billing_maintenance", run: () => billingMaintenance.stop() },
+        { name: "team_purges", run: stopTeamPurges },
         { name: "tracking_domain_checks", run: stopTrackingDomainChecks },
         // Closing a BullMQ worker waits for the job it is running.
         { name: "mail_worker", run: () => mailWorker.close() },

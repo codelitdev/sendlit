@@ -116,6 +116,7 @@ describe("initial organization owner bootstrap", () => {
         "teams:provision",
         "teams:read",
         "teams:manage",
+        "teams:purge",
         "teams:keys",
         "usage:read",
       ],

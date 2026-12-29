@@ -42,6 +42,7 @@ export async function createInitialOrganizationOwnerIfMissing(): Promise<void> {
         "teams:provision",
         "teams:read",
         "teams:manage",
+        "teams:purge",
         "teams:keys",
         "usage:read",
       ],

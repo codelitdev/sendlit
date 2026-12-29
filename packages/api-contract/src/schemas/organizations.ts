@@ -52,6 +52,7 @@ export const organizationKeyScopes = [
   "teams:provision",
   "teams:read",
   "teams:manage",
+  "teams:purge",
   "teams:keys",
   "esps:read",
   "esps:manage",

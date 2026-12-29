@@ -1277,6 +1277,7 @@ export type OrganizationApiKeyScope =
   | "teams:provision"
   | "teams:read"
   | "teams:manage"
+  | "teams:purge"
   | "teams:keys"
   | "esps:read"
   | "esps:manage"
