@@ -69,6 +69,9 @@ export const organizationApiKeySchema = z.object({
   lastUsedAt: z.string().nullable(),
   revokedAt: z.string().nullable(),
   createdAt: z.string(),
+  /** Registered from a `BOOTSTRAP_*` setting, which owns its name and scopes,
+   * so it can't be edited. */
+  managedByConfiguration: z.boolean(),
 });
 
 export const createOrganizationApiKeyBodySchema = z.object({
@@ -76,6 +79,13 @@ export const createOrganizationApiKeyBodySchema = z.object({
   scopes: z.array(z.enum(organizationKeyScopes)).min(1),
   expiresAt: z.string().datetime().nullable().optional(),
 });
+
+export const updateOrganizationApiKeyBodySchema = createOrganizationApiKeyBodySchema
+  .pick({ name: true, scopes: true })
+  .partial()
+  .refine((body) => body.name !== undefined || body.scopes !== undefined, {
+    message: "Provide a name or scopes to change",
+  });
 
 export const createdOrganizationApiKeySchema = organizationApiKeySchema.extend({
   key: z.string(),

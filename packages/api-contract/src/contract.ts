@@ -115,6 +115,7 @@ import {
   organizationMemberSchema,
   organizationSchema,
   organizationUsageSchema,
+  updateOrganizationApiKeyBodySchema,
   updateOrganizationBodySchema,
   updateOrganizationMemberBodySchema,
 } from "./schemas/organizations";
@@ -1723,6 +1724,21 @@ const organizationsContract = c.router(
         404: errorSchema,
       },
       summary: "Create an organization API key",
+    },
+    updateKey: {
+      method: "PATCH",
+      path: "/organizations/:organizationId/keys/:keyId",
+      body: updateOrganizationApiKeyBodySchema,
+      responses: {
+        200: organizationApiKeySchema,
+        402: errorSchema,
+        403: errorSchema,
+        404: errorSchema,
+        409: errorSchema,
+      },
+      summary: "Rename an organization API key or change its scopes",
+      description:
+        "Owners only. The secret stays the same and `scopes` replaces the whole list, from the key's next request. Added scopes apply to every copy of the key, so revoke a key that may have leaked instead of editing it. Adding scopes needs a plan with organization API keys; removing them does not. 404 `key_not_found`: no such key, or it was revoked. 409 `key_expired`: an expired key can't be edited. 409 `key_managed_by_configuration`: the key is registered from a `BOOTSTRAP_*` setting, which owns its name and scopes.",
     },
     revokeKey: {
       method: "DELETE",
