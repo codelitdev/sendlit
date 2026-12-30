@@ -1,43 +1,25 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import { registerDom } from "@sendlit/test-utils/dom";
+import type { AccountDeletionPreview } from "@/lib/api";
 
 registerDom();
 
-type Preview = {
-  email: string;
-  blocked: boolean;
-  organizations: Array<{
-    organizationId: string;
-    name: string;
-    status: "active" | "closed";
-    role: "owner" | "admin" | "member";
-    action: "delete" | "leave";
-    teamCount: number;
-    blocker: null | "active_subscription_exists" | "last_organization_owner";
-  }>;
-};
-
-let preview: Preview;
+let preview: AccountDeletionPreview;
 const getAccountDeletion = mock(async () => preview);
 const sendAccountDeletionCode = mock(async () => undefined);
 const deleteAccount = mock(async (_email: string, _code: string) => undefined);
 
+const realApi = await import("@/lib/api");
 mock.module("@/lib/api", () => ({
+  ...realApi,
   getAccountDeletion,
   sendAccountDeletionCode,
   deleteAccount,
 }));
 
-const { act, cleanup, fireEvent, render, screen } = await import(
-  "@testing-library/react"
-);
+const { cleanup, fireEvent, render, screen } = await import("@testing-library/react");
+const { settle } = await import("@/lib/test/settle");
 const { DeleteAccountDialog } = await import("./delete-account-dialog");
-
-async function settle() {
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-}
 
 function deleteButton() {
   return screen.getByRole("button", { name: "Delete account" }) as HTMLButtonElement;

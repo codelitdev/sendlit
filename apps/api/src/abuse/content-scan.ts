@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
+import { isApexHostname } from "@codelitdev/platform";
 import { eq } from "drizzle-orm";
 import * as z from "zod/v4";
 import { notifyOrganizationOwners } from "../billing/notifications";
@@ -10,8 +11,6 @@ import { abuseControlsEnabled, readAbuseConfig } from "./config";
 import { contentHash } from "./content-hash";
 import { pauseTeamForReview, raiseAbuseFlag } from "./flags";
 import { recordAbuseEvent } from "./telemetry";
-
-export { contentHash };
 
 export type ScanVerdict = "clean" | "review" | "blocked";
 export type ScanResult = { verdict: ScanVerdict; reasons: string[] };
@@ -43,6 +42,18 @@ const IMPERSONATED_BRANDS = [
   "dhl",
   "fedex",
 ];
+const BRAND_LABELS = IMPERSONATED_BRANDS.map((brand) => brand.replace(/\s+/g, ""));
+/** Domains the brands sign people in on that don't carry the brand's exact name. */
+const BRAND_LOGIN_DOMAINS = [
+  "microsoftonline.com",
+  "login.live.com",
+  "office.com",
+  "office365.com",
+];
+/** A brand's domain inside a longer dotted name, such as `paypal.com.md`. */
+const BRAND_DOMAIN_INSIDE = new RegExp(
+  `(?:^|\\.)((?:${BRAND_LABELS.join("|")})\\.(?:com?\\.[a-z]{2}|com)|${BRAND_LOGIN_DOMAINS.join("|").replaceAll(".", "\\.")})(?=\\.)`,
+);
 const SPAM_PHRASES =
   /guaranteed (income|returns|profit)|double your (money|bitcoin|crypto)|risk[- ]free investment|work from home and earn|viagra|cialis|online casino|you have won|claim your prize|wire transfer fee/i;
 const DANGEROUS_FILES = /\.(exe|scr|bat|cmd|msi|apk|jar|vbs|js)(\?|#|$)/i;
@@ -63,26 +74,67 @@ function hostOf(url: string): string | null {
   }
 }
 
+/** Last labels that make a dotted word in link text a file or product name
+ * (`report.pdf`, `Node.js`). A few, such as `md` and `zip`, are also top-level
+ * domains, so a site there is only recognised when written with `www.` or
+ * `https://`, or when the name contains a brand's domain (`paypal.com.md`). */
+const FILE_EXTENSIONS = new Set(
+  "js ts jsx tsx mjs cjs css html htm json xml yml yaml md mdx txt csv pdf doc docx xls xlsx ppt pptx odt rtf epub ics png jpg jpeg gif svg webp mp3 mp4 mov wav zip gz rar py rb rs sh sql psd fig".split(
+    " ",
+  ),
+);
+
 /** The first domain name in a link's text. Splits the text instead of matching
  * one pattern, which keeps the time linear in its length. */
 function domainIn(text: string): string | undefined {
-  for (const run of text.toLowerCase().split(/[^a-z0-9.-]+|\.\.+/)) {
+  let previous = "";
+  for (const run of text.toLowerCase().split(/([^a-z0-9.-]+|\.\.+)/)) {
+    const separator = previous;
+    previous = run;
     const labels = run.split(".").filter(Boolean);
     const last = labels
       .map((label, index) => index > 0 && /^[a-z]{2}/.test(label))
       .lastIndexOf(true);
     if (last > 0) {
       const tld = /^[a-z]+/.exec(labels[last]!)![0];
-      return [...labels.slice(0, last), tld].join(".");
+      const isUrl = labels[0] === "www" || separator.endsWith("://");
+      if (isUrl || !FILE_EXTENSIONS.has(tld)) {
+        return [...labels.slice(0, last), tld].join(".");
+      }
+      const brandDomain = BRAND_DOMAIN_INSIDE.exec(run)?.[1];
+      if (brandDomain) return brandDomain;
     }
   }
+}
+
+/** The part of a host name its owner registered (`acme.co.uk` for
+ * `blog.acme.co.uk`), or the whole name when it has none, like `localhost`. An
+ * IPv4 address is cut to its last two numbers, which never equal a domain shown
+ * in text. Looks at the last few labels only, which keeps the scan linear. */
+function registrableDomain(host: string): string {
+  const labels = host.split(".").filter(Boolean).slice(-10);
+  for (let start = labels.length - 2; start >= 0; start--) {
+    const candidate = labels.slice(start).join(".");
+    if (isApexHostname(candidate)) return candidate;
+  }
+  return host;
+}
+
+/** Whether a host is on a domain an impersonated brand uses, such as
+ * `paypal.com`, `amazon.co.uk` or `login.microsoftonline.com`. */
+function isBrandHost(host: string): boolean {
+  return (
+    BRAND_LABELS.includes(registrableDomain(host).split(".")[0]!) ||
+    BRAND_LOGIN_DOMAINS.some((domain) => `.${host}`.endsWith(`.${domain}`))
+  );
 }
 
 /**
  * Fast, free checks for the usual phishing and spam tells: credential lures,
  * brand impersonation with off-brand links, link text naming one domain while
- * pointing at another, raw IP or punycode links, link shorteners, executable
- * downloads and classic spam phrases.
+ * pointing at another (blocked for a well-known brand or next to a lure, else
+ * only reviewed, since tracked links do it too), raw IP or punycode links, link
+ * shorteners, executable downloads and classic spam phrases.
  */
 export function heuristicScan(subject: string, content: unknown): ScanResult {
   const strings = walkStrings(content);
@@ -92,17 +144,20 @@ export function heuristicScan(subject: string, content: unknown): ScanResult {
   const blocked: string[] = [];
   const review: string[] = [];
 
+  const lure = CREDENTIAL_LURES.test(text);
+
   // [paypal.com](https://evil.example) or [https://a.com](https://b.com). The
   // text stops at `[` and the closing `)` is optional, which keeps the scan
   // linear in the length of the email.
   for (const match of text.matchAll(/\[([^[\]]+)\]\((https?:\/\/[^)\s]+)/gi)) {
     const shown = domainIn(match[1]);
     const target = hostOf(match[2]);
-    if (shown && target && !target.endsWith(shown.replace(/^www\./, ""))) {
-      blocked.push(`Link text shows ${shown} but goes to ${target}`);
-    }
+    if (!shown || !target) continue;
+    if (registrableDomain(shown) === registrableDomain(target)) continue;
+    (lure || isBrandHost(shown) ? blocked : review).push(
+      `Link text shows ${shown} but goes to ${target}`,
+    );
   }
-  const lure = CREDENTIAL_LURES.test(text);
   if (lure && urls.length > 0) {
     const brand = IMPERSONATED_BRANDS.find((name) => text.toLowerCase().includes(name));
     const brandKey = brand?.replace(/\s+/g, "");

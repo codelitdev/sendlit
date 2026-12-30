@@ -15,11 +15,10 @@ const limiter = rateLimit({
   max: 300,
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req) => req.ip || "unknown",
 });
 
-/** Providers whose webhooks this deployment accepts, or null when billing is
- * not configured (OSS mode or invalid config). */
+/** `billing` is null when billing is not configured (OSS mode or invalid
+ * config); `known` is false for a provider that is not enabled. */
 function webhookBilling(provider: string): {
   billing: BillingEngine | null;
   known: boolean;
@@ -39,8 +38,8 @@ function webhookBilling(provider: string): {
 
 /**
  * Provider webhook ingress, `POST /webhooks/billing/:provider` (Dodo's is
- * `/webhooks/billing/dodo`, unchanged). Must be mounted before
- * `express.json()` so the raw body reaches signature verification.
+ * `/webhooks/billing/dodo`). Must be mounted before `express.json()` so the
+ * raw body reaches signature verification.
  */
 router.post(
   billingWebhookPath(":provider"),

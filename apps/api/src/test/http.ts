@@ -1,6 +1,6 @@
 import { IncomingMessage, ServerResponse } from "node:http";
 import { Socket } from "node:net";
-import type express from "express";
+import express from "express";
 
 export type HttpTestResponse = {
   status: number;
@@ -8,6 +8,14 @@ export type HttpTestResponse = {
   headers: Record<string, string | number | string[] | undefined>;
   json<T = any>(): T;
 };
+
+/** An Express application that parses JSON bodies and serves the given routers. */
+export function jsonApp(...routers: express.Router[]): express.Express {
+  const app = express();
+  app.use(express.json());
+  for (const router of routers) app.use(router);
+  return app;
+}
 
 /** Drives an Express application without opening a TCP port. */
 export async function requestApp(

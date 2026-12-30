@@ -1,6 +1,7 @@
+import type { RenameTagResult, TagReferences } from "@sendlit/api-contract";
 import { type AnyColumn, and, eq, inArray, or, type SQL, sql } from "drizzle-orm";
 import { EventType, UserFilter } from "../config/constants";
-import { db } from "../db/client";
+import { db, type Transaction as Tx } from "../db/client";
 import {
   contacts,
   rules,
@@ -18,31 +19,10 @@ import type { ContactFilterWithAggregator } from "./segment";
  * email tag actions, signup forms) only names them.
  */
 
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Executor = typeof db | Tx;
 
 const TAG_TRIGGERS = [EventType.TAG_ADDED, EventType.TAG_REMOVED];
 const TAG_ACTIONS = ["tag:add", "tag:remove"];
-
-export type TagSequenceUsage = "filter" | "exclude_filter" | "trigger" | "email_action";
-
-export type TagReferences = {
-  tag: string;
-  contactCount: number;
-  segments: { segmentId: string; name: string }[];
-  sequences: {
-    sequenceId: string;
-    title: string;
-    type: "broadcast" | "sequence";
-    status: string;
-    usages: TagSequenceUsage[];
-  }[];
-  signupForms: { formId: string; name: string }[];
-};
-
-function rowsOf<T>(result: unknown): T[] {
-  return ((result as { rows?: T[] }).rows ?? []) as T[];
-}
 
 /** jsonb containment: the filter has a `tag` condition on `tag`. */
 function filterNamesTag(column: SQL | AnyColumn, tag: string): SQL {
@@ -77,16 +57,13 @@ const hasTag = (tag: string) => sql`${contacts.tags} @> ARRAY[${tag}]::text[]`;
 export async function listTags(
   teamId: string,
 ): Promise<{ tag: string; contactCount: number }[]> {
-  const result = await db.execute(sql`
+  const result = await db.execute<{ tag: string; contactCount: number }>(sql`
     select t.tag as tag, count(*)::int as "contactCount"
     from ${contacts}, unnest(${contacts.tags}) as t(tag)
     where ${contacts.teamId} = ${teamId}
     group by t.tag
     order by t.tag`);
-  return rowsOf<{ tag: string; contactCount: number }>(result).map((row) => ({
-    tag: row.tag,
-    contactCount: Number(row.contactCount),
-  }));
+  return result.rows;
 }
 
 export async function countContactsWithTag(
@@ -176,7 +153,7 @@ export async function getTagReferences(
     contactCount,
     segments: segmentRows,
     sequences: sequenceRows.map((row) => {
-      const usages: TagSequenceUsage[] = [];
+      const usages: TagReferences["sequences"][number]["usages"] = [];
       if (filterUsesTag(row.filter, tag)) usages.push("filter");
       if (filterUsesTag(row.excludeFilter, tag)) usages.push("exclude_filter");
       if (
@@ -237,15 +214,6 @@ export async function deleteTag(
     references: { ...before, contactCount: 0 },
   };
 }
-
-export type RenameTagResult = {
-  tag: string;
-  previousTag: string;
-  contactsUpdated: number;
-  segmentsUpdated: number;
-  sequencesUpdated: number;
-  signupFormsUpdated: number;
-};
 
 /**
  * Renames the tag everywhere it is named, in one transaction. Renaming onto

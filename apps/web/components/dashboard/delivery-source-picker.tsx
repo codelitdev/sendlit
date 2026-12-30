@@ -71,7 +71,6 @@ export function DeliverySourcePicker({
     );
   }
   const defaultOption = availableOptions.find((option) => option.isDefault);
-  const hasDefault = Boolean(defaultOption);
   const soleOption = availableOptions.length === 1 ? availableOptions[0] : null;
   // A lone available source resolves automatically, so a separate "team
   // default" alias adds no choice and merely duplicates the same sender.
@@ -96,17 +95,15 @@ export function DeliverySourcePicker({
           });
         }
       }}
-      disabled={disabled || availableOptions.length === 0}
+      disabled={disabled}
     >
       <SelectTrigger className="w-full">
         <SelectValue placeholder="Select a delivery source" />
       </SelectTrigger>
       <SelectContent>
-        {hasDefault && !soleOption && (
+        {defaultOption && !soleOption && (
           <SelectItem value={DEFAULT_VALUE}>
-            {defaultOption
-              ? `Team default: ${sendingOptionLabel(defaultOption)}`
-              : "Team default delivery source"}
+            {`Team default: ${sendingOptionLabel(defaultOption)}`}
           </SelectItem>
         )}
         {availableOptions.map((option) => (

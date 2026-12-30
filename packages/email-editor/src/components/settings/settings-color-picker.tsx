@@ -1,22 +1,12 @@
-import { X } from "lucide-react";
 import type React from "react";
 import { useEffect, useState } from "react";
-import { Label } from "@/components/ui/label";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
+import { SettingsFieldHeader } from "@/components/settings/settings-field-header";
 
 interface SettingsColorPickerProps {
   label: string;
   value: string;
   onChange: (value: string) => void;
   defaultValue?: string;
-  tooltip?: string;
-  className?: string;
 }
 
 export function SettingsColorPicker({
@@ -24,8 +14,6 @@ export function SettingsColorPicker({
   value,
   onChange,
   defaultValue = "#000000",
-  tooltip,
-  className = "",
 }: SettingsColorPickerProps) {
   const [localValue, setLocalValue] = useState<string>(value);
 
@@ -45,59 +33,29 @@ export function SettingsColorPicker({
     onChange(defaultValue);
   };
 
+  const id = `color-${label.replace(/\s+/g, "-").toLowerCase()}`;
+
   return (
-    <div className={cn("space-y-2", className)}>
-      <div className="flex justify-between items-center">
-        <div className="flex items-center gap-1">
-          <Label
-            htmlFor={`color-${label.replace(/\s+/g, "-").toLowerCase()}`}
-            className="text-sm font-medium"
-          >
-            {label}
-          </Label>
-          {tooltip && (
-            <TooltipProvider>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="rounded-full bg-muted text-muted-foreground w-4 h-4 flex items-center justify-center text-xs cursor-help">
-                    ?
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent>
-                  <p className="text-xs">{tooltip}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
-          )}
-        </div>
-        <div className="flex items-center">
-          <input
-            type="color"
-            value={localValue}
-            onChange={handleChange}
-            className="w-8 h-8 rounded-sm mr-2 cursor-pointer"
-            style={{
-              appearance: "none",
-              WebkitAppearance: "none",
-              MozAppearance: "none",
-              border: "none",
-              outline: "none",
-              padding: 0,
-              background: "none",
-              borderRadius: "0.125rem",
-            }}
-            aria-label={`Select ${label} color`}
-          />
-          <button
-            type="button"
-            onClick={handleReset}
-            className="text-muted-foreground hover:text-foreground transition-colors"
-            aria-label={`Reset ${label}`}
-          >
-            <X className="h-3 w-3" />
-          </button>
-        </div>
-      </div>
+    <div className="space-y-2">
+      <SettingsFieldHeader id={id} label={label} onReset={handleReset}>
+        <input
+          type="color"
+          value={localValue}
+          onChange={handleChange}
+          className="w-8 h-8 rounded-sm mr-2 cursor-pointer"
+          style={{
+            appearance: "none",
+            WebkitAppearance: "none",
+            MozAppearance: "none",
+            border: "none",
+            outline: "none",
+            padding: 0,
+            background: "none",
+            borderRadius: "0.125rem",
+          }}
+          aria-label={`Select ${label} color`}
+        />
+      </SettingsFieldHeader>
     </div>
   );
 }

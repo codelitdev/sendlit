@@ -5,6 +5,7 @@ import { mailingAddressText } from "../settings/general/address";
 import { getTeamSettingsRow } from "../settings/general/queries";
 import { trackingOrigin } from "../settings/tracking-domain/queries";
 import { validateTemplateContent } from "../templates/validation";
+import { escapeHtml } from "../utils/html";
 import {
   getTrackedClickUrl,
   getTrackingPixelUrl,
@@ -83,20 +84,11 @@ export function verifyCampaignViewToken(token: string): CampaignViewIds | null {
   };
 }
 
-const HTML_ESCAPES: Record<string, string> = {
-  "&": "&amp;",
-  "<": "&lt;",
-  ">": "&gt;",
-  '"': "&quot;",
-  "'": "&#39;",
-};
-
 /** HTML-escapes every string inside an event payload. The Liquid engine
  * doesn't escape output, and event properties often carry end-user input.
  * See docs/custom_events.md#merge-tags-event-prop. */
 export function escapeEventProperties(value: unknown): unknown {
-  if (typeof value === "string")
-    return value.replace(/[&<>"']/g, (c) => HTML_ESCAPES[c]!);
+  if (typeof value === "string") return escapeHtml(value);
   if (Array.isArray(value)) return value.map(escapeEventProperties);
   if (value && typeof value === "object") {
     return Object.fromEntries(

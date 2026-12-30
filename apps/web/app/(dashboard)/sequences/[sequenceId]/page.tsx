@@ -9,7 +9,6 @@ import {
   type EmailActionType,
   EmailPreview,
   type EmailTemplate,
-  type ReentryMode,
   type Sequence,
   SequenceAnalytics,
   type SequenceEmail,
@@ -18,6 +17,7 @@ import {
   sequenceStatsMetrics,
   TagEditor,
 } from "@sendlit/email-blocks";
+import { marketingPreviewContext } from "@sendlit/email-blocks/footer";
 import { Check, Pause, Pencil, Play, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -33,19 +33,20 @@ import {
   PublishAllChangesActions,
   UnpublishedChangesStrip,
 } from "@/components/dashboard/draft-controls";
-import {
-  MARKETING_EMAIL_EDITOR_BLOCKS,
-  marketingPreviewContext,
-} from "@/components/dashboard/email-editor-screen";
+import { MARKETING_EMAIL_EDITOR_BLOCKS } from "@/components/dashboard/email-editor-screen";
 import { Loading } from "@/components/dashboard/loading";
 import { ScrollablePage } from "@/components/dashboard/scrollable-page";
 import { SendErrorMessage } from "@/components/dashboard/send-error-message";
-import { SequenceTrigger } from "@/components/dashboard/sequence-trigger";
+import { STATUS_VARIANT } from "@/components/dashboard/sequence-list";
+import {
+  SequenceTrigger,
+  type SequenceTriggerValue,
+} from "@/components/dashboard/sequence-trigger";
 import { ViewInBrowserSetting } from "@/components/dashboard/view-in-browser-setting";
 import { WaitingContactsDialog } from "@/components/dashboard/waiting-contacts-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button as LinkButton } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/codelit/badge";
 import { Button } from "@/components/ui/codelit/button";
 import { Input } from "@/components/ui/codelit/input";
 import { Label } from "@/components/ui/codelit/label";
@@ -77,13 +78,8 @@ import {
 import { ApiError } from "@/lib/api-client";
 import { isDeletedDeliverySource, presentSendError } from "@/lib/delivery-source";
 
-interface SequenceMeta {
+interface SequenceMeta extends SequenceTriggerValue {
   title: string;
-  triggerType?: string | null;
-  triggerData?: string | null;
-  triggerFilter?: Sequence["triggerFilter"];
-  reentry: ReentryMode;
-  reentryPeriodDays?: number | null;
   deliverySource?: DeliverySourceSelection | null;
 }
 
@@ -97,14 +93,6 @@ interface EmailDraft {
   actionType?: EmailActionType | null;
   actionData?: Record<string, unknown> | null;
 }
-
-const STATUS_VARIANT: Record<Sequence["status"], "success" | "secondary" | "outline"> =
-  {
-    active: "success",
-    draft: "secondary",
-    paused: "outline",
-    completed: "outline",
-  };
 
 /** What the step editor edits: the working copy, i.e. the unpublished
  * changes when there are some. */
@@ -465,8 +453,8 @@ export default function SequenceEditorPage({
                   }
                   disabled={!espEditable}
                   deleted={isDeletedDeliverySource({
-                    report: sequence?.report,
-                    status: sequence?.status ?? "",
+                    report: sequence.report,
+                    status: sequence.status,
                     deliverySource: meta.deliverySource,
                   })}
                 />

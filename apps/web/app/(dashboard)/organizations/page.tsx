@@ -9,7 +9,6 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
-  Copy,
   Globe,
   KeyRound,
   LogIn,
@@ -38,6 +37,7 @@ import { toast } from "sonner";
 import { Banner } from "@/components/dashboard/banner";
 import { useSetBreadcrumb } from "@/components/dashboard/breadcrumb-context";
 import { DeleteConfirmationDialog } from "@/components/dashboard/delete-confirmation-dialog";
+import { CopyButton } from "@/components/dashboard/dns-records-table";
 import { EspApiKeyDialog } from "@/components/dashboard/esp-api-key-dialog";
 import { EspConfigurationDialog } from "@/components/dashboard/esp-configuration-dialog";
 import { EspFeedbackDialog } from "@/components/dashboard/esp-feedback-dialog";
@@ -456,7 +456,6 @@ function UsageMeter({
 }) {
   const percentage = usagePercentage(value, limit);
   const overLimit = limit !== null && value > limit;
-  const barWidth = percentage === null ? 0 : percentage;
   const barColor = overLimit
     ? "bg-destructive"
     : percentage !== null && percentage >= 80
@@ -506,7 +505,7 @@ function UsageMeter({
         >
           <div
             className={cn("h-full rounded-full transition-[width]", barColor)}
-            style={{ width: `${barWidth}%` }}
+            style={{ width: `${percentage}%` }}
           />
         </div>
       ) : (
@@ -698,28 +697,11 @@ export default function OrganizationsPage() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: load once on mount; later changes are driven by the selector
   useEffect(() => {
     void loadOrganizations(searchParams.get("organization") ?? undefined);
-    // Load once on mount; subsequent changes are driven by the selector.
   }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: loadDetails is recreated every render; reload only when selectedId changes
   useEffect(() => {
-    if (!selectedId) {
-      setTeams([]);
-      setEsps([]);
-      setKeys([]);
-      setMembers([]);
-      setSendingDomains([]);
-      setUsage(null);
-      setMailActivity(null);
-      setAuditEvents([]);
-      setBilling(null);
-      setBillingDialogOpen(false);
-      setPlanChangeDialogOpen(false);
-      setPolicy(null);
-      setGrants({});
-      return;
-    }
-    void loadDetails(selectedId);
+    if (selectedId) void loadDetails(selectedId);
   }, [selectedId]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: searchParams is captured once for the checkout return-flow poll; router.replace removes the billing param
@@ -814,6 +796,7 @@ export default function OrganizationsPage() {
     setError(null);
     try {
       await updateOrganization(selectedId, organizationName.trim());
+      notifyTeamsChanged();
       await loadOrganizations(selectedId);
     } catch (err) {
       setError(errorMessage(err, "Failed to rename organization"));
@@ -949,7 +932,6 @@ export default function OrganizationsPage() {
                     <Button
                       variant="outline"
                       onClick={() => {
-                        if (!selectedId) return;
                         void abandonPendingOrganization(selectedId)
                           .then(() => reloadPage())
                           .catch((error) =>
@@ -981,192 +963,162 @@ export default function OrganizationsPage() {
               <>
                 <Tabs value={selectedTab} onValueChange={selectTab} className="gap-6">
                   <TabsList className="flex h-auto w-full flex-wrap sm:w-fit">
-                    <TabsTrigger value="general" onClick={() => selectTab("general")}>
-                      General
-                    </TabsTrigger>
-                    <TabsTrigger value="plan" onClick={() => selectTab("plan")}>
-                      Plan
-                    </TabsTrigger>
-                    <TabsTrigger value="delivery" onClick={() => selectTab("delivery")}>
-                      Delivery
-                    </TabsTrigger>
-                    <TabsTrigger value="teams" onClick={() => selectTab("teams")}>
-                      Teams
-                    </TabsTrigger>
-                    <TabsTrigger value="members" onClick={() => selectTab("members")}>
-                      Members
-                    </TabsTrigger>
-                    <TabsTrigger value="activity" onClick={() => selectTab("activity")}>
-                      Activity
-                    </TabsTrigger>
-                    <TabsTrigger value="keys" onClick={() => selectTab("keys")}>
-                      Keys
-                    </TabsTrigger>
+                    <TabsTrigger value="general">General</TabsTrigger>
+                    <TabsTrigger value="plan">Plan</TabsTrigger>
+                    <TabsTrigger value="delivery">Delivery</TabsTrigger>
+                    <TabsTrigger value="teams">Teams</TabsTrigger>
+                    <TabsTrigger value="members">Members</TabsTrigger>
+                    <TabsTrigger value="activity">Activity</TabsTrigger>
+                    <TabsTrigger value="keys">Keys</TabsTrigger>
                   </TabsList>
-                  {selectedTab === "general" && (
-                    <TabsContent value="general" forceMount>
-                      <Card>
-                        <OrganizationSectionHeader
-                          title="Organization"
-                          description="Manage the organization name and identity shown across your workspace."
-                        />
-                        <CardContent>
-                          <div className="space-y-1.5">
-                            <Label htmlFor="organization-display-name">Name</Label>
-                            <Input
-                              id="organization-display-name"
-                              value={organizationName}
-                              onChange={(event) =>
-                                setOrganizationName(event.target.value)
-                              }
-                            />
-                          </div>
-                        </CardContent>
-                        <CardFooter>
-                          <Button
-                            onClick={() => void saveName()}
-                            disabled={
-                              savingName ||
-                              !organizationName.trim() ||
-                              organizationName.trim() === selectedOrganization?.name
+                  <TabsContent value="general">
+                    <Card>
+                      <OrganizationSectionHeader
+                        title="Organization"
+                        description="Manage the organization name and identity shown across your workspace."
+                      />
+                      <CardContent>
+                        <div className="space-y-1.5">
+                          <Label htmlFor="organization-display-name">Name</Label>
+                          <Input
+                            id="organization-display-name"
+                            value={organizationName}
+                            onChange={(event) =>
+                              setOrganizationName(event.target.value)
                             }
-                          >
-                            {savingName ? "Saving…" : "Save"}
-                          </Button>
-                        </CardFooter>
-                      </Card>
-                      {selectedOrganization?.role === "owner" &&
-                      selectedOrganization.status !== "pending_payment" ? (
-                        <OrganizationDangerZone
-                          organization={selectedOrganization}
-                          onOpenBilling={() => selectTab("plan")}
-                        />
-                      ) : null}
-                    </TabsContent>
-                  )}
-                  {selectedTab === "plan" && (
-                    <TabsContent value="plan" forceMount>
-                      {billing ? (
-                        <OrganizationPlanSummary
-                          organizationId={selectedId}
-                          billing={billing}
-                          onUpgrade={() => setBillingDialogOpen(true)}
-                          onChangePlan={() => setPlanChangeDialogOpen(true)}
-                          onChanged={refresh}
-                        />
-                      ) : (
-                        <Loading />
-                      )}
-                    </TabsContent>
-                  )}
-                  {selectedTab === "delivery" && (
-                    <TabsContent value="delivery" className="space-y-6" forceMount>
-                      <SharedEspsSection
-                        organizationId={selectedId}
-                        esps={esps}
-                        loading={loadingDetails}
-                        billing={billing}
-                        onChanged={refresh}
-                        onEspUpdated={(updated) =>
-                          setEsps((current) =>
-                            current.map((esp) =>
-                              esp.espId === updated.espId ? updated : esp,
-                            ),
-                          )
-                        }
-                        onEspDeleted={(espId) =>
-                          setEsps((current) =>
-                            current.filter((esp) => esp.espId !== espId),
-                          )
-                        }
-                      />
-                      <DeliveryPolicySection
-                        organizationId={selectedId}
-                        esps={esps}
-                        policy={policy}
-                        loading={loadingDetails}
-                        onChanged={async () => {
-                          await loadDetails(selectedId);
-                        }}
-                      />
-                      <SendingDomainsSection
-                        organizationId={selectedId}
-                        domains={sendingDomains}
-                        onChanged={async () => {
-                          setSendingDomains(
-                            (await listOrganizationSendingDomains(selectedId)).items,
-                          );
-                        }}
-                      />
-                    </TabsContent>
-                  )}
-                  {selectedTab === "teams" && (
-                    <TabsContent value="teams" forceMount>
-                      <TeamsAndGrantsSection
-                        organizationId={selectedId}
-                        teams={teams}
-                        esps={esps}
-                        grants={grants}
-                        loading={loadingDetails}
-                        billing={billing}
-                        onUpgradeParent={() => selectTab("plan")}
-                        onChanged={refresh}
-                      />
-                    </TabsContent>
-                  )}
-                  {selectedTab === "members" && (
-                    <TabsContent value="members" forceMount>
-                      <OrganizationMembersSection
-                        organizationId={selectedId}
-                        members={members}
-                        loading={loadingDetails}
-                        onChanged={refresh}
-                      />
-                    </TabsContent>
-                  )}
-                  {selectedTab === "activity" && (
-                    <TabsContent value="activity" forceMount>
-                      <OrganizationOperationsSection
-                        usage={usage}
-                        mailActivity={mailActivity}
-                        mailRangeDays={mailRangeDays}
-                        onMailRangeDaysChange={async (days) => {
-                          setMailRangeDays(days);
-                          if (!selectedId) return;
-                          try {
-                            setMailActivity(
-                              await getOrganizationMailActivity(selectedId, days),
-                            );
-                          } catch (err) {
-                            setError(errorMessage(err, "Failed to load mail activity"));
+                          />
+                        </div>
+                      </CardContent>
+                      <CardFooter>
+                        <Button
+                          onClick={() => void saveName()}
+                          disabled={
+                            savingName ||
+                            !organizationName.trim() ||
+                            organizationName.trim() === selectedOrganization?.name
                           }
-                        }}
-                        events={auditEvents}
-                        loading={loadingDetails}
+                        >
+                          {savingName ? "Saving…" : "Save"}
+                        </Button>
+                      </CardFooter>
+                    </Card>
+                    {selectedOrganization?.role === "owner" &&
+                    selectedOrganization.status !== "pending_payment" ? (
+                      <OrganizationDangerZone
+                        organization={selectedOrganization}
+                        onOpenBilling={() => selectTab("plan")}
                       />
-                    </TabsContent>
-                  )}
-                  {selectedTab === "keys" && (
-                    <TabsContent value="keys" forceMount>
-                      <OrganizationKeysSection
+                    ) : null}
+                  </TabsContent>
+                  <TabsContent value="plan">
+                    {billing ? (
+                      <OrganizationPlanSummary
                         organizationId={selectedId}
-                        keys={keys}
-                        loading={loadingDetails}
                         billing={billing}
+                        onUpgrade={() => setBillingDialogOpen(true)}
+                        onChangePlan={() => setPlanChangeDialogOpen(true)}
                         onChanged={refresh}
                       />
-                    </TabsContent>
-                  )}
+                    ) : (
+                      <Loading />
+                    )}
+                  </TabsContent>
+                  <TabsContent value="delivery" className="space-y-6">
+                    <SharedEspsSection
+                      organizationId={selectedId}
+                      esps={esps}
+                      loading={loadingDetails}
+                      billing={billing}
+                      onChanged={refresh}
+                      onEspUpdated={(updated) =>
+                        setEsps((current) =>
+                          current.map((esp) =>
+                            esp.espId === updated.espId ? updated : esp,
+                          ),
+                        )
+                      }
+                      onEspDeleted={(espId) =>
+                        setEsps((current) =>
+                          current.filter((esp) => esp.espId !== espId),
+                        )
+                      }
+                    />
+                    <DeliveryPolicySection
+                      organizationId={selectedId}
+                      esps={esps}
+                      policy={policy}
+                      loading={loadingDetails}
+                      onChanged={async () => {
+                        await loadDetails(selectedId);
+                      }}
+                    />
+                    <SendingDomainsSection
+                      organizationId={selectedId}
+                      domains={sendingDomains}
+                      onChanged={async () => {
+                        setSendingDomains(
+                          (await listOrganizationSendingDomains(selectedId)).items,
+                        );
+                      }}
+                    />
+                  </TabsContent>
+                  <TabsContent value="teams">
+                    <TeamsAndGrantsSection
+                      organizationId={selectedId}
+                      teams={teams}
+                      esps={esps}
+                      grants={grants}
+                      loading={loadingDetails}
+                      billing={billing}
+                      onUpgradeParent={() => selectTab("plan")}
+                      onChanged={refresh}
+                    />
+                  </TabsContent>
+                  <TabsContent value="members">
+                    <OrganizationMembersSection
+                      organizationId={selectedId}
+                      members={members}
+                      loading={loadingDetails}
+                      onChanged={refresh}
+                    />
+                  </TabsContent>
+                  <TabsContent value="activity">
+                    <OrganizationOperationsSection
+                      usage={usage}
+                      mailActivity={mailActivity}
+                      mailRangeDays={mailRangeDays}
+                      onMailRangeDaysChange={async (days) => {
+                        setMailRangeDays(days);
+                        try {
+                          setMailActivity(
+                            await getOrganizationMailActivity(selectedId, days),
+                          );
+                        } catch (err) {
+                          setError(errorMessage(err, "Failed to load mail activity"));
+                        }
+                      }}
+                      events={auditEvents}
+                      loading={loadingDetails}
+                    />
+                  </TabsContent>
+                  <TabsContent value="keys">
+                    <OrganizationKeysSection
+                      organizationId={selectedId}
+                      keys={keys}
+                      loading={loadingDetails}
+                      billing={billing}
+                      onChanged={refresh}
+                    />
+                  </TabsContent>
                 </Tabs>
                 {billing ? (
                   <>
                     <OrganizationBillingDialog
                       organizationId={selectedId}
-                      billing={billing}
                       open={billingDialogOpen}
                       onOpenChange={setBillingDialogOpen}
                     />
-                    {billing.plan !== "free" && billing.plan !== "oss" ? (
+                    {isPaid(billing.plan) ? (
                       <OrganizationPlanChangeDialog
                         organizationId={selectedId}
                         billing={billing}
@@ -1408,9 +1360,7 @@ function OrganizationPlanSummary({
                 Upgrade
               </Button>
             ) : null}
-            {billing.canManageBilling &&
-            billing.plan !== "free" &&
-            billing.plan !== "oss" ? (
+            {billing.canManageBilling && isPaidPlan ? (
               <>
                 <Button
                   variant="outline"
@@ -1701,33 +1651,27 @@ function CreateOrganizationDialog({
         setCatalog(nextCatalog);
         if (nextCatalog.catalogRevision === null && !nextCatalog.checkoutAvailable) {
           setPlan("oss");
-        } else {
-          setPlan(hasFreeOrganization ? "pro" : "free");
         }
       } catch {
-        setCatalog(null);
         setCatalogUnavailable(true);
       }
     })();
   }, [hasFreeOrganization, open]);
 
-  const offer =
-    plan === "free" || plan === "oss"
-      ? null
-      : catalog?.offers.find(
-          (item) => item.plan === plan && item.interval === interval,
-        );
+  const offer = !isPaid(plan)
+    ? null
+    : catalog?.offers.find((item) => item.plan === plan && item.interval === interval);
 
   async function submit() {
     if (!name.trim()) return;
-    if (plan !== "free" && plan !== "oss" && (!catalog?.catalogRevision || !offer)) {
+    if (isPaid(plan) && (!catalog?.catalogRevision || !offer)) {
       setError("Paid plans are temporarily unavailable. Please try again.");
       return;
     }
     setSaving(true);
     setError(null);
     try {
-      if (plan === "free" || plan === "oss") {
+      if (!isPaid(plan)) {
         await createOrganization(name.trim());
         setOpen(false);
         setName("");
@@ -1757,7 +1701,7 @@ function CreateOrganizationDialog({
       : "Opening checkout…"
     : !catalog && !catalogUnavailable
       ? "Loading…"
-      : plan === "free" || plan === "oss"
+      : !isPaid(plan)
         ? "Create organization"
         : "Continue to checkout";
 
@@ -1825,7 +1769,7 @@ function CreateOrganizationDialog({
             Paid checkout is not enabled for this deployment.
           </p>
         ) : null}
-        {plan !== "free" && plan !== "oss" ? (
+        {isPaid(plan) ? (
           <>
             <div className="space-y-1.5">
               <Label htmlFor="organization-paid-team-name">First team name</Label>
@@ -1870,9 +1814,7 @@ function CreateOrganizationDialog({
               saving ||
               !name.trim() ||
               (!catalog && !catalogUnavailable) ||
-              (plan !== "free" &&
-                plan !== "oss" &&
-                (!catalog?.catalogRevision || !offer))
+              (isPaid(plan) && (!catalog?.catalogRevision || !offer))
             }
           >
             {submitLabel}
@@ -2207,8 +2149,6 @@ function SharedEspsSection({
           if (!open) setEditing(undefined);
         }}
         createTitle="New shared ESP"
-        createLabel="Create ESP"
-        saveLabel="Save ESP"
         namePlaceholder="CourseLit delivery"
         onSubmit={async (input) => {
           if (editing) {
@@ -2254,6 +2194,27 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
       <Label htmlFor={id}>{label}</Label>
       {cloneElement(children, { id })}
     </div>
+  );
+}
+
+function LimitField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <Field label={label}>
+      <Input
+        inputMode="numeric"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder="No limit"
+      />
+    </Field>
   );
 }
 
@@ -2378,22 +2339,16 @@ function DeliveryPolicySection({
                 </Select>
               </Field>
               <div className="grid grid-cols-2 gap-3">
-                <Field label="Daily limit">
-                  <Input
-                    inputMode="numeric"
-                    value={dailyLimit}
-                    onChange={(event) => setDailyLimit(event.target.value)}
-                    placeholder="No limit"
-                  />
-                </Field>
-                <Field label="Monthly limit">
-                  <Input
-                    inputMode="numeric"
-                    value={monthlyLimit}
-                    onChange={(event) => setMonthlyLimit(event.target.value)}
-                    placeholder="No limit"
-                  />
-                </Field>
+                <LimitField
+                  label="Daily limit"
+                  value={dailyLimit}
+                  onChange={setDailyLimit}
+                />
+                <LimitField
+                  label="Monthly limit"
+                  value={monthlyLimit}
+                  onChange={setMonthlyLimit}
+                />
               </div>
             </div>
             <div className="rounded-lg border bg-muted/30 p-4">
@@ -2423,14 +2378,11 @@ function DeliveryPolicySection({
                     </SelectContent>
                   </Select>
                 </Field>
-                <Field label="Monthly marketing on the shared domain">
-                  <Input
-                    inputMode="numeric"
-                    value={sharedDomainLimit}
-                    onChange={(event) => setSharedDomainLimit(event.target.value)}
-                    placeholder="No limit"
-                  />
-                </Field>
+                <LimitField
+                  label="Monthly marketing on the shared domain"
+                  value={sharedDomainLimit}
+                  onChange={setSharedDomainLimit}
+                />
               </div>
             </div>
             <div className="rounded-lg border bg-muted/30 p-4">
@@ -2440,22 +2392,16 @@ function DeliveryPolicySection({
                 mailbox. It does not limit team-owned ESP sends.
               </p>
               <div className="mt-3 grid grid-cols-2 gap-3">
-                <Field label="Aggregate daily limit">
-                  <Input
-                    inputMode="numeric"
-                    value={aggregateDailyLimit}
-                    onChange={(event) => setAggregateDailyLimit(event.target.value)}
-                    placeholder="No limit"
-                  />
-                </Field>
-                <Field label="Aggregate monthly limit">
-                  <Input
-                    inputMode="numeric"
-                    value={aggregateMonthlyLimit}
-                    onChange={(event) => setAggregateMonthlyLimit(event.target.value)}
-                    placeholder="No limit"
-                  />
-                </Field>
+                <LimitField
+                  label="Aggregate daily limit"
+                  value={aggregateDailyLimit}
+                  onChange={setAggregateDailyLimit}
+                />
+                <LimitField
+                  label="Aggregate monthly limit"
+                  value={aggregateMonthlyLimit}
+                  onChange={setAggregateMonthlyLimit}
+                />
               </div>
             </div>
             <div className="space-y-2 text-sm">
@@ -2946,13 +2892,63 @@ function CreateOrganizationTeamDialog({
   );
 }
 
+function PlanIntervalFields({
+  plan,
+  interval,
+  onPlanChange,
+  onIntervalChange,
+}: {
+  plan: PaidPlan;
+  interval: "month" | "year";
+  onPlanChange: (plan: PaidPlan) => void;
+  onIntervalChange: (interval: "month" | "year") => void;
+}) {
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      <div className="space-y-2">
+        <Label className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+          Plan
+        </Label>
+        <Select value={plan} onValueChange={(value) => onPlanChange(value as PaidPlan)}>
+          <SelectTrigger className="h-11 bg-background">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {paidPlans.map((paidPlan) => (
+              <SelectItem key={paidPlan} value={paidPlan}>
+                {PLAN_LABELS[paidPlan]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="space-y-2">
+        <Label className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+          Billing interval
+        </Label>
+        <Select
+          value={interval}
+          onValueChange={(value) => onIntervalChange(value as "month" | "year")}
+        >
+          <SelectTrigger className="h-11 bg-background">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="month">Monthly</SelectItem>
+            <SelectItem value="year">Yearly (2 months free)</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+    </div>
+  );
+}
+
 function OrganizationBillingDialog({
   organizationId,
   open,
   onOpenChange,
 }: {
   organizationId: string;
-  billing: OrganizationBilling | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -3031,45 +3027,12 @@ function OrganizationBillingDialog({
             )
           ) : (
             <>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-2">
-                  <Label className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-                    Plan
-                  </Label>
-                  <Select
-                    value={plan}
-                    onValueChange={(value) => setPlan(value as PaidPlan)}
-                  >
-                    <SelectTrigger className="h-11 bg-background">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {paidPlans.map((paidPlan) => (
-                        <SelectItem key={paidPlan} value={paidPlan}>
-                          {PLAN_LABELS[paidPlan]}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <Label className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-                    Billing interval
-                  </Label>
-                  <Select
-                    value={interval}
-                    onValueChange={(value) => setInterval(value as "month" | "year")}
-                  >
-                    <SelectTrigger className="h-11 bg-background">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="month">Monthly</SelectItem>
-                      <SelectItem value="year">Yearly (2 months free)</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
+              <PlanIntervalFields
+                plan={plan}
+                interval={interval}
+                onPlanChange={setPlan}
+                onIntervalChange={setInterval}
+              />
 
               {offer ? (
                 <div className="relative overflow-hidden rounded-[var(--radius-lg)] border border-primary/15 bg-[var(--primary-soft)] p-4">
@@ -3365,45 +3328,12 @@ function OrganizationPlanChangeDialog({
             )
           ) : (
             <>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-2">
-                  <Label className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-                    Plan
-                  </Label>
-                  <Select
-                    value={plan}
-                    onValueChange={(value) => setPlan(value as PaidPlan)}
-                  >
-                    <SelectTrigger className="h-11 bg-background">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {paidPlans.map((paidPlan) => (
-                        <SelectItem key={paidPlan} value={paidPlan}>
-                          {PLAN_LABELS[paidPlan]}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <Label className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-                    Billing interval
-                  </Label>
-                  <Select
-                    value={interval}
-                    onValueChange={(value) => setInterval(value as "month" | "year")}
-                  >
-                    <SelectTrigger className="h-11 bg-background">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="month">Monthly</SelectItem>
-                      <SelectItem value="year">Yearly (2 months free)</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
+              <PlanIntervalFields
+                plan={plan}
+                interval={interval}
+                onPlanChange={setPlan}
+                onIntervalChange={setInterval}
+              />
               {!offer ? (
                 <div className="rounded-[var(--radius-lg)] border border-dashed p-4 text-sm text-muted-foreground">
                   Choose a plan and billing interval to see the current price.
@@ -3599,7 +3529,6 @@ function TeamMailboxGrantRow({
   const [entering, setEntering] = useState(false);
 
   const mailbox = grant ? esps.find((esp) => esp.espId === grant.espId) : null;
-  const archived = team.status === "archived";
   const viewerIsMember = Boolean(team.viewerIsMember);
   const [domainOpen, setDomainOpen] = useState(false);
   const ownDomain: [string, "destructive" | "success" | "secondary"] | null =
@@ -3653,20 +3582,10 @@ function TeamMailboxGrantRow({
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <p className="truncate font-medium">{team.name}</p>
-          <Badge
-            variant={
-              archived
-                ? "secondary"
-                : grant?.status === "active"
-                  ? "success"
-                  : "secondary"
-            }
-          >
-            {archived ? "Archived" : (grant?.status ?? "No shared ESP")}
+          <Badge variant={grant?.status === "active" ? "success" : "secondary"}>
+            {grant?.status ?? "No shared ESP"}
           </Badge>
-          {!archived && ownDomain ? (
-            <Badge variant={ownDomain[1]}>{ownDomain[0]}</Badge>
-          ) : null}
+          {ownDomain ? <Badge variant={ownDomain[1]}>{ownDomain[0]}</Badge> : null}
         </div>
         <p className="mt-1 truncate text-sm text-muted-foreground">
           {mailbox
@@ -3676,7 +3595,7 @@ function TeamMailboxGrantRow({
               : "Human-managed team"}
         </p>
       </div>
-      {!archived && !viewerIsMember ? (
+      {!viewerIsMember ? (
         <Button variant="outline" size="sm" onClick={() => setEnterOpen(true)}>
           <LogIn className="size-4" />
           Enter team
@@ -3693,25 +3612,23 @@ function TeamMailboxGrantRow({
           </IconButton>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          {!archived && viewerIsMember ? (
+          {viewerIsMember ? (
             <DropdownMenuItem onSelect={() => void openTeam()}>
               <LogIn />
               Open team
             </DropdownMenuItem>
-          ) : !archived ? (
+          ) : (
             <DropdownMenuItem onSelect={() => setEnterOpen(true)}>
               <LogIn />
               Enter team
             </DropdownMenuItem>
-          ) : viewerIsMember ? (
-            <DropdownMenuItem disabled>Already a member</DropdownMenuItem>
-          ) : null}
+          )}
           <DropdownMenuItem onSelect={() => onUpgradeParent()}>
             <Sparkles />
             Upgrade parent organization
           </DropdownMenuItem>
           <DropdownMenuItem
-            disabled={archived || !sharedMailboxEnabled}
+            disabled={!sharedMailboxEnabled}
             onSelect={() => setGrantEditorOpen(true)}
           >
             <Mail />
@@ -3720,22 +3637,18 @@ function TeamMailboxGrantRow({
               : "Mailbox grant settings (upgrade required)"}
           </DropdownMenuItem>
           <DropdownMenuItem
-            disabled={archived || !grant || grant.status === "revoked"}
+            disabled={!grant || grant.status === "revoked"}
             onSelect={() => setDomainOpen(true)}
           >
             <Globe />
             Sending domain
           </DropdownMenuItem>
-          <DropdownMenuItem disabled={archived} onSelect={() => setRenameOpen(true)}>
+          <DropdownMenuItem onSelect={() => setRenameOpen(true)}>
             <Pencil />
             Rename team
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem
-            variant="destructive"
-            disabled={archived}
-            onSelect={() => setArchiveOpen(true)}
-          >
+          <DropdownMenuItem variant="destructive" onSelect={() => setArchiveOpen(true)}>
             <Archive />
             Archive team
           </DropdownMenuItem>
@@ -3848,6 +3761,7 @@ function RenameOrganizationTeamDialog({
     setError(null);
     try {
       await renameOrganizationTeam(organizationId, team.teamId, nextName);
+      notifyTeamsChanged();
       onOpenChange(false);
       await onChanged();
     } catch (err) {
@@ -3978,26 +3892,16 @@ function MailboxGrantDialog({
             </Select>
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor={`daily-limit-${team.teamId}`}>Daily limit</Label>
-              <Input
-                id={`daily-limit-${team.teamId}`}
-                inputMode="numeric"
-                placeholder="No limit"
-                value={dailyLimit}
-                onChange={(event) => setDailyLimit(event.target.value)}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor={`monthly-limit-${team.teamId}`}>Monthly limit</Label>
-              <Input
-                id={`monthly-limit-${team.teamId}`}
-                inputMode="numeric"
-                placeholder="No limit"
-                value={monthlyLimit}
-                onChange={(event) => setMonthlyLimit(event.target.value)}
-              />
-            </div>
+            <LimitField
+              label="Daily limit"
+              value={dailyLimit}
+              onChange={setDailyLimit}
+            />
+            <LimitField
+              label="Monthly limit"
+              value={monthlyLimit}
+              onChange={setMonthlyLimit}
+            />
           </div>
           {/* biome-ignore lint/a11y/noLabelWithoutControl: wraps a shadcn Checkbox (a labelable <button>), so the label is associated by nesting */}
           <label className="flex items-center gap-2 text-sm">
@@ -4310,10 +4214,6 @@ function OrganizationOperationsSection({
   events: OrganizationAuditEvent[];
   loading: boolean;
 }) {
-  const windowLabel = (window: OrganizationUsage["day"]) =>
-    window.limit === null
-      ? `${window.accepted} accepted`
-      : `${window.accepted} accepted · ${window.remaining ?? 0} remaining`;
   return (
     <div className="space-y-6">
       <div className="grid gap-6 xl:grid-cols-2">
@@ -4327,16 +4227,8 @@ function OrganizationOperationsSection({
               <Loading />
             ) : (
               <div className="grid gap-3 sm:grid-cols-2">
-                <UsageWindow
-                  title="Today"
-                  usage={usage.day}
-                  label={windowLabel(usage.day)}
-                />
-                <UsageWindow
-                  title="This month"
-                  usage={usage.month}
-                  label={windowLabel(usage.month)}
-                />
+                <UsageWindow title="Today" usage={usage.day} />
+                <UsageWindow title="This month" usage={usage.month} />
               </div>
             )}
           </CardContent>
@@ -4545,12 +4437,14 @@ function MailCountStat({ label, value }: { label: string; value: number }) {
 function UsageWindow({
   title,
   usage,
-  label,
 }: {
   title: string;
   usage: OrganizationUsage["day"];
-  label: string;
 }) {
+  const label =
+    usage.limit === null
+      ? `${usage.accepted} accepted`
+      : `${usage.accepted} accepted · ${usage.remaining ?? 0} remaining`;
   return (
     <div className="rounded-lg border p-4">
       <p className="text-sm font-medium">{title}</p>
@@ -4864,7 +4758,6 @@ function CreateOrganizationKeyDialog({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<CreatedOrganizationApiKey | null>(null);
-  const [copied, setCopied] = useState(false);
   async function submit() {
     if (!name.trim() || scopes.length === 0) return;
     setSaving(true);
@@ -4887,7 +4780,6 @@ function CreateOrganizationKeyDialog({
       setCreated(null);
       setName("");
       setError(null);
-      setCopied(false);
       onOpenChange(openState);
       if (createdKey) void onCreated();
       return;
@@ -4914,18 +4806,8 @@ function CreateOrganizationKeyDialog({
             <Label>Organization key</Label>
             <div className="flex gap-2">
               <Input readOnly value={created.key} className="font-mono text-xs" />
-              <IconButton
-                title="Copy key"
-                aria-label="Copy organization key"
-                onClick={() => {
-                  navigator.clipboard.writeText(created.key);
-                  setCopied(true);
-                }}
-              >
-                <Copy className="size-4" />
-              </IconButton>
+              <CopyButton value={created.key} label="Copy organization key" />
             </div>
-            {copied && <p className="text-sm text-muted-foreground">Copied.</p>}
           </div>
         ) : (
           <div className="space-y-4">

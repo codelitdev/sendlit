@@ -13,13 +13,11 @@ function applyOrganizationContext(organizationId?: string) {
 export function SwitchTeamForm({
   teamId,
   organizationId,
-  redirectTo = "/",
   className,
   children,
 }: {
   teamId: string;
   organizationId?: string;
-  redirectTo?: string;
   className?: string;
   children: ReactNode;
 }) {
@@ -35,7 +33,6 @@ export function SwitchTeamForm({
       onSubmit={onSubmit}
     >
       <input type="hidden" name="teamId" value={teamId} />
-      <input type="hidden" name="redirectTo" value={redirectTo} />
       {organizationId ? (
         <input type="hidden" name="organizationId" value={organizationId} />
       ) : null}
@@ -49,17 +46,15 @@ export function SwitchTeamForm({
 export function submitTeamSwitch({
   teamId,
   organizationId,
-  redirectTo = "/",
 }: {
   teamId: string;
   organizationId?: string;
-  redirectTo?: string;
 }) {
   applyOrganizationContext(organizationId);
   const form = document.createElement("form");
   form.method = "POST";
   form.action = "/api/team/switch";
-  const fields: Record<string, string> = { teamId, redirectTo };
+  const fields: Record<string, string> = { teamId };
   if (organizationId) fields.organizationId = organizationId;
   for (const [name, value] of Object.entries(fields)) {
     const input = document.createElement("input");

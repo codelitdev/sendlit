@@ -1,5 +1,4 @@
 import { describe, expect, it } from "bun:test";
-import { createHash } from "node:crypto";
 import {
   API_KEY_PREFIX,
   displayPrefix,
@@ -16,16 +15,12 @@ describe("api key secret helpers", () => {
   });
 
   it("hashes with SHA-256 hex", () => {
-    const secret = "sl_live_test";
-    expect(hashApiKeySecret(secret)).toBe(
-      createHash("sha256").update(secret).digest("hex"),
+    expect(hashApiKeySecret("sl_live_test")).toBe(
+      "a2bcd9cdb2258288f9414d8a3a0be6e937311ba631d6f0a9d1eba73263482eba",
     );
-    expect(hashApiKeySecret(secret)).toHaveLength(64);
   });
 
   it("exposes a short display prefix for UI/list surfaces", () => {
-    const secret = generateApiKeySecret();
-    expect(displayPrefix(secret)).toBe(secret.slice(0, 12));
-    expect(displayPrefix(secret).length).toBe(12);
+    expect(displayPrefix("sl_live_a1b2c3")).toBe("sl_live_a1b2");
   });
 });

@@ -50,21 +50,20 @@ async function fixture() {
       deliveryStatus: "prepared",
     })
     .returning();
-  return { organization, outbound };
+  const reserve = () =>
+    tdb.transaction((tx) =>
+      reserveSend(tx as any, {
+        organizationId: organization.id,
+        outboundMessageId: outbound.id,
+        purpose: "marketing",
+      }),
+    );
+  return { outbound, reserve };
 }
 
 describe("send usage reservations", () => {
   it("is idempotent for live and committed reservation retries", async () => {
-    const { organization, outbound } = await fixture();
-    const reserve = () =>
-      tdb.transaction((tx) =>
-        reserveSend(tx as any, {
-          organizationId: organization.id,
-          outboundMessageId: outbound.id,
-          purpose: "marketing",
-        }),
-      );
-
+    const { outbound, reserve } = await fixture();
     await reserve();
     await reserve();
     let [bucket] = await tdb.select().from(planSendUsageBuckets);
@@ -77,16 +76,7 @@ describe("send usage reservations", () => {
   });
 
   it("releases an expired reservation before reopening it", async () => {
-    const { organization, outbound } = await fixture();
-    const reserve = () =>
-      tdb.transaction((tx) =>
-        reserveSend(tx as any, {
-          organizationId: organization.id,
-          outboundMessageId: outbound.id,
-          purpose: "marketing",
-        }),
-      );
-
+    const { outbound, reserve } = await fixture();
     await reserve();
     await tdb
       .update(planSendReservations)
@@ -102,14 +92,8 @@ describe("send usage reservations", () => {
   });
 
   it("commits expired quota when the provider acceptance was already recorded", async () => {
-    const { organization, outbound } = await fixture();
-    await tdb.transaction((tx) =>
-      reserveSend(tx as any, {
-        organizationId: organization.id,
-        outboundMessageId: outbound.id,
-        purpose: "marketing",
-      }),
-    );
+    const { outbound, reserve } = await fixture();
+    await reserve();
     await tdb
       .update(outboundMessages)
       .set({ deliveryStatus: "accepted", acceptedAt: new Date() })
@@ -128,14 +112,8 @@ describe("send usage reservations", () => {
   });
 
   it("releases an expired reservation when the outbound was not accepted", async () => {
-    const { organization, outbound } = await fixture();
-    await tdb.transaction((tx) =>
-      reserveSend(tx as any, {
-        organizationId: organization.id,
-        outboundMessageId: outbound.id,
-        purpose: "marketing",
-      }),
-    );
+    const { outbound, reserve } = await fixture();
+    await reserve();
     await tdb
       .update(planSendReservations)
       .set({ expiresAt: new Date(Date.now() - 1_000) })
@@ -272,7 +250,7 @@ describe("entitlements from the engine's commercial state", () => {
 
   it("drops paid access once a scheduled cancellation's paid-through date passes", async () => {
     const { account, organization } = await seedTeamAndContact(tdb);
-    // alpha.3 kept this paid because the provider still says active.
+    // The provider can still say active after the paid-through date.
     await seedPaidSubscription(tdb, {
       organizationId: organization.id,
       payerId: account.id,

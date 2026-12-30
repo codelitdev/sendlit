@@ -18,7 +18,7 @@ import {
   getContactByContactId,
   updateContactInTx,
 } from "../contacts/queries";
-import { db } from "../db/client";
+import { db, type Transaction as Tx } from "../db/client";
 import {
   contactEventMatches,
   contactEvents,
@@ -35,8 +35,6 @@ import logger from "../services/log";
 export type ContactEventRow = typeof contactEvents.$inferSelect;
 export type EventDefinitionRow = typeof eventDefinitions.$inferSelect;
 export type EventSource = "api" | "session" | "mcp";
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-
 /** An expected failure; `code` is the API error code. */
 export class EventsError extends Error {
   constructor(readonly code: string) {
@@ -372,21 +370,18 @@ const SWEEP_GRACE_MS = 2 * 60 * 1000;
 /** Recovery sweep (60s rules loop): matches events whose inline matching
  * was cut off, e.g. by a crash between commit and match. */
 export async function processUnmatchedEvents(): Promise<number> {
-  const claimed = await db.transaction(async (tx) => {
-    return tx
-      .select()
-      .from(contactEvents)
-      .where(
-        and(
-          isNull(contactEvents.processedAt),
-          lt(contactEvents.createdAt, new Date(Date.now() - SWEEP_GRACE_MS)),
-        ),
-      )
-      .orderBy(contactEvents.createdAt)
-      .limit(SWEEP_BATCH)
-      .for("update", { skipLocked: true });
-  });
-  for (const event of claimed) {
+  const pending = await db
+    .select()
+    .from(contactEvents)
+    .where(
+      and(
+        isNull(contactEvents.processedAt),
+        lt(contactEvents.createdAt, new Date(Date.now() - SWEEP_GRACE_MS)),
+      ),
+    )
+    .orderBy(contactEvents.createdAt)
+    .limit(SWEEP_BATCH);
+  for (const event of pending) {
     try {
       await matchEventTriggers(event);
     } catch (err: any) {
@@ -398,7 +393,7 @@ export async function processUnmatchedEvents(): Promise<number> {
       });
     }
   }
-  return claimed.length;
+  return pending.length;
 }
 
 export async function listContactEvents(
@@ -624,17 +619,11 @@ const RETENTION_BATCH = 500;
 const IDEMPOTENCY_WINDOW_DAYS = 30;
 export const EVENT_RETENTION_DAYS = Number(process.env.EVENT_RETENTION_DAYS) || 396;
 
-/** node-postgres reports `rowCount`; PGlite (tests) reports `affectedRows`. */
-function affectedRows(result: unknown): number {
-  const r = result as { rowCount?: number | null; affectedRows?: number };
-  return r.rowCount ?? r.affectedRows ?? 0;
-}
-
 const daysAgo = (days: number) => new Date(Date.now() - days * 24 * 60 * 60 * 1000);
 
 /** Closes the dedupe window: a key can be reused once it's cleared. */
 export async function clearExpiredIdempotencyKeys(): Promise<number> {
-  const rows = await db.execute(sql`
+  const result = await db.execute(sql`
     update contact_events set idempotency_key = null
     where id in (
       select id from contact_events
@@ -642,11 +631,11 @@ export async function clearExpiredIdempotencyKeys(): Promise<number> {
       limit ${RETENTION_BATCH}
     )
     returning id`);
-  return affectedRows(rows);
+  return result.rowCount ?? 0;
 }
 
 export async function purgeExpiredContactEvents(): Promise<number> {
-  const rows = await db.execute(sql`
+  const result = await db.execute(sql`
     delete from contact_events
     where id in (
       select id from contact_events
@@ -654,13 +643,13 @@ export async function purgeExpiredContactEvents(): Promise<number> {
       limit ${RETENTION_BATCH}
     )
     returning id`);
-  return affectedRows(rows);
+  return result.rowCount ?? 0;
 }
 
 /** Received definitions not seen for the retention period, unless a
  * sequence (any status) still uses the name. Manual ones are never purged. */
 export async function purgeStaleEventDefinitions(): Promise<number> {
-  const rows = await db.execute(sql`
+  const result = await db.execute(sql`
     delete from event_definitions d
     where d.id in (
       select d2.id from event_definitions d2
@@ -675,7 +664,7 @@ export async function purgeStaleEventDefinitions(): Promise<number> {
       limit ${RETENTION_BATCH}
     )
     returning d.id`);
-  return affectedRows(rows);
+  return result.rowCount ?? 0;
 }
 
 /** The event behind a "view in browser" link: only when it belongs to the

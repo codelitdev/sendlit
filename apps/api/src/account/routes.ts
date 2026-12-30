@@ -3,8 +3,8 @@ import { createExpressEndpoints, initServer } from "@ts-rest/express";
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
 import { auth, SESSION_COOKIE_NAME } from "../auth/better-auth";
+import { dashboardSessionBoundary, ensureCsrfCookie } from "../auth/csrf";
 import { requireAuth } from "../auth/middleware";
-import { dashboardSessionBoundary, ensureCsrfCookie } from "../billing/security";
 import { getUser } from "../user/queries";
 import {
   AccountDeletionBlockedError,
@@ -46,12 +46,7 @@ function serializePreview(preview: AccountDeletionPreview) {
     organizations: preview.organizations.map((organization) => ({
       organizationId: organization.organizationId,
       name: organization.name,
-      status: organization.status as
-        | "pending_payment"
-        | "active"
-        | "suspended"
-        | "abandoned"
-        | "closed",
+      status: organization.status,
       role: organization.role,
       action: organization.action,
       teamCount: organization.teamCount,

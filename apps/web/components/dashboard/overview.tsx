@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AiAssistantPromoCard } from "@/components/dashboard/ai-assistant-promo";
 import { useSetBreadcrumb } from "@/components/dashboard/breadcrumb-context";
+import { Loading } from "@/components/dashboard/loading";
 import { ReputationCard } from "@/components/dashboard/reputation-card";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -49,8 +50,7 @@ export function OverviewDashboard() {
       })
       .catch(() => setData(null));
   }, [rangeDays]);
-  if (!data)
-    return <main className="p-6 text-sm text-muted-foreground">Loading overview…</main>;
+  if (!data) return <Loading />;
   const total =
     data.mail.sent + data.mail.queued + data.mail.failed + data.mail.bounced;
   const pendingSteps = [
@@ -66,11 +66,7 @@ export function OverviewDashboard() {
         "A physical mailing address is required for broadcasts and sequences. Transactional email can be sent without one.",
       href: "/settings",
     },
-  ].filter(Boolean) as {
-    title: string;
-    description: string;
-    href: string;
-  }[];
+  ].filter((step) => step !== false);
   return (
     <main className="w-full space-y-6 p-4 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-4">

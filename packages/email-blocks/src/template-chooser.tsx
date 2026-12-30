@@ -51,10 +51,8 @@ export function filterTemplatesForPurpose<T extends { purpose: TemplatePurpose }
  * Lets people pick a starting point — one of the built-in system templates
  * (Announcement, New user welcome, Upsell products, Newsletter, Blank) or one
  * of their own saved templates — when creating a template, broadcast,
- * sequence, or adding an email to a sequence. Ported from CourseLit's
- * `NewMailPageClient`/`TemplateGrid` (`apps/web/app/.../mails/new/new-mail-page-client.tsx`),
- * including a real rendered preview of each template (`EmailPreview`), not
- * just its title.
+ * sequence, or adding an email to a sequence. Each card shows a rendered
+ * preview of the template (`EmailPreview`), not just its title.
  */
 export function TemplateChooser({
   purpose,
@@ -118,19 +116,7 @@ function TemplateGrid({
   previewBlocks,
   previewRenderContext,
 }: {
-  items: {
-    templateId: string;
-    title: string;
-    description?: string;
-    purpose: TemplatePurpose;
-    content: Email;
-    requiredVariables: string[];
-    variableDefinitions?: Array<{
-      path: string;
-      description: string;
-      example: unknown;
-    }>;
-  }[];
+  items: (Omit<SystemTemplateSummary, "description"> & { description?: string })[];
   onClick: (item: { templateId: string; title: string }) => void;
   previewBlocks?: BlockComponent[];
   previewRenderContext?: unknown;

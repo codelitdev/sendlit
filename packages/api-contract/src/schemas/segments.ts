@@ -18,3 +18,5 @@ export const updateSegmentBodySchema = z.object({
   name: z.string().min(1).optional(),
   filter: contactFilterSchema.optional(),
 });
+
+export type Segment = z.infer<typeof segmentSchema>;

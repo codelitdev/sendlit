@@ -103,7 +103,7 @@ beforeEach(async () => {
   google = { spamRate: 0.0005, unknownDomains: [], compliance: {} };
   const [m, d, y] = [
     today.getUTCMonth() + 1,
-    today.getUTCDate() - 0,
+    today.getUTCDate(),
     today.getUTCFullYear(),
   ];
   sndsBody = `192.0.2.10,${m}/${d}/${y} 12:00 AM,${m}/${d}/${y} 11:59 PM,120,118,118,RED,0.4%,,,3,mail.example.com,a@example.com,\n192.0.2.11,${m}/${d}/${y} 12:00 AM,${m}/${d}/${y} 11:59 PM,50,50,50,GREEN,< 0.1%,,,0,mail.example.com,a@example.com,\n`;

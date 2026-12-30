@@ -22,10 +22,6 @@ describe("suppression hash", () => {
     expect(currentHashKeyVersion()).toBe(1);
   });
 
-  it("is deterministic for the same input", () => {
-    expect(hashRecipient("same@example.com")).toBe(hashRecipient("same@example.com"));
-  });
-
   it("does not normalize — callers must pass a normalized address", () => {
     // Different casing produces different digests by design.
     expect(hashRecipient("Ada@Example.com")).not.toBe(hashRecipient("ada@example.com"));

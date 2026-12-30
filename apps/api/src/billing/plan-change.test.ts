@@ -12,11 +12,14 @@ const { billingPlanStates, billingSubscriptions, verification } = await import(
   "../db/schema"
 );
 const { seedTeamAndContact, truncateAll } = await import("../test/db");
-const { activateFakeCatalog, seedPaidSubscription, useCloudFakeBillingEnv } =
-  await import("../test/billing");
+const {
+  activateFakeCatalog,
+  issueBillingGrant,
+  seedPaidSubscription,
+  useCloudFakeBillingEnv,
+} = await import("../test/billing");
 type TestDb = import("../test/db").TestDb;
 const { createOrganizationPlanChange } = await import("./plan-change");
-const { getBillingActionGrants } = await import("./engine");
 
 const tdb = db as unknown as TestDb;
 
@@ -32,22 +35,10 @@ async function seedActiveSubscription() {
     organizationId: organization.id,
     payerId: account.id,
   });
-  const grants = getBillingActionGrants();
-  const target = { kind: "organization", id: organization.id };
-  const issued = await grants.issue({
+  const grant = await issueBillingGrant({
     actorId: account.id,
-    sessionId: "session-1",
-    sessionCreatedAt: new Date(),
+    organizationId: organization.id,
     action: "plan_change",
-    target,
-  });
-  if (!issued.ok) throw new Error("grant_not_issued");
-  const grant = grants.grant({
-    token: issued.token,
-    actorId: account.id,
-    sessionId: "session-1",
-    action: "plan_change",
-    target,
   });
   return { account, organization, subscription, grant };
 }

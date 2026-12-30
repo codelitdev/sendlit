@@ -1,6 +1,6 @@
 import { observability, productEvents } from "./instance";
 
-export { createSendLitObservability, logger, shutdownObservability } from "./instance";
+export { logger, shutdownObservability } from "./instance";
 
 type Severity = "error" | "warning" | "critical";
 

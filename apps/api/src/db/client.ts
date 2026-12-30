@@ -13,6 +13,8 @@ export const pool = new Pool({ connectionString: dbConnectionString });
 
 export const db = drizzle(pool, { schema });
 
+export type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
 export async function checkDatabaseConnection(): Promise<void> {
   await pool.query("select 1");
   logger.info("Database connected");

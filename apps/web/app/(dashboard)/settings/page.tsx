@@ -19,6 +19,7 @@ import { AiAssistantSettings } from "@/components/dashboard/ai-assistant-setting
 import { Banner } from "@/components/dashboard/banner";
 import { useSetBreadcrumb } from "@/components/dashboard/breadcrumb-context";
 import { DeleteConfirmationDialog } from "@/components/dashboard/delete-confirmation-dialog";
+import { CopyButton } from "@/components/dashboard/dns-records-table";
 import { DomainAuthenticationDialog } from "@/components/dashboard/domain-authentication-dialog";
 import { EspConfigurationDialog } from "@/components/dashboard/esp-configuration-dialog";
 import { EspFeedbackDialog } from "@/components/dashboard/esp-feedback-dialog";
@@ -106,9 +107,8 @@ export default function SettingsPage() {
   useSetBreadcrumb([{ label: "Settings" }]);
   const router = useRouter();
   const searchParams = useSearchParams();
-  const selectedTab = isSettingsTab(searchParams.get("tab"))
-    ? searchParams.get("tab")!
-    : "general";
+  const tab = searchParams.get("tab");
+  const selectedTab = isSettingsTab(tab) ? tab : "general";
   const currentTeamId = getTeamIdFromCookie();
   const [generalSettings, setGeneralSettings] = useState<GeneralSettings | undefined>(
     undefined,
@@ -169,13 +169,13 @@ export default function SettingsPage() {
     load();
   }, []);
 
-  async function loadApiKeys(teamId = currentTeamId) {
-    if (!teamId) {
+  async function loadApiKeys() {
+    if (!currentTeamId) {
       setApiKeys([]);
       return;
     }
     try {
-      const { items } = await listTeamKeys(teamId);
+      const { items } = await listTeamKeys(currentTeamId);
       setApiKeys(items);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to load API keys");
@@ -183,7 +183,7 @@ export default function SettingsPage() {
     }
   }
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: loadApiKeys reads currentTeamId via its default param; reload only when the team changes
+  // biome-ignore lint/correctness/useExhaustiveDependencies: loadApiKeys is recreated every render; reload only when the team changes
   useEffect(() => {
     void loadApiKeys();
   }, [currentTeamId]);
@@ -297,7 +297,7 @@ export default function SettingsPage() {
       const created = await createTeamKey(currentTeamId, newApiKeyName.trim());
       setCreatedApiKey(created.key);
       setNewApiKeyName("");
-      await loadApiKeys(currentTeamId);
+      await loadApiKeys();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to create API key");
     } finally {
@@ -310,7 +310,7 @@ export default function SettingsPage() {
     setError(null);
     try {
       await deleteTeamKey(currentTeamId, key.keyId);
-      await loadApiKeys(currentTeamId);
+      await loadApiKeys();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to delete API key");
     }
@@ -390,7 +390,7 @@ export default function SettingsPage() {
           }}
         />
 
-        <Tabs value={selectedTab} defaultValue="general" onValueChange={selectTab}>
+        <Tabs value={selectedTab} onValueChange={selectTab}>
           <TabsList>
             <TabsTrigger value="general">General</TabsTrigger>
             <TabsTrigger value="esp">Email service providers (ESP)</TabsTrigger>
@@ -401,7 +401,7 @@ export default function SettingsPage() {
 
           <TabsContent value="general">
             <div>
-              {generalSettings && !generalSettings.postalAddress && (
+              {!generalSettings.postalAddress && (
                 <Banner className="mb-4">
                   Add and save a mailing address to enable broadcasts and sequences.
                   Transactional email and ESP test sends do not require one.
@@ -528,16 +528,10 @@ export default function SettingsPage() {
                             <TableCell>
                               <span className="inline-flex items-center gap-1.5 font-mono text-xs text-muted-foreground">
                                 {key.keyPrefix}
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    navigator.clipboard.writeText(key.keyPrefix)
-                                  }
-                                  className="rounded p-0.5 text-foreground hover:bg-muted"
-                                  aria-label={`Copy ${key.name} key prefix`}
-                                >
-                                  <Copy className="size-3" />
-                                </button>
+                                <CopyButton
+                                  value={key.keyPrefix}
+                                  label={`Copy ${key.name} key prefix`}
+                                />
                               </span>
                             </TableCell>
                             <TableCell className="text-muted-foreground">
@@ -567,7 +561,7 @@ export default function SettingsPage() {
           </TabsContent>
 
           <TabsContent value="esp">
-            {generalSettings && !generalSettings.postalAddress && (
+            {!generalSettings.postalAddress && (
               <Banner className="mb-4">
                 A mailing address is required for campaigns; ESP test sends do not
                 require one.

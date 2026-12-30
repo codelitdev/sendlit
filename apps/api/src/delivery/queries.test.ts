@@ -41,7 +41,7 @@ describe("updateTeamDeliverySource", () => {
       }),
     ).rejects.toThrow("esp_not_active");
 
-    await recordEspTestResult(team.id, "success", undefined, draft.espId);
+    await recordEspTestResult(draft.id, "success");
     const verified = await transitionEspConfig(
       (await getEspConfigByEspId(team.id, draft.espId))!,
       "activate",

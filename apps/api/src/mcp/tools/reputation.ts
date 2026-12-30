@@ -55,7 +55,6 @@ export const reputationTools = (): SendLitMcpTool[] => [
     description: "Disconnects Google Postmaster Tools and deletes its stored data.",
     inputSchema: z.object({}),
     outputSchema: disconnected,
-    annotations: { openWorldHint: false },
     async handler({ context }) {
       return (await deleteConnection(context.teamId, "google_postmaster"))
         ? { disconnected: true }
@@ -98,7 +97,6 @@ export const reputationTools = (): SendLitMcpTool[] => [
     description: "Disconnects Microsoft SNDS and deletes its stored data.",
     inputSchema: z.object({}),
     outputSchema: disconnected,
-    annotations: { openWorldHint: false },
     async handler({ context }) {
       return (await deleteConnection(context.teamId, "microsoft_snds"))
         ? { disconnected: true }

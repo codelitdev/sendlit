@@ -1,17 +1,14 @@
-import { type Clock, systemClock } from "@codelitdev/billing/core";
+import { systemClock } from "@codelitdev/billing/core";
 import type { DodoBillingProviderOptions } from "@codelitdev/billing/providers";
 import {
   createDodoBillingProvider,
-  DodoBillingProvider,
+  type DodoBillingProvider,
 } from "@codelitdev/billing/providers/dodo";
-
-export { createDodoBillingProvider, DodoBillingProvider };
 
 /** Parse SendLit process env into the package's explicit Dodo options.
  * The package never reads process.env itself. */
 export function dodoOptionsFromEnv(
   env: NodeJS.ProcessEnv = process.env,
-  clock: Clock = systemClock,
 ): DodoBillingProviderOptions {
   const apiKey = env.DODO_PAYMENTS_API_KEY?.trim() ?? "";
   const environment = env.DODO_PAYMENTS_ENVIRONMENT;
@@ -49,13 +46,10 @@ export function dodoOptionsFromEnv(
         : "test_mode",
     webhookSecrets,
     ...(brandId ? { brandId } : {}),
-    clock,
+    clock: systemClock,
   };
 }
 
-export function createSendLitDodoProvider(
-  env: NodeJS.ProcessEnv = process.env,
-  clock: Clock = systemClock,
-): DodoBillingProvider {
-  return createDodoBillingProvider(dodoOptionsFromEnv(env, clock));
+export function createSendLitDodoProvider(): DodoBillingProvider {
+  return createDodoBillingProvider(dodoOptionsFromEnv());
 }

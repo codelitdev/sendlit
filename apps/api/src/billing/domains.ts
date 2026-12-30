@@ -11,8 +11,9 @@ import {
   teams,
   user,
 } from "../db/schema";
-import { resolveTxtWithTimeout } from "../utils/dns";
+import { freshDnsLookups } from "../utils/dns";
 import { PlanGateError } from "./errors";
+import { positiveInt } from "./reputation-config";
 
 function verificationKey(): string {
   const key =
@@ -196,14 +197,7 @@ async function recordFailedVerification(
     return next;
   });
   return {
-    row: updated ?? {
-      ...row,
-      status: nextStatus,
-      lastCheckedAt: now,
-      nextCheckAt: new Date(now.getTime() + 24 * 60 * 60 * 1000),
-      failedCheckCount,
-      firstFailedAt,
-    },
+    row: updated ?? row,
     verified: false,
   };
 }
@@ -220,7 +214,7 @@ export async function verifySendingDomain(organizationId: string, domainId: stri
   try {
     // Node's resolver has no per-request timeout. Bound the lookup so a
     // nameserver or network failure cannot pin an API worker indefinitely.
-    records = await resolveTxtWithTimeout(`_sendlit-verification.${row.domain}`);
+    records = await freshDnsLookups().resolveTxt(`_sendlit-verification.${row.domain}`);
   } catch {
     return recordFailedVerification(row, new Date());
   }
@@ -264,12 +258,7 @@ export async function revokeSendingDomain(
 /** How many emails an organization can send on SendLit Cloud before each
  * ESP it sends through needs a healthy bounce/complaint feedback connection. */
 export function testVolumeThreshold(): number {
-  const thresholdRaw = process.env.BILLING_TEST_VOLUME_THRESHOLD;
-  const threshold =
-    thresholdRaw === undefined || thresholdRaw === "" ? 100 : Number(thresholdRaw);
-  if (!Number.isSafeInteger(threshold) || threshold <= 0)
-    throw new Error("BILLING_TEST_VOLUME_THRESHOLD_invalid");
-  return threshold;
+  return positiveInt("BILLING_TEST_VOLUME_THRESHOLD", 100);
 }
 
 /** Whether the feedback requirement applies (cloud only). */

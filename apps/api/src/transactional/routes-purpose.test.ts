@@ -1,19 +1,12 @@
 import { beforeEach, describe, expect, it, mock, vi } from "bun:test";
-import express from "express";
+import { mockRequireAuth, mockRequireTeam } from "../test/auth";
 
 const mocks = {
   createTransactionalEmail: vi.fn(),
 };
 
-mock.module("../auth/middleware", () => ({
-  requireAuth: (_req: any, _res: any, next: () => void) => next(),
-}));
-mock.module("../auth/require-team", () => ({
-  requireTeam: (req: any, _res: any, next: () => void) => {
-    req.teamId = "team-1";
-    next();
-  },
-}));
+mockRequireAuth();
+mockRequireTeam(() => ({ teamId: "team-1" }));
 mock.module("./queries", () => ({
   createTransactionalEmail: mocks.createTransactionalEmail,
   getTransactionalEmailByTxeId: vi.fn(),
@@ -23,15 +16,10 @@ mock.module("./queries", () => ({
 }));
 
 const { MissingTemplateVariablesError } = await import("../mail/render");
-const { requestApp } = await import("../test/http");
+const { jsonApp, requestApp } = await import("../test/http");
 const { default: transactionalRoutes } = await import("./routes");
 
-function app() {
-  const instance = express();
-  instance.use(express.json());
-  instance.use(transactionalRoutes);
-  return instance;
-}
+const app = () => jsonApp(transactionalRoutes);
 
 beforeEach(() => {
   vi.clearAllMocks();

@@ -60,7 +60,6 @@ export const tagTools = (): SendLitMcpTool[] => [
       name: z.string().trim().min(1).describe("The tag's new name"),
     }),
     outputSchema: renameTagResultSchema,
-    annotations: { idempotentHint: false, openWorldHint: false },
     async handler({ context, args }) {
       const result = await renameTag(context.teamId, args.tag, args.name);
       if (result === "tag_not_found") return notFound();

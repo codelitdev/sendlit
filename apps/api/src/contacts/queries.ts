@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type {
   CustomFields,
   CustomFieldValue,
@@ -7,7 +8,7 @@ import { and, count, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { fireEvent } from "../automation/fire-event";
 import { reserveSubscribedContactSlot } from "../billing/entitlements";
 import { EventType, itemsPerPage } from "../config/constants";
-import { db } from "../db/client";
+import { db, type Transaction as Tx } from "../db/client";
 import {
   contactCustomFieldValues,
   contacts,
@@ -21,10 +22,6 @@ import { deliveryOutcome } from "../delivery-feedback/delivery-outcomes";
 import { getActiveSuppressionReasons } from "../delivery-feedback/suppression-queries";
 import { captureEvent } from "../observability";
 import { normalizeEmail } from "../utils/email";
-// `contacts.contactId` auto-generates via `$defaultFn` (see `db/schema.ts`);
-// `generateUniqueId` is only still needed here for `unsubscribeToken`, an
-// opaque secret rather than a public resource ID.
-import { generateUniqueId } from "../utils/id";
 import { deleteContactRows } from "./bulk-delete";
 import { recordConsentEvents } from "./consent";
 import { type ConsentContext, suppressionConsentContext } from "./consent-context";
@@ -32,12 +29,11 @@ import {
   buildContactExclusionCondition,
   buildContactFilterCondition,
   type ContactFilterWithAggregator,
+  isStorableDate,
 } from "./segment";
 
 export type Contact = typeof contacts.$inferSelect;
 type ContactListFilter = ContactFilterWithAggregator | ContactFilterWithAggregator[];
-
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 export type CreateContactInput = {
   teamId: string;
@@ -78,12 +74,11 @@ export async function createContactInTx(
     .where(eq(teams.id, teamId))
     .limit(1);
   if (!team) throw new Error("team_not_found");
+  const address = email.toLowerCase().trim();
   const [existing] = await tx
     .select()
     .from(contacts)
-    .where(
-      and(eq(contacts.teamId, teamId), eq(contacts.email, email.toLowerCase().trim())),
-    )
+    .where(and(eq(contacts.teamId, teamId), eq(contacts.email, address)))
     .limit(1)
     .for("update");
   if (existing) return { contact: existing, created: false };
@@ -94,12 +89,12 @@ export async function createContactInTx(
     .insert(contacts)
     .values({
       teamId,
-      email: email.toLowerCase().trim(),
+      email: address,
       name,
       tags,
       customFields,
       subscribed: optIn && !complained,
-      unsubscribeToken: generateUniqueId(),
+      unsubscribeToken: randomUUID(),
     })
     .onConflictDoNothing({ target: [contacts.teamId, contacts.email] })
     .returning();
@@ -124,9 +119,7 @@ export async function createContactInTx(
   const [raced] = await tx
     .select()
     .from(contacts)
-    .where(
-      and(eq(contacts.teamId, teamId), eq(contacts.email, email.toLowerCase().trim())),
-    )
+    .where(and(eq(contacts.teamId, teamId), eq(contacts.email, address)))
     .limit(1);
   if (!raced) throw new Error("contact_create_race_failed");
   return { contact: raced, created: false };
@@ -139,11 +132,9 @@ export async function afterContactCreated(
   contact: Contact,
   { fireTriggers = true }: { fireTriggers?: boolean } = {},
 ) {
-  await syncContactCustomFieldValues({
-    teamId: contact.teamId,
-    contactId: contact.id,
-    customFields: contact.customFields as CustomFields,
-  });
+  await replaceContactCustomFieldValues(contact.teamId, [
+    { contactId: contact.id, customFields: contact.customFields },
+  ]);
   if (fireTriggers) {
     await fireEvent({
       teamId: contact.teamId,
@@ -311,10 +302,7 @@ export async function updateContactInTx(
   if (!current) return null;
   const effective: ContactPatch = { ...patch };
   if (merge && patch.customFields) {
-    const merged = mergeCustomFields(
-      current.customFields as CustomFields,
-      patch.customFields,
-    );
+    const merged = mergeCustomFields(current.customFields, patch.customFields);
     if (merged) effective.customFields = merged;
     else delete effective.customFields;
   }
@@ -368,17 +356,15 @@ export async function afterContactUpdated(
     customFieldsWritten?: boolean;
   } = {},
 ) {
-  const before = previous.customFields as CustomFields;
-  const after = row.customFields as CustomFields;
+  const before = previous.customFields;
+  const after = row.customFields;
   const changedKeys = [
     ...new Set([...Object.keys(before), ...Object.keys(after)]),
   ].filter((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]));
   if (customFieldsWritten || changedKeys.length > 0) {
-    await syncContactCustomFieldValues({
-      teamId: row.teamId,
-      contactId: row.id,
-      customFields: after,
-    });
+    await replaceContactCustomFieldValues(row.teamId, [
+      { contactId: row.id, customFields: after },
+    ]);
   }
   captureEvent({
     event: "contact_updated",
@@ -389,8 +375,8 @@ export async function afterContactUpdated(
   if (!fireTriggers) return;
   // Setting the whole tag list is the same as adding and removing tags one by
   // one, so it starts the same tag-triggered sequences.
-  const tagsBefore = new Set(previous.tags ?? []);
-  const tagsAfter = new Set(row.tags ?? []);
+  const tagsBefore = new Set(previous.tags);
+  const tagsAfter = new Set(row.tags);
   for (const tag of tagsAfter) {
     if (tagsBefore.has(tag)) continue;
     await fireEvent({
@@ -522,6 +508,21 @@ function scalarValues(value: CustomFieldValue): Array<string | number | boolean>
   return Array.isArray(value) ? value : [value];
 }
 
+const ISO_DATE =
+  /^(\d{4}-\d{2}-\d{2})(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
+
+/** The date an ISO 8601 date or date-time string stands for. Anything else, such
+ * as a ZIP code or "Suite 5", is text even though `Date` can parse it. */
+function isoDate(value: string): Date | null {
+  const day = ISO_DATE.exec(value)?.[1];
+  if (!day) return null;
+  // `Date` rolls an impossible day such as February 30 over to the next month.
+  const midnight = new Date(`${day}T00:00:00Z`);
+  if (!isStorableDate(midnight) || !midnight.toISOString().startsWith(day)) return null;
+  const date = new Date(value);
+  return isStorableDate(date) ? date : null;
+}
+
 function customFieldRow({
   teamId,
   contactId,
@@ -533,75 +534,30 @@ function customFieldRow({
   key: string;
   value: string | number | boolean;
 }) {
+  const base = { teamId, contactId, key };
   if (typeof value === "number") {
-    return {
-      teamId,
-      contactId,
-      key,
-      valueType: "number",
-      valueNumber: value,
-    };
+    return { ...base, valueType: "number", valueNumber: value };
   }
   if (typeof value === "boolean") {
-    return {
-      teamId,
-      contactId,
-      key,
-      valueType: "boolean",
-      valueBoolean: value,
-    };
+    return { ...base, valueType: "boolean", valueBoolean: value };
   }
-
-  const date = new Date(value);
-  if (Number.isFinite(date.getTime())) {
-    return {
-      teamId,
-      contactId,
-      key,
-      valueType: "date",
-      valueText: value,
-      valueDate: date,
-    };
+  const date = isoDate(value);
+  if (date) {
+    return { ...base, valueType: "date", valueText: value, valueDate: date };
   }
-
-  return {
-    teamId,
-    contactId,
-    key,
-    valueType: "string",
-    valueText: value,
-  };
+  return { ...base, valueType: "string", valueText: value };
 }
 
-async function syncContactCustomFieldValues({
-  teamId,
-  contactId,
-  customFields,
-}: {
-  teamId: string;
-  contactId: string;
-  customFields: CustomFields;
-}) {
-  await replaceContactCustomFieldValues(teamId, [{ contactId, customFields }]);
-}
+/** Rows per insert, well under Postgres's 65,535 bind parameters a statement. */
+const INDEX_CHUNK = 1_000;
 
 /** Rewrites the searchable custom-field index of many contacts (internal
- * ids) in two statements. */
+ * ids). If that fails, they keep the index they had. */
 export async function replaceContactCustomFieldValues(
   teamId: string,
   entries: { contactId: string; customFields: CustomFields }[],
 ) {
   if (entries.length === 0) return;
-  await db.delete(contactCustomFieldValues).where(
-    and(
-      eq(contactCustomFieldValues.teamId, teamId),
-      inArray(
-        contactCustomFieldValues.contactId,
-        entries.map((entry) => entry.contactId),
-      ),
-    ),
-  );
-
   const rows = entries.flatMap(({ contactId, customFields }) =>
     Object.entries(customFields).flatMap(([key, value]) =>
       scalarValues(value).map((item) =>
@@ -610,9 +566,20 @@ export async function replaceContactCustomFieldValues(
     ),
   );
 
-  if (rows.length) {
-    await db.insert(contactCustomFieldValues).values(rows);
-  }
+  await db.transaction(async (tx) => {
+    await tx.delete(contactCustomFieldValues).where(
+      and(
+        eq(contactCustomFieldValues.teamId, teamId),
+        inArray(
+          contactCustomFieldValues.contactId,
+          entries.map((entry) => entry.contactId),
+        ),
+      ),
+    );
+    for (let i = 0; i < rows.length; i += INDEX_CHUNK) {
+      await tx.insert(contactCustomFieldValues).values(rows.slice(i, i + INDEX_CHUNK));
+    }
+  });
 }
 
 export interface ContactDelivery {

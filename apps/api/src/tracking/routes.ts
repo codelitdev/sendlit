@@ -35,21 +35,17 @@ interface TeamScopedEvent {
   contactId: string;
   sequenceId: string;
   emailId: string;
-  index?: number;
-  link?: string;
   [key: string]: unknown;
 }
 
 /** Transactional pixel/click tokens carry `type: "txe"` (see
- * `mail/worker.ts#processTransactionalJob`); campaign tokens carry no `type`
- * field at all, so a plain truthiness check on `payload.type` is enough to
- * route between the two without disturbing tokens already embedded in mail
- * delivered before this branch existed. */
+ * `mail/worker.ts#processTransactionalJob`); campaign tokens carry no `type`.
+ * Delivered tokens stay valid for a year, so they must keep working without
+ * it. */
 interface TransactionalScopedEvent {
   type: "txe";
   txeId: string;
   index?: number;
-  link?: string;
   [key: string]: unknown;
 }
 
@@ -82,10 +78,7 @@ router.get("/track/open", async (req: Request, res: Response) => {
     const resolved = await resolveEventIds(payload as TeamScopedEvent);
     if (!resolved) return;
     await db.insert(emailEvents).values({
-      teamId: resolved.teamId,
-      sequenceId: resolved.sequenceId,
-      contactId: resolved.contactId,
-      emailId: resolved.emailId,
+      ...resolved,
       action: EmailEventAction.OPEN,
     });
     captureEvent({
@@ -137,10 +130,7 @@ router.get("/track/click", async (req: Request, res: Response) => {
       const resolved = await resolveEventIds(payload as TeamScopedEvent);
       if (resolved) {
         await db.insert(emailEvents).values({
-          teamId: resolved.teamId,
-          sequenceId: resolved.sequenceId,
-          contactId: resolved.contactId,
-          emailId: resolved.emailId,
+          ...resolved,
           action: EmailEventAction.CLICK,
           link: destination,
           linkIndex: payload.index as number | undefined,
@@ -252,11 +242,9 @@ function handleUnsubscribeError(err: any, res: Response) {
   res.status(500).send("Something went wrong. Please try again.");
 }
 
-/** Resolves the public ids decoded from a tracking JWT into the internal ids
- * `email_events` now requires as FKs. Fails soft (returns `null`) if the
- * contact/sequence/email was deleted since send — the caller already treats
- * that the same way a DB error would be treated (log and move on, never 500
- * a tracking pixel/redirect request). */
+/** Resolves the public ids in a tracking token to the internal ids
+ * `email_events` references. Returns null when the contact, sequence or email
+ * was deleted since the send; the caller then records nothing. */
 async function resolveEventIds(payload: TeamScopedEvent): Promise<{
   teamId: string;
   sequenceId: string;

@@ -1,7 +1,5 @@
 export const dbConnectionString = process.env.DB_CONNECTION_STRING;
 
-export const HOUR_IN_SECONDS = 60 * 60 * 1000;
-
 export const sequenceBounceLimit = process.env.SEQUENCE_BOUNCE_LIMIT
   ? +process.env.SEQUENCE_BOUNCE_LIMIT
   : 3;
@@ -13,9 +11,6 @@ export const sequenceDelayBetweenMailsInMillis = process.env
 
 export const mailTypes = ["broadcast", "sequence"] as const;
 export type MailType = (typeof mailTypes)[number];
-
-export const sequenceStatus = ["draft", "active", "paused", "completed"] as const;
-export type SequenceStatus = (typeof sequenceStatus)[number];
 
 export const emailActionTypes = ["tag:add", "tag:remove"] as const;
 export type EmailActionType = (typeof emailActionTypes)[number];
@@ -49,8 +44,6 @@ export const EmailEventAction = {
   CLICK: "click",
   BOUNCE: "bounce",
 } as const;
-export type EmailEventActionType =
-  (typeof EmailEventAction)[keyof typeof EmailEventAction];
 
 export const UserFilter = {
   EMAIL: "email",
@@ -79,47 +72,11 @@ export const feedbackCapableProviders = [
 ] as const;
 export type FeedbackCapableProvider = (typeof feedbackCapableProviders)[number];
 
-export const outboundDeliveryStatus = [
-  "queued",
-  "accepted",
-  "delayed",
-  "delivered",
-  "bounced",
-  "failed",
-  "cancelled",
-] as const;
-export type OutboundDeliveryStatus = (typeof outboundDeliveryStatus)[number];
-
-export const outboundFeedbackStatus = ["none", "complained"] as const;
-export type OutboundFeedbackStatus = (typeof outboundFeedbackStatus)[number];
-
 export const outboundSourceType = ["campaign", "transactional"] as const;
 export type OutboundSourceType = (typeof outboundSourceType)[number];
 
 export const deliveryRoutes = ["organization", "team"] as const;
 export type DeliveryRoute = (typeof deliveryRoutes)[number];
-
-export const feedbackConnectionScope = ["custom", "platform"] as const;
-export type FeedbackConnectionScope = (typeof feedbackConnectionScope)[number];
-
-export const feedbackConnectionStatus = [
-  "pending",
-  "healthy",
-  "stale",
-  "error",
-  "retiring",
-  "disabled",
-] as const;
-export type FeedbackConnectionStatus = (typeof feedbackConnectionStatus)[number];
-
-export const webhookReceiptStatus = [
-  "pending",
-  "processing",
-  "processed",
-  "partial",
-  "dead_letter",
-] as const;
-export type WebhookReceiptStatus = (typeof webhookReceiptStatus)[number];
 
 export const deliveryEventType = [
   "accepted",
@@ -157,14 +114,6 @@ export const suppressionReasonStrength: Record<SuppressionReason, number> = {
   repeated_soft_bounce: 1,
   manual: 0,
 };
-
-export const suppressionAction = [
-  "created",
-  "reason_changed",
-  "released",
-  "reactivated",
-] as const;
-export type SuppressionAction = (typeof suppressionAction)[number];
 
 export const suppressionActorType = [
   "system",

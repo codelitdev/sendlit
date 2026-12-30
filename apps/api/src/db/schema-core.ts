@@ -1,6 +1,7 @@
 import type { CustomFields, PostalAddress } from "@sendlit/api-contract";
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   check,
@@ -32,7 +33,7 @@ export type SignupConsent = {
  * prefix (`cnt_`, `seq_`, ...) — defense in depth alongside `genPublicId()`,
  * so a malformed value can never be inserted even by code that bypasses it
  * (a script, a future migration, direct SQL). */
-function publicIdCheck(name: string, column: any, prefix: string) {
+function publicIdCheck(name: string, column: AnyPgColumn, prefix: string) {
   // The pattern must be inlined as a literal, not a bound parameter —
   // drizzle-kit emits `CHECK` clauses verbatim into the migration SQL file,
   // which is replayed later with no params to bind against (`$1` would be
@@ -198,6 +199,9 @@ export const teamSendingControls = pgTable(
     }),
     operatorReason: text("operator_reason"),
     overriddenAt: timestamp("overridden_at", { withTimezone: true }),
+    /** When an operator last released an all-pause. Bounces and complaints
+     * from before it were reviewed, so they no longer count against the team. */
+    releasedAt: timestamp("released_at", { withTimezone: true }),
     cleanEvaluationDays: integer("clean_evaluation_days").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -1089,11 +1093,6 @@ export const mediaReferences = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
   },
   (table) => ({
-    resourceIdx: index("media_references_resource_idx").on(
-      table.teamId,
-      table.resourceType,
-      table.resourceInternalId,
-    ),
     mediaIdx: index("media_references_media_id_idx").on(table.mediaId),
     uniqueResourceMediaIdx: uniqueIndex("media_references_resource_media_idx").on(
       table.teamId,
@@ -1390,11 +1389,6 @@ export const espConfigTeamGrants = pgTable(
       table.id,
       table.organizationId,
     ),
-    pinUnique: unique("esp_config_team_grants_id_team_esp_unique").on(
-      table.id,
-      table.teamId,
-      table.espConfigId,
-    ),
     teamOrganizationFk: foreignKey({
       name: "esp_config_team_grants_team_organization_fk",
       columns: [table.teamId, table.organizationId],
@@ -1450,8 +1444,7 @@ export const teamDeliverySettings = pgTable(
 );
 
 /** Per-team general workspace settings ("settings.general") — a per-team
- * singleton like `esp_configs`, addressed via the team (`/settings/general`),
- * so no public `<domain>_id` is needed. `postalAddress` is the physical
+ * singleton, addressed via the team (`/settings/general`), so no public `<domain>_id` is needed. `postalAddress` is the physical
  * postal address rendered in email footers (CAN-SPAM/GDPR requirement). */
 export const settings = pgTable("settings", {
   id: uuid("id").$defaultFn(genId).primaryKey(),
@@ -1532,7 +1525,7 @@ export const sequences = pgTable(
      * against `sequence_entries` at enrollment. */
     reentry: text("reentry").notNull().default("every_time"),
     reentryPeriodDays: integer("reentry_period_days"),
-    // UserFilterWithAggregator — see contacts/segment.ts
+    // ContactFilterWithAggregator — see contacts/segment.ts
     filter: jsonb("filter"),
     excludeFilter: jsonb("exclude_filter"),
     emailsOrder: text("emails_order").array().notNull().default([]),
@@ -1589,10 +1582,9 @@ export const sequences = pgTable(
   }),
 );
 
-/** A structural child of exactly one `sequences` row — never addressed
- * independently, so `sequenceId` references the parent's internal `id`
- * (unlike the event/log tables below, which store the public id). `emailId`
- * is this row's own public handle within that sequence. */
+/** A structural child of exactly one `sequences` row, never addressed
+ * independently. `emailId` is this row's own public handle within that
+ * sequence. */
 export const sequenceEmails = pgTable(
   "sequence_emails",
   {
@@ -2077,10 +2069,8 @@ export const transactionalEmails = pgTable(
 /** Provider-specific webhook security/health lifecycle for one feedback
  * connection — deliberately not columns on `esp_configs`, since secrets and
  * health status churn independently of SMTP connection settings (see
- * `docs/bounces-and-complaints.md#2-feedback-connection`). A `custom`
- * connection is pinned to one team-owned `espConfigId`; a future `platform`
- * connection (never created by this phase) has null `teamId`/`espConfigId`
- * and is deployment-managed, never returned through team ESP APIs. */
+ * `docs/bounces-and-complaints.md#2-feedback-connection`). `ownerScope` says
+ * whether an organization or a team owns it; only that owner's id is set. */
 export const espFeedbackConnections = pgTable(
   "esp_feedback_connections",
   {
@@ -2718,7 +2708,7 @@ export const abuseFlags = pgTable(
       .references(() => organizations.id, { onDelete: "cascade" }),
     teamId: uuid("team_id").references(() => teams.id, { onDelete: "cascade" }),
     userId: text("user_id"),
-    /** signup | content | import */
+    /** signup | content | import | broadcast */
     kind: text("kind").notNull(),
     /** low | medium | high */
     severity: text("severity").notNull(),

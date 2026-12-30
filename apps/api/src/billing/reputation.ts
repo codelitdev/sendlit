@@ -1,4 +1,4 @@
-import { and, count, eq, gt, gte, inArray, lt, sql } from "drizzle-orm";
+import { and, count, eq, gt, gte, inArray, lt, or, sql } from "drizzle-orm";
 import { db } from "../db/client";
 import {
   billingPlanStates,
@@ -14,18 +14,11 @@ import { notifyReputationChange } from "./notifications";
 import { readReputationConfig } from "./reputation-config";
 import {
   advanceControlState,
+  type ControlStatus,
   type ReputationMetrics,
   reputationDecision,
   utcDayStart,
 } from "./reputation-policy";
-
-export { readReputationConfig } from "./reputation-config";
-
-export type SendingControlStatus =
-  | "normal"
-  | "warned"
-  | "marketing_paused"
-  | "all_paused";
 
 const WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -40,11 +33,13 @@ export type LedgerCounts = ReputationMetrics & { teamId: string };
  * deduplicated outbound ledger, so retries and duplicate provider events
  * can't inflate rates. `since` narrows the window but never widens it.
  * With `espConfigId`, only sends through that ESP from the given delivery
- * source count; otherwise every delivery source does.
+ * source count; otherwise every delivery source does. With `releasedAt`, a
+ * send accepted before it counts only if it bounced or drew a complaint since.
  */
 export async function ledgerCounts(options: {
   now: Date;
   since?: Date;
+  releasedAt?: Date | null;
   teamIds?: string[];
   espConfigId?: string;
   deliverySource?: "organization";
@@ -55,7 +50,7 @@ export async function ledgerCounts(options: {
   const windowStart = new Date(now.getTime() - WINDOW_MS);
   const since =
     options.since && options.since > windowStart ? options.since : windowStart;
-  const rows = await (options.executor ?? db)
+  return (options.executor ?? db)
     .select({
       teamId: outboundMessages.teamId,
       accepted: count(),
@@ -73,23 +68,23 @@ export async function ledgerCounts(options: {
           ? eq(outboundMessages.deliverySourceType, options.deliverySource)
           : undefined,
         gte(outboundMessages.acceptedAt, since),
+        options.releasedAt
+          ? or(
+              gte(outboundMessages.acceptedAt, options.releasedAt),
+              gte(outboundMessages.bouncedAt, options.releasedAt),
+              gte(outboundMessages.complainedAt, options.releasedAt),
+            )
+          : undefined,
         lt(outboundMessages.acceptedAt, now),
       ),
     )
     .groupBy(outboundMessages.teamId);
-  return rows.map((row) => ({
-    teamId: row.teamId,
-    accepted: Number(row.accepted),
-    bounced: Number(row.bounced),
-    complained: Number(row.complained),
-  }));
 }
 
 /**
  * Re-evaluates one team's seven-day reputation window. The state transition is
  * idempotent and row-locked; all-pause is deliberately sticky until an
- * operator releases it. Metrics are based on the deduplicated outbound ledger
- * projection, so retries and duplicate provider events cannot inflate rates.
+ * operator releases it.
  */
 export async function evaluateTeamReputation(
   teamId: string,
@@ -105,14 +100,7 @@ export async function evaluateTeamReputation(
   const entitlements = await getOrganizationEntitlements(team.organizationId, now);
   if (!entitlements.fairUse) return;
 
-  const [metrics = { accepted: 0, bounced: 0, complained: 0 }] = await ledgerCounts({
-    now,
-    teamIds: [teamId],
-  });
   const config = readReputationConfig();
-  const evaluateRates = metrics.accepted >= config.minimumAccepted;
-  if (!evaluateRates && metrics.complained < config.complaintStopAbsolute) return;
-  const desired = reputationDecision(metrics, config, evaluateRates);
 
   await db.transaction(async (tx) => {
     const [existing] = await tx
@@ -121,6 +109,27 @@ export async function evaluateTeamReputation(
       .where(eq(teamSendingControls.teamId, teamId))
       .limit(1)
       .for("update");
+    if (existing?.status === "all_paused") return;
+    // Counted once the control is locked, so an operator release that commits
+    // while this evaluation waits is taken into account.
+    const [metrics = { accepted: 0, bounced: 0, complained: 0 }] = await ledgerCounts({
+      now,
+      releasedAt: existing?.releasedAt,
+      teamIds: [teamId],
+      executor: tx,
+    });
+    const evaluateRates = metrics.accepted >= config.minimumAccepted;
+    const desired = reputationDecision(metrics, config, evaluateRates);
+    // A small sample can't warn or pause a team, but a team already warned or
+    // paused still works through its clean days: the pause itself keeps its
+    // volume low.
+    if (
+      !evaluateRates &&
+      desired.status === "normal" &&
+      (existing?.status ?? "normal") === "normal"
+    ) {
+      return;
+    }
     const control =
       existing ??
       (
@@ -130,14 +139,13 @@ export async function evaluateTeamReputation(
           .returning()
       )[0];
     if (!control) throw new Error("sending_control_unavailable");
-    if (control.status === "all_paused") return;
 
     // Recovery streaks advance at most once per UTC day. Any breach resets
     // the streak immediately, and a marketing pause cannot recover before
     // its minimum hold has elapsed (72 hours plus seven clean days).
     const transition = advanceControlState(
       {
-        status: control.status as SendingControlStatus,
+        status: control.status as ControlStatus,
         reasonCode: control.reasonCode,
         evaluatedAt: control.evaluatedAt,
         cleanEvaluationDays: control.cleanEvaluationDays,
@@ -225,7 +233,7 @@ export async function evaluateAllTeamReputations(now = new Date()): Promise<void
  * independent final authority and are never changed by this operation. */
 export async function applyTeamSendingControl(
   teamId: string,
-  status: SendingControlStatus,
+  status: ControlStatus,
   operatorUserId: string,
   operatorReason: string,
 ): Promise<boolean> {
@@ -317,6 +325,7 @@ export async function releaseTeamSendingControl(
         operatorUserId,
         operatorReason: reason,
         overriddenAt: now,
+        releasedAt: now,
         enteredAt: now,
         evaluatedAt: now,
         cleanEvaluationDays: 0,

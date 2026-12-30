@@ -77,7 +77,7 @@ export function TeamSwitcher({
               Organizations and teams
             </DropdownMenuLabel>
             {teamsByOrganization.map((group, groupIndex) => (
-              <div key={group.organizationId ?? "unaffiliated"}>
+              <div key={group.organizationId}>
                 {groupIndex > 0 && <DropdownMenuSeparator />}
                 <DropdownMenuLabel className="px-2 pt-2 text-xs font-medium text-foreground">
                   {group.organizationName}

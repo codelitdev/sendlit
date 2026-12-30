@@ -1,8 +1,10 @@
+import type { FakeBillingProvider } from "@codelitdev/billing/providers";
 import { eq } from "drizzle-orm";
-import { resetBillingEngine } from "../billing/engine";
-import type { FakeBillingProvider } from "../billing/providers/fake";
+import type { Router } from "express";
+import { getBillingActionGrants, resetBillingEngine } from "../billing/engine";
 import * as schema from "../db/schema";
 import type { TestDb } from "./db";
+import { jsonApp, requestApp } from "./http";
 
 /**
  * Cloud billing env with the in-memory fake provider (never Dodo). Call in
@@ -63,6 +65,59 @@ export async function activateFakeCatalog(): Promise<void> {
   if (!verified.verified) {
     throw new Error(`fake catalog not verified: ${verified.mismatches.join(",")}`);
   }
+}
+
+type ActionGrants = ReturnType<typeof getBillingActionGrants>;
+
+/** A single-use grant for one billing action, issued to a fresh session. */
+export async function issueBillingGrant(input: {
+  actorId: string;
+  organizationId: string;
+  action: Parameters<ActionGrants["issue"]>[0]["action"];
+}) {
+  const grants = getBillingActionGrants();
+  const fields = {
+    actorId: input.actorId,
+    sessionId: "session-1",
+    action: input.action,
+    target: { kind: "organization", id: input.organizationId },
+  };
+  const issued = await grants.issue({ ...fields, sessionCreatedAt: new Date() });
+  if (!issued.ok) throw new Error("grant_not_issued");
+  return grants.grant({ ...fields, token: issued.token });
+}
+
+/** Better Auth's `getSession` for the user in `x-test-user`, or `owner-1`. */
+export async function testBillingSession({ headers }: { headers: Headers }) {
+  return {
+    user: { id: headers.get("x-test-user") ?? "owner-1" },
+    session: { id: "session-1", createdAt: new Date(), updatedAt: new Date() },
+  };
+}
+
+/** Requests to the billing router as the dashboard sends them. */
+export function billingClient(routes: Router) {
+  const app = jsonApp(routes);
+  const browser = {
+    origin: "http://localhost:3000",
+    cookie: "sendlit_csrf=csrf-value",
+    "x-sendlit-csrf": "csrf-value",
+    "content-type": "application/json",
+  };
+  function post(path: string, body?: unknown, headers: Record<string, string> = {}) {
+    return requestApp(app, path, {
+      method: "POST",
+      headers: { ...browser, ...headers },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  }
+  async function token(action: string, target: string) {
+    const response = await post("/billing/action-token", { action, target });
+    if (response.status !== 201)
+      throw new Error(`token ${response.status} ${response.body}`);
+    return response.json<{ token: string }>().token;
+  }
+  return { app, browser, post, token };
 }
 
 /**

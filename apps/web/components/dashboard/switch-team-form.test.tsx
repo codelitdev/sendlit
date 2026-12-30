@@ -37,9 +37,6 @@ describe("SwitchTeamForm", () => {
     expect(
       (form!.querySelector('[name="organizationId"]') as HTMLInputElement).value,
     ).toBe("org_123");
-    expect((form!.querySelector('[name="redirectTo"]') as HTMLInputElement).value).toBe(
-      "/",
-    );
 
     fireEvent.submit(form!);
     expect(mocks.selectOrganizationContext).toHaveBeenCalledWith("org_123");

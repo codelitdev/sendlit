@@ -12,14 +12,11 @@ import {
   previewContactDeletion,
 } from "@/lib/api";
 import { ApiError } from "@/lib/api-client";
+import { plural } from "@/lib/utils";
 
 /** Deleting more contacts than this asks for the count to be typed, as does
  * every "all matching" selection. */
-export const TYPED_CONFIRMATION_THRESHOLD = 100;
-
-function plural(count: number, word: string) {
-  return `${count.toLocaleString()} ${word}${count === 1 ? "" : "s"}`;
-}
+const TYPED_CONFIRMATION_THRESHOLD = 100;
 
 /**
  * Confirms a bulk contact delete. It previews the live count first, asks

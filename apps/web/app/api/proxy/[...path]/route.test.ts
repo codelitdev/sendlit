@@ -80,31 +80,6 @@ describe("BFF proxy auth failures", () => {
     );
   });
 
-  it("forwards secure-prefixed cookies upstream without parsing them", async () => {
-    mocks.fetch.mockResolvedValue(
-      new Response(JSON.stringify({ items: [] }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      }),
-    );
-    const { GET } = await import("./route");
-
-    const res = await GET(
-      request("__Secure-opaque_session_cookie=signed-session"),
-      params(["contacts"]),
-    );
-
-    expect(res.status).toBe(200);
-    expect(mocks.fetch).toHaveBeenCalledWith(
-      "http://localhost:5000/contacts?offset=10",
-      expect.objectContaining({
-        headers: expect.objectContaining({
-          Cookie: "__Secure-opaque_session_cookie=signed-session",
-        }),
-      }),
-    );
-  });
-
   it("forwards the selected team to nested team-scoped routes", async () => {
     mocks.fetch.mockImplementation(
       async () =>

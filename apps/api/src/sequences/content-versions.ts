@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { contentHash } from "../abuse/content-scan";
+import { contentHash } from "../abuse/content-hash";
 import { db } from "../db/client";
 import { emailContentVersions, type sequenceEmails } from "../db/schema";
 

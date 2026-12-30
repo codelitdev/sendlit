@@ -30,7 +30,6 @@ type TestDb = import("../test/db").TestDb;
 const {
   collectBillingSloAlerts,
   pageBillingAlert,
-  recordBillingHourlySuccess,
   recordWebhookSignatureFailure,
   resetBillingAlertsForTests,
 } = await import("./alerts");
@@ -39,7 +38,6 @@ const tdb = db as unknown as TestDb;
 
 beforeEach(async () => {
   resetBillingAlertsForTests();
-  recordBillingHourlySuccess();
   emailMocks.createTransport.mockReturnValue({
     sendMail: emailMocks.sendMail,
   });

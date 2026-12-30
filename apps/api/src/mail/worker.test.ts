@@ -41,7 +41,7 @@ const { isRecipientSuppressed } = await import(
 const { seedTeamAndContact, truncateAll } = await import("../test/db");
 const { requestApp } = await import("../test/http");
 const { default: trackingRoutes } = await import("../tracking/routes");
-const { getTransactionalEmailById } = await import("../transactional/queries");
+const { getTransactionalEmailByTxeId } = await import("../transactional/queries");
 const { sendMail } = await import("./send");
 await import("./worker");
 type TestDb = import("../test/db").TestDb;
@@ -79,7 +79,6 @@ function job(transactionalEmailId: string, attemptsMade = 0): Job {
 async function queuedEmail(
   teamId: string,
   options: {
-    outboxId?: string | null;
     html?: string;
     trackOpens?: boolean;
     trackClicks?: boolean;
@@ -96,7 +95,7 @@ async function queuedEmail(
     .values({
       teamId,
       deliverySourceType: "team",
-      outboxId: options.outboxId === undefined ? esp.id : options.outboxId,
+      outboxId: esp.id,
       toEmail: "buyer@example.com",
       fromEmail: "sender@example.com",
       subject: "Hi",
@@ -114,7 +113,6 @@ async function queuedEmail(
 describe("mail worker transactional processing", () => {
   it("constructs a mail queue worker", () => {
     expect(workerQueueName).toBe("mail");
-    expect(processor).toBeInstanceOf(Function);
     expect(registeredEvents).toEqual(["failed", "stalled", "error"]);
   });
 
@@ -134,7 +132,7 @@ describe("mail worker transactional processing", () => {
         espConfigId: row.outboxId,
       }),
     );
-    await expect(getTransactionalEmailById(row.id)).resolves.toMatchObject({
+    await expect(getTransactionalEmailByTxeId(row.txeId)).resolves.toMatchObject({
       status: "sent",
     });
   });
@@ -169,7 +167,7 @@ describe("mail worker transactional processing", () => {
     expect(moveToDelayed.mock.calls[0][0]).toBeGreaterThanOrEqual(before + 60_000);
     expect(moveToDelayed.mock.calls[0][1]).toBe("token-1");
     // Even on what would be the final attempt, the row isn't failed.
-    await expect(getTransactionalEmailById(row.id)).resolves.toMatchObject({
+    await expect(getTransactionalEmailByTxeId(row.txeId)).resolves.toMatchObject({
       status: "queued",
     });
   });
@@ -199,7 +197,7 @@ describe("mail worker transactional processing", () => {
     const extra = await start(slow.team.id);
     await expect(extra.done).rejects.toBeInstanceOf(DelayedError);
     expect(extra.moveToDelayed).toHaveBeenCalledWith(expect.any(Number), "token-1");
-    await expect(getTransactionalEmailById(extra.row.id)).resolves.toMatchObject({
+    await expect(getTransactionalEmailByTxeId(extra.row.txeId)).resolves.toMatchObject({
       status: "queued",
     });
     await expect((await start(other.team.id)).done).resolves.toBeUndefined();
@@ -225,10 +223,91 @@ describe("mail worker transactional processing", () => {
 
     await expect(processor(job(row.id))).rejects.toBeInstanceOf(UnrecoverableError);
 
-    await expect(getTransactionalEmailById(row.id)).resolves.toMatchObject({
+    await expect(getTransactionalEmailByTxeId(row.txeId)).resolves.toMatchObject({
       status: "bounced",
       error: "mailbox unavailable",
     });
+    await expect(isRecipientSuppressed(team.id, row.toEmail)).resolves.toBe(true);
+  });
+
+  it.each([
+    ["Invalid login: 535 Authentication failed", { code: "EAUTH", responseCode: 535 }],
+    ["Invalid login: 530 Access denied", { code: "EAUTH", responseCode: 530 }],
+    [
+      "Message failed: 554 Message rejected: Email address is not verified.",
+      { code: "EMESSAGE", responseCode: 554, command: "DATA" },
+    ],
+    [
+      "Message failed: 550 The from address does not match a verified Sender Identity",
+      { code: "EMESSAGE", responseCode: 550, command: "DATA" },
+    ],
+    [
+      "Message failed: 554 Your account has been suspended",
+      { code: "EMESSAGE", responseCode: 554, command: "DATA" },
+    ],
+    [
+      "Mail command failed: 550 Rejected",
+      { code: "EENVELOPE", responseCode: 550, command: "MAIL FROM" },
+    ],
+    ...[
+      "553 5.7.1 Sender address rejected: not owned by user",
+      "553 Sender address rejected: not owned by user",
+      "554 5.7.1 Relay access denied",
+      "554 Relay access denied",
+      "550 5.4.5 Daily user sending limit exceeded",
+    ].map((reply): [string, object] => [
+      `Can't send mail - all recipients were rejected: ${reply}`,
+      {
+        code: "EENVELOPE",
+        responseCode: Number(reply.slice(0, 3)),
+        command: "RCPT TO",
+      },
+    ]),
+    [
+      "Message failed: 554 5.2.252 SendAsDenied",
+      { code: "EMESSAGE", responseCode: 554, command: "DATA" },
+    ],
+  ])(
+    "retries, then fails, without blaming the recipient: %s",
+    async (message, fields) => {
+      const { team } = await seedTeamAndContact(tdb);
+      const row = await queuedEmail(team.id);
+      const error = Object.assign(new Error(message), fields);
+      sendMailMock.mockRejectedValueOnce(error).mockRejectedValueOnce(error);
+
+      await expect(processor(job(row.id))).rejects.toBe(error);
+      await expect(getTransactionalEmailByTxeId(row.txeId)).resolves.toMatchObject({
+        status: "queued",
+      });
+      await expect(processor(job(row.id, 2))).rejects.toBe(error);
+
+      await expect(getTransactionalEmailByTxeId(row.txeId)).resolves.toMatchObject({
+        status: "failed",
+      });
+      await expect(isRecipientSuppressed(team.id, row.toEmail)).resolves.toBe(false);
+    },
+  );
+
+  it.each([
+    "550 5.1.1 The email account does not exist",
+    "550-5.1.1 no such user",
+    "550 5.1.10 RESOLVER.ADR.RecipientNotFound; Recipient not found",
+    "550 5.2.1 user account is disabled",
+    "550 user unknown",
+  ])("suppresses a recipient refused at the RCPT TO step: %s", async (reply) => {
+    const { team } = await seedTeamAndContact(tdb);
+    const row = await queuedEmail(team.id);
+    const message = `Can't send mail - all recipients were rejected: ${reply}`;
+    sendMailMock.mockRejectedValueOnce(
+      Object.assign(new Error(message), {
+        code: "EENVELOPE",
+        responseCode: 550,
+        command: "RCPT TO",
+      }),
+    );
+
+    await expect(processor(job(row.id))).rejects.toBeInstanceOf(UnrecoverableError);
+
     await expect(isRecipientSuppressed(team.id, row.toEmail)).resolves.toBe(true);
   });
 
@@ -262,7 +341,7 @@ describe("mail worker transactional processing", () => {
     expect(clicked.status).toBe(302);
     expect(clicked.headers.location).toBe("https://example.com/receipt");
     await waitFor(async () =>
-      expect(await getTransactionalEmailById(row.id)).toMatchObject({
+      expect(await getTransactionalEmailByTxeId(row.txeId)).toMatchObject({
         openCount: 1,
         clickCount: 1,
       }),

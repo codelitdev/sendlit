@@ -29,7 +29,7 @@ import signupFormPublicRoutes from "./forms/public-routes";
 import signupFormRoutes from "./forms/routes";
 import { createMcpRoutes } from "./mcp/routes";
 import mediaRoutes from "./media/routes";
-import { captureError, getTeamId } from "./observability";
+import { captureError } from "./observability";
 import organizationRoutes from "./organization/routes";
 import overviewRoutes from "./overview/routes";
 import provisioningRoutes from "./provisioning/routes";
@@ -182,29 +182,18 @@ export function createApp(options: CreateAppOptions) {
     (
       err: any,
       req: express.Request,
-      _res: express.Response,
-      next: express.NextFunction,
+      res: express.Response,
+      _next: express.NextFunction,
     ) => {
       captureError({
         error: err,
         source: "express.uncaught",
-        teamId: getTeamId((req as any)?.user?.teamId),
+        teamId: (req as any).user?.teamId,
         context: {
-          path: req?.path,
-          method: req?.method,
+          path: req.path,
+          method: req.method,
         },
       });
-      next(err);
-    },
-  );
-
-  app.use(
-    (
-      err: any,
-      _req: express.Request,
-      res: express.Response,
-      _next: express.NextFunction,
-    ) => {
       logger.error(
         { error: err.message, requestId: res.locals.requestId },
         "Unhandled express error",

@@ -1,7 +1,5 @@
-import { SettingsColorPicker } from "@/components/settings/settings-color-picker";
-import { SettingsSection } from "@/components/settings/settings-section";
+import { BlockSettingsSection } from "@/components/settings/block-settings-section";
 import { SettingsSelect } from "@/components/settings/settings-select";
-import { SettingsSlider } from "@/components/settings/settings-slider";
 import { SettingsSwitch } from "@/components/settings/settings-switch";
 import { SettingsTextarea } from "@/components/settings/settings-textarea";
 import type { BlockSettingsProps } from "@/types/email-editor";
@@ -14,8 +12,6 @@ export function ColumnsSettings({
 }: BlockSettingsProps<ColumnsBlockSettings>) {
   const set = (key: string, value: unknown) =>
     updateBlock(block.id, { settings: { ...block.settings, [key]: value } });
-  const px = (value: string | undefined, fallback: number) =>
-    Number.parseInt(value || "", 10) || fallback;
 
   return (
     <div className="space-y-4">
@@ -47,36 +43,7 @@ export function ColumnsSettings({
         checked={block.settings.stack ?? true}
         onCheckedChange={(value) => set("stack", value)}
       />
-      <SettingsSection title="Block Settings">
-        <SettingsColorPicker
-          label="Background Color"
-          value={block.settings.backgroundColor || "transparent"}
-          onChange={(value) => set("backgroundColor", value)}
-          defaultValue="transparent"
-        />
-        <SettingsSlider
-          label="Padding Top"
-          value={px(
-            block.settings.paddingTop || style?.structure.section.padding?.y,
-            16,
-          )}
-          onChange={(value) => set("paddingTop", `${value}px`)}
-          min={0}
-          max={100}
-          defaultValue={px(style?.structure.section.padding?.y, 16)}
-        />
-        <SettingsSlider
-          label="Padding Bottom"
-          value={px(
-            block.settings.paddingBottom || style?.structure.section.padding?.y,
-            16,
-          )}
-          onChange={(value) => set("paddingBottom", `${value}px`)}
-          min={0}
-          max={100}
-          defaultValue={px(style?.structure.section.padding?.y, 16)}
-        />
-      </SettingsSection>
+      <BlockSettingsSection settings={block.settings} style={style} onChange={set} />
     </div>
   );
 }

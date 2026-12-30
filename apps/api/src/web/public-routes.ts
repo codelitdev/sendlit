@@ -1,8 +1,5 @@
-import { eq } from "drizzle-orm";
 import { type Request, type Response, Router } from "express";
 import { JSDOM } from "jsdom";
-import { db } from "../db/client";
-import { signupForms } from "../db/schema";
 import { captureError } from "../observability";
 import { escapeHtml } from "../utils/html";
 import {
@@ -12,6 +9,7 @@ import {
   issueSentAt,
   listIssues,
   listLiveIssueRows,
+  publicFormId,
   toIssue,
   toSummary,
 } from "./queries";
@@ -99,14 +97,9 @@ function head({
 }
 
 async function subscribeForm(signupFormId: string | null): Promise<string> {
-  if (!signupFormId) return "";
-  const [form] = await db
-    .select({ formId: signupForms.formId })
-    .from(signupForms)
-    .where(eq(signupForms.id, signupFormId))
-    .limit(1);
-  if (!form) return "";
-  return `<form class="sl-form" method="post" action="/f/${encodeURIComponent(form.formId)}"><input type="email" name="email" placeholder="you@example.com" required aria-label="Email"><input class="sl-hp" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true"><button type="submit">Subscribe</button></form>`;
+  const formId = await publicFormId(signupFormId);
+  if (!formId) return "";
+  return `<form class="sl-form" method="post" action="/f/${encodeURIComponent(formId)}"><input type="email" name="email" placeholder="you@example.com" required aria-label="Email"><input class="sl-hp" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true"><button type="submit">Subscribe</button></form>`;
 }
 
 /** Scripts, embeds and inline handlers can't run under the page's CSP
@@ -193,7 +186,6 @@ router.get("/w/:handle", async (req: Request, res: Response) => {
   }
 });
 
-// One published issue.
 router.get("/w/:handle/p/:slug", async (req: Request, res: Response) => {
   try {
     const hosted = await getHostedTeam(req.params.handle);
@@ -236,8 +228,6 @@ router.get("/w/:handle/p/:slug", async (req: Request, res: Response) => {
 
 const cdata = (value: string) =>
   `<![CDATA[${value.replace(/]]>/g, "]]]]><![CDATA[>")}]]>`;
-const xml = (value: string) =>
-  value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 // RSS 2.0 feed of the latest issues, with their full content.
 router.get("/w/:handle/feed.xml", async (req: Request, res: Response) => {
@@ -256,7 +246,7 @@ router.get("/w/:handle/feed.xml", async (req: Request, res: Response) => {
           },
         );
         const link = summary.canonicalUrl || summary.url || `${base}/p/${summary.slug}`;
-        return `<item><title>${xml(summary.title)}</title><link>${xml(link)}</link><guid isPermaLink="true">${xml(link)}</guid><pubDate>${new Date(summary.publishedAt).toUTCString()}</pubDate><description>${cdata(summary.excerpt)}</description>${html ? `<content:encoded>${cdata(emailParts(html).body)}</content:encoded>` : ""}</item>`;
+        return `<item><title>${escapeHtml(summary.title)}</title><link>${escapeHtml(link)}</link><guid isPermaLink="true">${escapeHtml(link)}</guid><pubDate>${new Date(summary.publishedAt).toUTCString()}</pubDate><description>${cdata(summary.excerpt)}</description>${html ? `<content:encoded>${cdata(emailParts(html).body)}</content:encoded>` : ""}</item>`;
       }),
     );
     const title = hosted.settings.webTitle || hosted.team.name;
@@ -264,7 +254,7 @@ router.get("/w/:handle/feed.xml", async (req: Request, res: Response) => {
     res
       .type("application/rss+xml")
       .send(
-        `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:atom="http://www.w3.org/2005/Atom"><channel><title>${xml(title)}</title><link>${xml(base)}</link><atom:link href="${xml(`${base}/feed.xml`)}" rel="self" type="application/rss+xml"/><description>${xml(hosted.settings.webDescription || title)}</description>${entries.join("")}</channel></rss>`,
+        `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:atom="http://www.w3.org/2005/Atom"><channel><title>${escapeHtml(title)}</title><link>${escapeHtml(base)}</link><atom:link href="${escapeHtml(`${base}/feed.xml`)}" rel="self" type="application/rss+xml"/><description>${escapeHtml(hosted.settings.webDescription || title)}</description>${entries.join("")}</channel></rss>`,
       );
   } catch (error) {
     captureError({ error, source: "web.feed" });
@@ -285,13 +275,13 @@ router.get("/w/:handle/sitemap.xml", async (req: Request, res: Response) => {
       .map((row) => {
         const url = issueUrl(hosted.settings, row)!;
         const lastmod = (row.updatedAt ?? issueSentAt(row) ?? new Date()).toISOString();
-        return `<url><loc>${xml(url)}</loc><lastmod>${lastmod}</lastmod></url>`;
+        return `<url><loc>${escapeHtml(url)}</loc><lastmod>${lastmod}</lastmod></url>`;
       });
     res.setHeader("Cache-Control", "public, max-age=300");
     res
       .type("application/xml")
       .send(
-        `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${xml(base)}</loc></url>${urls.join("")}</urlset>`,
+        `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${escapeHtml(base)}</loc></url>${urls.join("")}</urlset>`,
       );
   } catch (error) {
     captureError({ error, source: "web.sitemap" });

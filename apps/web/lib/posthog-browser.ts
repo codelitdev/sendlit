@@ -13,10 +13,6 @@ const SERVICE = "sendlit:web";
 let browser: BrowserObservability | null = null;
 let initialized = false;
 
-export function isPosthogBrowserInitialized() {
-  return initialized;
-}
-
 export async function initPosthogBrowser(input: {
   apiKey: string;
   host: string;

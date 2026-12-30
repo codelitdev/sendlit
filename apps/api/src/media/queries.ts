@@ -104,17 +104,7 @@ export async function createUploadedMedia({
   return row;
 }
 
-export async function listMedia({
-  teamId,
-  query,
-  page = 1,
-  pageSize = 20,
-}: {
-  teamId: string;
-  query?: string;
-  page?: number;
-  pageSize?: number;
-}): Promise<Media[]> {
+function mediaConditions(teamId: string, query?: string) {
   const conditions = [eq(media.teamId, teamId)];
   if (query?.trim()) {
     const pattern = `%${query.trim()}%`;
@@ -127,10 +117,24 @@ export async function listMedia({
     );
   }
 
+  return and(...conditions);
+}
+
+export async function listMedia({
+  teamId,
+  query,
+  page = 1,
+  pageSize = 20,
+}: {
+  teamId: string;
+  query?: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<Media[]> {
   return db
     .select()
     .from(media)
-    .where(and(...conditions))
+    .where(mediaConditions(teamId, query))
     .orderBy(desc(media.createdAt))
     .limit(pageSize)
     .offset((Math.max(page, 1) - 1) * pageSize);
@@ -143,22 +147,10 @@ export async function countMedia({
   teamId: string;
   query?: string;
 }): Promise<number> {
-  const conditions = [eq(media.teamId, teamId)];
-  if (query?.trim()) {
-    const pattern = `%${query.trim()}%`;
-    conditions.push(
-      or(
-        ilike(media.fileName, pattern),
-        ilike(media.alt, pattern),
-        ilike(media.caption, pattern),
-      )!,
-    );
-  }
-
   const [row] = await db
     .select({ value: count() })
     .from(media)
-    .where(and(...conditions));
+    .where(mediaConditions(teamId, query));
   return row?.value ?? 0;
 }
 

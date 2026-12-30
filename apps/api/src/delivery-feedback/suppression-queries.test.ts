@@ -13,7 +13,7 @@ const { createContact } = await import("../contacts/queries");
 const { seedTeamAndContact, truncateAll } = await import("../test/db");
 const {
   addOrStrengthenSuppression,
-  getActiveSuppression,
+  getActiveSuppressionReasons,
   isRecipientSuppressed,
   releaseSuppression,
 } = await import("./suppression-queries");
@@ -82,7 +82,9 @@ describe("suppression queries (integration)", () => {
       explanation: "fixed mailbox",
     });
     expect(released.active).toBe(false);
-    expect(await getActiveSuppression(team.id, "ada@example.com")).toBeNull();
+    expect((await getActiveSuppressionReasons(team.id, ["ada@example.com"])).size).toBe(
+      0,
+    );
 
     // Fresh hard bounce must re-suppress (cannot stay hidden by old release).
     const reactivated = await addOrStrengthenSuppression({

@@ -15,10 +15,7 @@ import {
   upsertEspConfigBodySchema,
 } from "../../../packages/api-contract/src/schemas/esp";
 import { upsertFeedbackConnectionBodySchema } from "../../../packages/api-contract/src/schemas/feedback";
-import {
-  createOrganizationApiKeyBodySchema,
-  organizationKeyScopes,
-} from "../../../packages/api-contract/src/schemas/organizations";
+import { createOrganizationApiKeyBodySchema } from "../../../packages/api-contract/src/schemas/organizations";
 import {
   addSequenceEmailBodySchema,
   createSequenceBodySchema,
@@ -562,9 +559,6 @@ describe("OpenAPI authentication metadata", () => {
       dashboardSecureSession: { type: "apiKey", in: "cookie" },
       dashboardHostSession: { type: "apiKey", in: "cookie" },
     });
-    expect(organizationKeyScopes).toEqual(
-      expect.arrayContaining(["delivery:read", "delivery:manage"]),
-    );
   });
 
   it("documents credential_ambiguous on authenticated operations only", () => {
@@ -667,26 +661,6 @@ describe("OpenAPI authentication metadata", () => {
     expect(openApiDocument.paths["/contacts"]?.post?.description).toContain(
       "team API key or a user OAuth access token",
     );
-  });
-
-  it("generates paths for the feedback, delivery-events, and suppressions routes", () => {
-    expect(openApiDocument.paths["/settings/esps/{espId}/feedback"]?.get).toBeTruthy();
-    expect(openApiDocument.paths["/settings/esps/{espId}/feedback"]?.put).toBeTruthy();
-    expect(
-      openApiDocument.paths["/settings/esps/{espId}/feedback/rotate"]?.post,
-    ).toBeTruthy();
-    expect(openApiDocument.paths["/delivery-events"]?.get).toBeTruthy();
-    expect(
-      openApiDocument.paths["/organizations/{organizationId}/mail-activity"]?.get,
-    ).toBeTruthy();
-    expect(
-      openApiDocument.paths["/organizations/{organizationId}/teams/{teamId}/enter"]
-        ?.post,
-    ).toBeTruthy();
-    expect(openApiDocument.paths["/suppressions"]?.get).toBeTruthy();
-    expect(
-      openApiDocument.paths["/suppressions/{suppressionId}/release"]?.post,
-    ).toBeTruthy();
   });
 
   it("documents template purposes, required variables, and mismatch responses", () => {

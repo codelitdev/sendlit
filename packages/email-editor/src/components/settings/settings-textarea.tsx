@@ -1,24 +1,13 @@
-import { X } from "lucide-react";
 import type React from "react";
 import { useEffect, useState } from "react";
-import { Label } from "@/components/ui/label";
+import { SettingsFieldHeader } from "@/components/settings/settings-field-header";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
 
 interface SettingsTextareaProps {
   label: string;
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
-  defaultValue?: string;
-  tooltip?: string;
-  className?: string;
   rows?: number;
   style?: React.CSSProperties;
 }
@@ -28,9 +17,6 @@ export function SettingsTextarea({
   value,
   onChange,
   placeholder = "",
-  defaultValue = "",
-  tooltip,
-  className = "",
   rows = 3,
   style,
 }: SettingsTextareaProps) {
@@ -48,46 +34,17 @@ export function SettingsTextarea({
   };
 
   const handleReset = () => {
-    setLocalValue(defaultValue);
-    onChange(defaultValue);
+    setLocalValue("");
+    onChange("");
   };
 
+  const id = `textarea-${label.replace(/\s+/g, "-").toLowerCase()}`;
+
   return (
-    <div className={cn("space-y-2", className)}>
-      <div className="flex justify-between items-center">
-        <div className="flex items-center gap-1">
-          <Label
-            htmlFor={`textarea-${label.replace(/\s+/g, "-").toLowerCase()}`}
-            className="text-sm font-medium"
-          >
-            {label}
-          </Label>
-          {tooltip && (
-            <TooltipProvider>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="rounded-full bg-muted text-muted-foreground w-4 h-4 flex items-center justify-center text-xs cursor-help">
-                    ?
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent>
-                  <p className="text-xs">{tooltip}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
-          )}
-        </div>
-        <button
-          type="button"
-          onClick={handleReset}
-          className="text-muted-foreground hover:text-foreground transition-colors"
-          aria-label={`Reset ${label}`}
-        >
-          <X className="h-3 w-3" />
-        </button>
-      </div>
+    <div className="space-y-2">
+      <SettingsFieldHeader id={id} label={label} onReset={handleReset} />
       <Textarea
-        id={`textarea-${label.replace(/\s+/g, "-").toLowerCase()}`}
+        id={id}
         value={localValue}
         onChange={handleChange}
         placeholder={placeholder}

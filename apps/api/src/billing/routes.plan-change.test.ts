@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, mock, vi } from "bun:test";
-import express from "express";
 
 const authMocks = { getSession: vi.fn() };
 
@@ -21,12 +20,14 @@ mock.module("../db/client", async () => {
 });
 
 const { db } = await import("../db/client");
-const { organizationMembers, user } = await import("../db/schema");
-const { seedTeamAndContact, truncateAll } = await import("../test/db");
+const { organizationMembers } = await import("../db/schema");
+const { seedTeamAndContact, seedUser, truncateAll } = await import("../test/db");
 const {
   activateFakeCatalog,
+  billingClient,
   fakeProvider,
   seedPaidSubscription,
+  testBillingSession,
   useCloudFakeBillingEnv,
 } = await import("../test/billing");
 const { requestApp } = await import("../test/http");
@@ -36,19 +37,7 @@ const { default: billingRoutes } = await import("./routes");
 
 const tdb = db as unknown as TestDb;
 
-function app() {
-  const server = express();
-  server.use(express.json());
-  server.use(billingRoutes);
-  return server;
-}
-
-const browser = {
-  origin: "http://localhost:3000",
-  cookie: "sendlit_csrf=csrf-value",
-  "x-sendlit-csrf": "csrf-value",
-  "content-type": "application/json",
-};
+const { app, post, token } = billingClient(billingRoutes);
 
 async function seed() {
   const { account, organization } = await seedTeamAndContact(tdb, {
@@ -59,25 +48,6 @@ async function seed() {
     payerId: account.id,
   });
   return { account, organization, publicId: organization.organizationId, ...paid };
-}
-
-async function token(target: string) {
-  const response = await requestApp(app(), "/billing/action-token", {
-    method: "POST",
-    headers: browser,
-    body: JSON.stringify({ action: "plan_change", target }),
-  });
-  if (response.status !== 201)
-    throw new Error(`token ${response.status} ${response.body}`);
-  return response.json<{ token: string }>().token;
-}
-
-function post(path: string, body?: unknown, headers: Record<string, string> = {}) {
-  return requestApp(app(), path, {
-    method: "POST",
-    headers: { ...browser, ...headers },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
 }
 
 function preview(publicId: string, body: Record<string, unknown> = {}) {
@@ -93,23 +63,18 @@ async function change(publicId: string, body: Record<string, unknown> = {}) {
   return post(
     `/organizations/${publicId}/billing/plan-change`,
     { plan: "business", interval: "month", catalogRevision: 1, ...body },
-    { "x-sendlit-billing-action-token": await token(publicId) },
+    { "x-sendlit-billing-action-token": await token("plan_change", publicId) },
   );
 }
 
 async function billing(publicId: string) {
-  return (await requestApp(app(), `/organizations/${publicId}/billing`)).json<any>();
+  return (await requestApp(app, `/organizations/${publicId}/billing`)).json<any>();
 }
 
 beforeEach(async () => {
   useCloudFakeBillingEnv();
   authMocks.getSession.mockReset();
-  authMocks.getSession.mockImplementation(
-    async ({ headers }: { headers: Headers }) => ({
-      user: { id: headers.get("x-test-user") ?? "owner-1" },
-      session: { id: "session-1", createdAt: new Date(), updatedAt: new Date() },
-    }),
-  );
+  authMocks.getSession.mockImplementation(testBillingSession);
   await truncateAll(tdb);
   await activateFakeCatalog();
   const fake = await fakeProvider();
@@ -171,14 +136,7 @@ describe("plan change preview", () => {
 
   it("is for the owner only", async () => {
     const { organization, publicId } = await seed();
-    await tdb.insert(user).values({
-      id: "member-1",
-      name: "Member",
-      email: "member@example.com",
-      emailVerified: true,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
+    await seedUser(tdb, { id: "member-1" });
     await tdb.insert(organizationMembers).values({
       organizationId: organization.id,
       userId: "member-1",
@@ -243,7 +201,7 @@ describe("plan change payments and cancelling", () => {
       `/organizations/${publicId}/billing/plan-change/cancel`,
       undefined,
       {
-        "x-sendlit-billing-action-token": await token(publicId),
+        "x-sendlit-billing-action-token": await token("plan_change", publicId),
       },
     );
     expect(early.status).toBe(409);
@@ -267,7 +225,7 @@ describe("plan change payments and cancelling", () => {
       targetInterval: "month",
     });
     const read = await requestApp(
-      app(),
+      app,
       `/organizations/${publicId}/billing/plan-changes/${pending.changeId}`,
     );
     expect(read.json<any>()).toMatchObject({
@@ -297,7 +255,7 @@ describe("plan change payments and cancelling", () => {
     const cancelled = await post(
       `/organizations/${publicId}/billing/plan-change/cancel`,
       undefined,
-      { "x-sendlit-billing-action-token": await token(publicId) },
+      { "x-sendlit-billing-action-token": await token("plan_change", publicId) },
     );
     expect(cancelled.status).toBe(200);
     expect(cancelled.json<any>()).toMatchObject({
@@ -316,6 +274,9 @@ describe("plan change payments and cancelling", () => {
     const response = await post(
       `/organizations/${publicId}/billing/plan-change/cancel`,
     );
-    expect(response.status).not.toBe(200);
+    expect(response.status).toBe(401);
+    expect(response.json<unknown>()).toEqual({
+      error: "billing_action_token_required",
+    });
   });
 });

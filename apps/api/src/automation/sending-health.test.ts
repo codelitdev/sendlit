@@ -25,7 +25,7 @@ const schema = await import("../db/schema");
 const { sendMail } = await import("../mail/send");
 const { seedTeamAndContact, truncateAll } = await import("../test/db");
 type TestDb = import("../test/db").TestDb;
-const { emailContent, seedOngoingSequence, seedSequence } = await import(
+const { emailContent, seedContact, seedOngoingSequence, seedSequence } = await import(
   "../test/fixtures"
 );
 const { isPermanentRenderError, processOngoingSequence } = await import(
@@ -68,14 +68,7 @@ async function broadcastTo(n: number) {
   });
   const rows = [];
   for (let i = 0; i < n; i++) {
-    const [contact] = await tdb
-      .insert(schema.contacts)
-      .values({
-        teamId: team.id,
-        email: `r${i}.${crypto.randomUUID()}@inbox.sendlit.app`,
-        unsubscribeToken: crypto.randomUUID(),
-      })
-      .returning();
+    const contact = await seedContact(tdb, team.id);
     rows.push(
       await seedOngoingSequence(tdb, {
         teamId: team.id,

@@ -2,7 +2,7 @@
 
 import type { BlockComponent } from "@sendlit/email-editor";
 import { ChevronDown, ChevronUp, Mail, Plus, Trash2 } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useState } from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -129,7 +129,6 @@ export function SequenceEmailList({
 }: SequenceEmailListProps) {
   const [addOpen, setAddOpen] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
-  const cancelRef = useRef<HTMLButtonElement>(null);
   const ordered = emailsOrder
     .map((id) => emails.find((e) => e.emailId === id))
     .filter((e): e is SequenceEmail => Boolean(e));
@@ -264,12 +263,7 @@ export function SequenceEmailList({
           if (!open) setPendingDeleteId(null);
         }}
       >
-        <AlertDialogContent
-          onOpenAutoFocus={(event) => {
-            event.preventDefault();
-            cancelRef.current?.focus();
-          }}
-        >
+        <AlertDialogContent>
           <AlertDialogHeader>
             <div className="flex items-center gap-3">
               <AlertDialogTitle>{deleteDialogTitle}</AlertDialogTitle>
@@ -279,16 +273,13 @@ export function SequenceEmailList({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel ref={cancelRef} onClick={() => setPendingDeleteId(null)}>
-              {deleteCancelLabel}
-            </AlertDialogCancel>
+            <AlertDialogCancel>{deleteCancelLabel}</AlertDialogCancel>
             <AlertDialogAction
               className={buttonVariants({
                 variant: "destructive",
               })}
               onClick={() => {
                 if (pendingDeleteId) onDelete(pendingDeleteId);
-                setPendingDeleteId(null);
               }}
             >
               {deleteConfirmLabel}

@@ -61,9 +61,7 @@ type MailPurpose = "campaign" | "transactional";
 
 /** What `sendMail` hands back instead of discarding Nodemailer's
  * `SentMessageInfo` — the outbound ledger persists this for later
- * correlation. Both fields are `null` outside production, since `sendMail`
- * only logs there rather than attempting real delivery (`sendTestMail`
- * always attempts real delivery regardless of `NODE_ENV`). */
+ * correlation. */
 export interface SendMailResult {
   /** The `Message-ID` actually placed on the outgoing email (normally
    * equal to `<messageId>` when one was supplied). */
@@ -167,9 +165,9 @@ export async function sendMail({
 }
 
 /**
- * Always attempts real delivery regardless of `NODE_ENV` — used for the
- * explicit "send a test email" action so users can verify their ESP
- * configuration actually works before relying on it.
+ * The explicit "send a test email" action, so users can verify their ESP
+ * configuration actually works before relying on it. Skips the mailing-address
+ * check and the ESP's rate limit that `sendMail` applies.
  */
 export async function sendTestMail({
   from,

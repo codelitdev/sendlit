@@ -10,7 +10,7 @@ const { db } = await import("../db/client");
 const { contacts, ongoingSequences, sequences } = await import("../db/schema");
 const { seedTeamAndContact, truncateAll } = await import("../test/db");
 type TestDb = import("../test/db").TestDb;
-const { seedSequence } = await import("../test/fixtures");
+const { seedContact, seedSequence } = await import("../test/fixtures");
 const {
   completeBroadcastsWithoutRecipients,
   enrollContactsInOngoingSequence,
@@ -24,22 +24,6 @@ const tdb = db as unknown as TestDb;
 beforeEach(async () => {
   await truncateAll(tdb);
 });
-
-async function seedContact(
-  teamId: string,
-  values: Partial<typeof contacts.$inferInsert> = {},
-) {
-  const [row] = await tdb
-    .insert(contacts)
-    .values({
-      teamId,
-      email: `reader-${crypto.randomUUID()}@example.com`,
-      unsubscribeToken: crypto.randomUUID(),
-      ...values,
-    })
-    .returning();
-  return row;
-}
 
 async function seedTwoSequences(teamId: string) {
   const one = await seedSequence(tdb, {
@@ -57,8 +41,8 @@ describe("enrollContactsInOngoingSequence", () => {
   it("is idempotent per (sequence, contact) — re-enrolling is a no-op", async () => {
     const { team } = await seedTeamAndContact(tdb);
     const { one: seqOne, two: seqTwo } = await seedTwoSequences(team.id);
-    const firstContact = await seedContact(team.id);
-    const secondContact = await seedContact(team.id);
+    const firstContact = await seedContact(tdb, team.id);
+    const secondContact = await seedContact(tdb, team.id);
 
     await enrollContactsInOngoingSequence({
       teamId: team.id,
@@ -87,6 +71,56 @@ describe("enrollContactsInOngoingSequence", () => {
   });
 });
 
+describe("enrollContactsInOngoingSequence at scale", () => {
+  async function seedLargeBroadcast(count: number) {
+    const { team } = await seedTeamAndContact(tdb);
+    const { sequenceRow } = await seedSequence(tdb, {
+      teamId: team.id,
+      type: "broadcast",
+      emails: [{ emailId: "email_e1" }],
+    });
+    const contactIds: string[] = [];
+    for (let i = 0; i < count; i += 1_000) {
+      const rows = await tdb
+        .insert(contacts)
+        .values(
+          Array.from({ length: Math.min(1_000, count - i) }, (_, j) => ({
+            teamId: team.id,
+            email: `reader-${i + j}@example.com`,
+            unsubscribeToken: crypto.randomUUID(),
+          })),
+        )
+        .returning({ id: contacts.id });
+      contactIds.push(...rows.map((row) => row.id));
+    }
+    return { teamId: team.id, sequenceId: sequenceRow.id, contactIds };
+  }
+  const enrolled = () => tdb.$count(ongoingSequences);
+
+  it("enrolls more contacts than fit in one insert, and a retry adds none", async () => {
+    const broadcast = await seedLargeBroadcast(11_000);
+
+    await enrollContactsInOngoingSequence(broadcast);
+    expect(await enrolled()).toBe(11_000);
+
+    await enrollContactsInOngoingSequence(broadcast);
+    expect(await enrolled()).toBe(11_000);
+  }, 60_000);
+
+  it("enrolls nobody when a later chunk fails", async () => {
+    const broadcast = await seedLargeBroadcast(1_000);
+
+    await expect(
+      enrollContactsInOngoingSequence({
+        ...broadcast,
+        contactIds: [...broadcast.contactIds, crypto.randomUUID()],
+      }),
+    ).rejects.toThrow();
+
+    expect(await enrolled()).toBe(0);
+  });
+});
+
 describe("getDueOngoingSequences", () => {
   it("returns only rows that are due and under the bounce limit", async () => {
     const { team } = await seedTeamAndContact(tdb);
@@ -98,11 +132,11 @@ describe("getDueOngoingSequences", () => {
       teamId: team.id,
       sequenceId: sequenceRow.id,
     };
-    const dueContact = await seedContact(team.id);
-    const futureContact = await seedContact(team.id);
-    const bouncedContact = await seedContact(team.id);
-    const claimedContact = await seedContact(team.id);
-    const staleClaimContact = await seedContact(team.id);
+    const dueContact = await seedContact(tdb, team.id);
+    const futureContact = await seedContact(tdb, team.id);
+    const bouncedContact = await seedContact(tdb, team.id);
+    const claimedContact = await seedContact(tdb, team.id);
+    const staleClaimContact = await seedContact(tdb, team.id);
     await tdb.insert(ongoingSequences).values([
       {
         ...base,
@@ -146,9 +180,9 @@ describe("hasOngoingSequences", () => {
     const { team } = await seedTeamAndContact(tdb);
     const { one: seqOne, two: seqTwo } = await seedTwoSequences(team.id);
     const contactRows = await Promise.all([
-      seedContact(team.id),
-      seedContact(team.id),
-      seedContact(team.id),
+      seedContact(tdb, team.id),
+      seedContact(tdb, team.id),
+      seedContact(tdb, team.id),
     ]);
 
     await enrollContactsInOngoingSequence({
@@ -171,9 +205,9 @@ describe("getMatchingPublicContactIds", () => {
   it("leaves out contacts matching the exclusion filter", async () => {
     const { team } = await seedTeamAndContact(tdb);
     await tdb.delete(contacts).where(eq(contacts.teamId, team.id));
-    const reader = await seedContact(team.id, { tags: ["newsletter"] });
-    await seedContact(team.id, { tags: ["newsletter", "customer"] });
-    const untagged = await seedContact(team.id, { tags: [] });
+    const reader = await seedContact(tdb, team.id, { tags: ["newsletter"] });
+    await seedContact(tdb, team.id, { tags: ["newsletter", "customer"] });
+    const untagged = await seedContact(tdb, team.id, { tags: [] });
 
     expect(
       (
@@ -199,8 +233,8 @@ describe("getMatchingPublicContactIds", () => {
   it("never includes unsubscribed contacts", async () => {
     const { team } = await seedTeamAndContact(tdb);
     await tdb.delete(contacts).where(eq(contacts.teamId, team.id));
-    const subscribed = await seedContact(team.id);
-    await seedContact(team.id, { subscribed: false });
+    const subscribed = await seedContact(tdb, team.id);
+    await seedContact(tdb, team.id, { subscribed: false });
 
     expect(await getMatchingPublicContactIds(team.id, {})).toEqual([
       subscribed.contactId,
@@ -222,7 +256,7 @@ describe("completeBroadcastsWithoutRecipients", () => {
       type: "broadcast",
       emails,
     });
-    const other = await seedContact(team.id);
+    const other = await seedContact(tdb, team.id);
     await enrollContactsInOngoingSequence({
       teamId: team.id,
       sequenceId: sequenceRow.id,

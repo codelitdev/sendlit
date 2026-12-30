@@ -51,26 +51,23 @@ let sensitiveValues: SensitiveValuePort | undefined;
  * payloads. The ciphertext format is identical to SendLit's previous
  * `crypto.ts`, so stored values stay readable. Built only in cloud mode
  * (it throws when the key is missing or malformed). */
-export function getBillingSensitiveValues(
-  env: NodeJS.ProcessEnv = process.env,
-): SensitiveValuePort {
-  if (sensitiveValues && env === process.env && process.env.NODE_ENV !== "test") {
+export function getBillingSensitiveValues(): SensitiveValuePort {
+  if (sensitiveValues && process.env.NODE_ENV !== "test") {
     return sensitiveValues;
   }
-  const key = env.BILLING_DATA_ENCRYPTION_KEY?.trim();
+  const key = process.env.BILLING_DATA_ENCRYPTION_KEY?.trim();
   if (!key) throw new Error("BILLING_DATA_ENCRYPTION_KEY_missing");
-  const port = createAesGcmSensitiveValues({
+  sensitiveValues = createAesGcmSensitiveValues({
     key,
-    previousKeys: (env.BILLING_DATA_ENCRYPTION_KEY_PREVIOUS ?? "")
+    previousKeys: (process.env.BILLING_DATA_ENCRYPTION_KEY_PREVIOUS ?? "")
       .split(",")
       .map((value) => value.trim())
       .filter(Boolean),
     // aesGcmSensitiveValuesFromEnv always writes "v1"; keep the configured
     // version so `payload_key_version` metadata stays continuous.
-    keyVersion: env.BILLING_DATA_ENCRYPTION_KEY_VERSION?.trim() || "v1",
+    keyVersion: process.env.BILLING_DATA_ENCRYPTION_KEY_VERSION?.trim() || "v1",
   });
-  if (env === process.env) sensitiveValues = port;
-  return port;
+  return sensitiveValues;
 }
 
 const DEFAULT_RECENT_AUTH_SECONDS = 900;
@@ -155,7 +152,6 @@ async function auditOrganizationId(
   event: AuditRecord,
 ): Promise<string | null> {
   const ids = event.correlationIds;
-  if (ids.organizationId) return ids.organizationId;
   if (ids.billableEntityId) return ids.billableEntityId;
   const next = event.next as { billableEntityId?: unknown } | null;
   if (typeof next?.billableEntityId === "string") return next.billableEntityId;

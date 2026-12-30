@@ -10,31 +10,13 @@ import {
   getSuppressionBySuppressionId,
   listSuppressions,
   releaseSuppression,
-  type Suppression,
 } from "./suppression-queries";
+import { toPublicSuppression } from "./suppression-shape";
 
 const router = Router();
 router.use("/suppressions", requireAuth, requireTeam);
 
 const s = initServer();
-
-function toPublicShape(suppression: Suppression) {
-  return {
-    suppressionId: suppression.suppressionId,
-    recipientEmail: suppression.recipientEmail,
-    reason: suppression.reason as
-      | "hard_bounce"
-      | "complaint"
-      | "repeated_soft_bounce"
-      | "provider_suppression"
-      | "manual",
-    active: suppression.active,
-    firstSuppressedAt: suppression.firstSuppressedAt.toISOString(),
-    lastSuppressedAt: suppression.lastSuppressedAt.toISOString(),
-    releasedAt: suppression.releasedAt?.toISOString() ?? null,
-    releaseReason: suppression.releaseReason,
-  };
-}
 
 const impl = s.router(contract.suppressions, {
   list: async ({ query, req }) => {
@@ -50,7 +32,7 @@ const impl = s.router(contract.suppressions, {
     ]);
     return {
       status: 200,
-      body: { items: items.map(toPublicShape), total },
+      body: { items: items.map(toPublicSuppression), total },
     };
   },
   create: async ({ body, req }) => {
@@ -64,7 +46,7 @@ const impl = s.router(contract.suppressions, {
       explanation: body.note ?? null,
     });
     captureEvent({ event: "suppression_added", source: "suppressions.create", teamId });
-    return { status: 201, body: toPublicShape(suppression) };
+    return { status: 201, body: toPublicSuppression(suppression) };
   },
   get: async ({ params, req }) => {
     const teamId = (req as any).teamId;
@@ -75,7 +57,7 @@ const impl = s.router(contract.suppressions, {
     if (!suppression) {
       return { status: 404, body: { error: "Suppression not found" } };
     }
-    return { status: 200, body: toPublicShape(suppression) };
+    return { status: 200, body: toPublicSuppression(suppression) };
   },
   release: async ({ params, body, req }) => {
     const teamId = (req as any).teamId;
@@ -96,7 +78,7 @@ const impl = s.router(contract.suppressions, {
           reason: suppression.reason,
         },
       });
-      return { status: 200, body: toPublicShape(suppression) };
+      return { status: 200, body: toPublicSuppression(suppression) };
     } catch (err: any) {
       if (err.message === "suppression_not_found") {
         return {

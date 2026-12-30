@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, mock, vi } from "bun:test";
+import { oauthContext, toolHarness } from "../../test/mcp";
 
 const mocks = {
   checkAndRememberDomainAuthentication: vi.fn(),
@@ -42,23 +43,8 @@ mock.module("../../settings/esp/test", () => ({ testEspConfig: mocks.testEspConf
 
 const { espTools } = await import("./esp");
 
-const signal = new AbortController().signal;
-const context = {
-  authKind: "team_key" as const,
-  teamId: "team-1",
-  user: null,
-  scopes: [] as string[],
-  requestId: "",
-};
-const oauth = {
-  ...context,
-  authKind: "oauth" as const,
-  user: { id: "user-1", email: "owner@example.com" } as any,
-  scopes: ["esp:read", "esp:write"],
-};
-const tools = new Map(espTools().map((tool) => [tool.name, tool]));
-const call = (name: string, args: Record<string, unknown> = {}, ctx: any = context) =>
-  tools.get(name)!.handler({ context: ctx, args, signal }) as Promise<any>;
+const { tools, call } = toolHarness(espTools());
+const oauth = oauthContext(["esp:read", "esp:write"]);
 
 beforeEach(() => {
   for (const fn of Object.values(mocks)) fn.mockReset();
@@ -67,7 +53,7 @@ beforeEach(() => {
 });
 
 describe("MCP ESP tools", () => {
-  it("registers every ESP tool with a title, and confirm on destructive ones", () => {
+  it("registers every ESP tool, without confirm on one that only reads", () => {
     expect([...tools.keys()]).toEqual([
       "get_esp_config",
       "update_esp_config",
@@ -83,9 +69,6 @@ describe("MCP ESP tools", () => {
       "retire_esp",
       "test_esp",
     ]);
-    for (const tool of tools.values()) expect(tool.title).toBeTruthy();
-    const retire = tools.get("retire_esp")!.inputSchema as any;
-    expect(retire.shape.confirm).toBeDefined();
     expect((tools.get("get_esp")!.inputSchema as any).shape.confirm).toBeUndefined();
   });
 

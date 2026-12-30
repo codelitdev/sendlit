@@ -6,6 +6,7 @@ import {
   getTableColumns,
   isNull,
   lt,
+  lte,
   ne,
   notExists,
   or,
@@ -18,7 +19,7 @@ import {
   buildContactExclusionCondition,
   buildContactFilterCondition,
 } from "../contacts/segment";
-import { db } from "../db/client";
+import { db, type Transaction as Tx } from "../db/client";
 import {
   contactEventMatches,
   contacts,
@@ -30,7 +31,11 @@ import {
   type TriggerEventSnapshot,
   teams,
 } from "../db/schema";
+import { databaseNow } from "../sequences/helpers";
 import { engagementPriorities } from "./engagement";
+
+/** Rows per insert, well under Postgres's 65,535 bind parameters a statement. */
+const ENROLLMENT_CHUNK = 1_000;
 
 export async function getDueDateRules() {
   return db
@@ -42,6 +47,21 @@ export async function getDueDateRules() {
         lt(rules.eventDateInMillis, Date.now()),
       ),
     );
+}
+
+/**
+ * Whether a due rule may still run. Waits for a reschedule in progress (see
+ * `rescheduleBroadcast`) and then checks the new date. Once this returns true
+ * the date has passed on the database clock, so the rule can't be moved
+ * any more.
+ */
+export async function claimDueRule(ruleId: string): Promise<boolean> {
+  const [rule] = await db
+    .select({ id: rules.id })
+    .from(rules)
+    .where(and(eq(rules.ruleId, ruleId), lte(rules.eventDateInMillis, databaseNow)))
+    .for("update");
+  return Boolean(rule);
 }
 
 export async function deleteRule(ruleId: string) {
@@ -175,20 +195,27 @@ export async function enrollContactsInOngoingSequence({
   const now = Date.now();
   // Most engaged first, so a capped day (warm-up, daily limit) reaches them.
   const priorities = await engagementPriorities(teamId, contactIds, now);
-  await db
-    .insert(ongoingSequences)
-    .values(
-      contactIds.map((contactId) => ({
-        teamId,
-        sequenceId,
-        contactId,
-        nextEmailScheduledTime: now,
-        priority: priorities.get(contactId) ?? 0,
-      })),
-    )
-    .onConflictDoNothing({
-      target: [ongoingSequences.sequenceId, ongoingSequences.contactId],
-    });
+  // All or nothing: the sender picks rows up as soon as they're committed. With
+  // only some enrolled, it could finish them and complete the broadcast early,
+  // and a retry would enroll (and email) those contacts again.
+  await db.transaction(async (tx) => {
+    for (let i = 0; i < contactIds.length; i += ENROLLMENT_CHUNK) {
+      await tx
+        .insert(ongoingSequences)
+        .values(
+          contactIds.slice(i, i + ENROLLMENT_CHUNK).map((contactId) => ({
+            teamId,
+            sequenceId,
+            contactId,
+            nextEmailScheduledTime: now,
+            priority: priorities.get(contactId) ?? 0,
+          })),
+        )
+        .onConflictDoNothing({
+          target: [ongoingSequences.sequenceId, ongoingSequences.contactId],
+        });
+    }
+  });
 }
 
 export type TriggerEnrollmentOutcome =
@@ -320,8 +347,6 @@ async function firstEmailDelayInMillis(sequence: {
   );
 }
 
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-
 /** The re-entry check and the history write as one statement, so two
  * concurrent events can't both pass a `once` check. Returns whether the
  * entry is allowed. */
@@ -342,7 +367,7 @@ async function recordEntry(
     lastEnteredAt: sql`now()`,
     entryCount: sql`${sequenceEntries.entryCount} + 1`,
   };
-  const insert = tx.insert(sequenceEntries).values(values as any);
+  const insert = tx.insert(sequenceEntries).values(values);
   let rows: unknown[];
   if (sequence.reentry === "once") {
     rows = await insert.onConflictDoNothing({ target }).returning();

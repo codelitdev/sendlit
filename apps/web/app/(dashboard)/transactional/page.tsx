@@ -8,6 +8,7 @@ import { ListPagination } from "@/components/dashboard/list-pagination";
 import { Loading } from "@/components/dashboard/loading";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { ScrollablePage } from "@/components/dashboard/scrollable-page";
+import { TRANSACTIONAL_STATUS_VARIANT } from "@/components/dashboard/transactional-status";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -27,17 +28,8 @@ const STATUS_OPTIONS: { value: string; label: string }[] = [
   { value: "sent", label: "Sent" },
   { value: "failed", label: "Failed" },
   { value: "bounced", label: "Bounced" },
+  { value: "suppressed", label: "Suppressed" },
 ];
-
-const STATUS_BADGE_VARIANT: Record<
-  TransactionalEmail["status"],
-  "success" | "secondary" | "destructive"
-> = {
-  sent: "success",
-  queued: "secondary",
-  failed: "destructive",
-  bounced: "destructive",
-};
 
 function formatSentDate(item: TransactionalEmail) {
   const value = item.sentAt || item.createdAt;
@@ -54,22 +46,15 @@ export default function TransactionalPage() {
 
   useSetBreadcrumb([{ label: "Transactional" }]);
 
-  function queryFor(statusFilter: string, offset: number) {
-    return listTransactionalEmails({
-      status:
-        statusFilter === "all"
-          ? undefined
-          : (statusFilter as TransactionalEmail["status"]),
-      offset,
-      itemsPerPage: ITEMS_PER_PAGE,
-    });
-  }
-
-  async function load(pageToLoad = 1, statusFilter = status) {
+  async function load(pageToLoad = 1) {
     setError(null);
     setLoadingPage(true);
     try {
-      const result = await queryFor(statusFilter, pageToLoad);
+      const result = await listTransactionalEmails({
+        status: status === "all" ? undefined : (status as TransactionalEmail["status"]),
+        offset: pageToLoad,
+        itemsPerPage: ITEMS_PER_PAGE,
+      });
       setItems(result.items);
       setTotal(result.total);
       setPage(pageToLoad);
@@ -84,7 +69,7 @@ export default function TransactionalPage() {
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: load is recreated every render; reset to page 1 only when the status filter changes
   useEffect(() => {
-    void load(1, status);
+    void load();
   }, [status]);
 
   return (
@@ -143,7 +128,7 @@ export default function TransactionalPage() {
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">{item.subject}</td>
                     <td className="px-4 py-3">
-                      <Badge variant={STATUS_BADGE_VARIANT[item.status]}>
+                      <Badge variant={TRANSACTIONAL_STATUS_VARIANT[item.status]}>
                         {item.status}
                       </Badge>
                     </td>

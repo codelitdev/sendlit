@@ -5,13 +5,13 @@ import type { SequenceDeliveryOutcomeFilter } from "@sendlit/api-contract";
 import {
   ContactFilterBuilder,
   type ContactFilterWithAggregator,
-  type Email,
   EmailPreview,
   type Sequence,
   SequenceAnalytics,
   type SequenceStats,
   sequenceStatsMetrics,
 } from "@sendlit/email-blocks";
+import { marketingPreviewContext } from "@sendlit/email-blocks/footer";
 import {
   Archive,
   ArchiveRestore,
@@ -37,10 +37,7 @@ import {
   EmailMoreMenu,
   UnpublishedChangesStrip,
 } from "@/components/dashboard/draft-controls";
-import {
-  MARKETING_EMAIL_EDITOR_BLOCKS,
-  marketingPreviewContext,
-} from "@/components/dashboard/email-editor-screen";
+import { MARKETING_EMAIL_EDITOR_BLOCKS } from "@/components/dashboard/email-editor-screen";
 import { Loading } from "@/components/dashboard/loading";
 import { ScrollablePage } from "@/components/dashboard/scrollable-page";
 import { SendErrorMessage } from "@/components/dashboard/send-error-message";
@@ -97,11 +94,6 @@ interface BroadcastMeta {
   deliverySource?: DeliverySourceSelection | null;
 }
 
-interface BroadcastEmailDraft {
-  content: Email;
-  delayInMillis: number;
-}
-
 const emptyFilter: ContactFilterWithAggregator = {
   aggregator: "or",
   filters: [],
@@ -128,7 +120,7 @@ export default function BroadcastEditorPage({
   const { sequenceId } = use(params);
   const [sequence, setSequence] = useState<Sequence | null>(null);
   const [meta, setMeta] = useState<BroadcastMeta | null>(null);
-  const [email, setEmail] = useState<BroadcastEmailDraft | null>(null);
+  const email = sequence?.emails[0];
   const [stats, setStats] = useState<SequenceStats | null>(null);
   const [recipientsOutcome, setRecipientsOutcome] =
     useState<SequenceDeliveryOutcomeFilter | null>(null);
@@ -172,7 +164,6 @@ export default function BroadcastEditorPage({
         excludeFilter: s.excludeFilter,
         deliverySource: s.deliverySource,
       });
-      showEmail(s);
       if (s.status !== "draft") {
         setStats(await getSequenceStats(sequenceId));
       }
@@ -181,23 +172,10 @@ export default function BroadcastEditorPage({
     }
   }
 
-  /** Shows the email's working copy: its unpublished changes when there
-   * are some. */
-  function showEmail(s: Sequence) {
-    const firstEmail = s.emails[0];
-    if (firstEmail) {
-      setEmail({
-        content: firstEmail.draft?.content ?? firstEmail.content,
-        delayInMillis: firstEmail.delayInMillis,
-      });
-    }
-  }
-
   /** A publish, discard or restore changed the email and maybe the title,
    * which is its subject. */
   function onDraftsChanged(updated: Sequence) {
     setSequence(updated);
-    showEmail(updated);
     setMeta((current) =>
       current ? { ...current, title: workingTitle(updated) } : current,
     );
@@ -265,9 +243,6 @@ export default function BroadcastEditorPage({
             })
           : updated;
       setSequence(withEmail);
-      if (sendAtMillis !== undefined) {
-        setEmail({ ...email, delayInMillis: sendAtMillis });
-      }
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
     } catch (err) {
@@ -278,48 +253,34 @@ export default function BroadcastEditorPage({
     }
   }
 
-  async function startAt(sendAtMillis: number) {
+  /** Runs a send action and shows the sequence it returns. Resolves to
+   * whether it succeeded. */
+  async function runAction(action: () => Promise<Sequence>): Promise<boolean> {
     setWorking(true);
     setError(null);
     try {
-      await save(sendAtMillis);
-      const updated = await startSequence(sequenceId);
-      setSequence(updated);
-      setConfirmSendOpen(false);
-      setScheduleOpen(false);
+      setSequence(await action());
+      return true;
     } catch (err) {
       setError(
         err instanceof ApiError
           ? presentSendError(err.message, err.body)
           : "Action failed",
       );
+      return false;
     } finally {
       setWorking(false);
     }
   }
 
-  async function cancelSchedule() {
-    setWorking(true);
-    setError(null);
-    try {
-      const updated = await pauseSequence(sequenceId);
-      setSequence(updated);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Action failed");
-    } finally {
-      setWorking(false);
-    }
-  }
-
-  async function unarchive() {
-    setWorking(true);
-    setError(null);
-    try {
-      setSequence(await unarchiveBroadcast(sequenceId));
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Action failed");
-    } finally {
-      setWorking(false);
+  async function startAt(sendAtMillis: number) {
+    const started = await runAction(async () => {
+      await save(sendAtMillis);
+      return startSequence(sequenceId);
+    });
+    if (started) {
+      setConfirmSendOpen(false);
+      setScheduleOpen(false);
     }
   }
 
@@ -383,7 +344,11 @@ export default function BroadcastEditorPage({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {sequence.archivedAt ? (
-              <Button variant="outline" onClick={unarchive} disabled={working}>
+              <Button
+                variant="outline"
+                onClick={() => runAction(() => unarchiveBroadcast(sequenceId))}
+                disabled={working}
+              >
                 <ArchiveRestore className="size-4" />
                 Unarchive
               </Button>
@@ -425,7 +390,7 @@ export default function BroadcastEditorPage({
                 </Button>
                 {sequence.emails[0] && (
                   <SendTestDialog
-                    sendingVia={sendingOptionFor(sendingOptions, meta?.deliverySource)}
+                    sendingVia={sendingOptionFor(sendingOptions, meta.deliverySource)}
                     subject={meta.title}
                     sequenceId={sequenceId}
                     emailId={sequence.emails[0].emailId}
@@ -505,7 +470,7 @@ export default function BroadcastEditorPage({
             <Button
               variant="outline"
               size="sm"
-              onClick={cancelSchedule}
+              onClick={() => runAction(() => pauseSequence(sequenceId))}
               disabled={working}
             >
               <X className="size-4" />
@@ -518,21 +483,7 @@ export default function BroadcastEditorPage({
           <AutoPauseBanner
             report={sequence.report}
             resuming={working}
-            onResume={async () => {
-              setWorking(true);
-              setError(null);
-              try {
-                setSequence(await startSequence(sequenceId));
-              } catch (err) {
-                setError(
-                  err instanceof ApiError
-                    ? presentSendError(err.message, err.body)
-                    : "Action failed",
-                );
-              } finally {
-                setWorking(false);
-              }
-            }}
+            onResume={() => runAction(() => startSequence(sequenceId))}
           />
         )}
 
@@ -603,8 +554,8 @@ export default function BroadcastEditorPage({
                   }
                   disabled={!editable}
                   deleted={isDeletedDeliverySource({
-                    report: sequence?.report,
-                    status: sequence?.status ?? "",
+                    report: sequence.report,
+                    status: sequence.status,
                     deliverySource: meta.deliverySource,
                   })}
                 />
@@ -678,7 +629,7 @@ export default function BroadcastEditorPage({
                 }
               />
               <EmailPreview
-                content={email.content}
+                content={email.draft?.content ?? email.content}
                 minHeight="420px"
                 blocks={MARKETING_EMAIL_EDITOR_BLOCKS}
                 renderContext={marketingPreviewContext({

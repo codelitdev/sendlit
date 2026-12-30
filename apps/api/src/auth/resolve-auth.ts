@@ -18,6 +18,7 @@ import {
   getOrganizationApiKeyBySecret,
   type OrganizationApiKey,
 } from "../apikey/queries";
+import { ORGANIZATION_API_KEY_PREFIX } from "../apikey/secret";
 import { ensureDefaultOrganization } from "../organization/queries";
 import { getTeamMembership } from "../team/queries";
 import { getUser, type User } from "../user/queries";
@@ -31,7 +32,6 @@ import {
 } from "./better-auth";
 
 export type AuthInput = {
-  authorization?: unknown;
   apiKeyHeader?: unknown;
   bodyApiKey?: unknown;
   headers?: Record<string, string | string[] | undefined>;
@@ -121,8 +121,6 @@ function verifiedTeamClaim(token: string): string | undefined {
   }
 }
 
-const ORGANIZATION_KEY_PREFIX = "sl_org_live_";
-
 /**
  * Every credential the request presents, using the Platform kernel's
  * extraction (Better Auth session cookie, `Authorization: Bearer`,
@@ -130,11 +128,7 @@ const ORGANIZATION_KEY_PREFIX = "sl_org_live_";
  * organization-key prefix is an API key, not an OAuth token.
  */
 function presentedCredentials(input: AuthInput): PresentedCredential[] {
-  const authorization = headerValue(input.authorization);
-  const headers: HeaderMap = {
-    ...(input.headers ?? {}),
-    ...(authorization !== undefined ? { authorization } : {}),
-  };
+  const headers: HeaderMap = input.headers ?? {};
   const presented =
     input.transport === "mcp"
       ? extractMcpCredentials(headers)
@@ -146,7 +140,8 @@ function presentedCredentials(input: AuthInput): PresentedCredential[] {
     if (value) presented.push({ kind: "api_key", secret: value });
   }
   return presented.map((credential) =>
-    credential.kind === "oauth" && credential.secret.startsWith(ORGANIZATION_KEY_PREFIX)
+    credential.kind === "oauth" &&
+    credential.secret.startsWith(ORGANIZATION_API_KEY_PREFIX)
       ? { kind: "api_key", secret: credential.secret }
       : credential,
   );
@@ -196,9 +191,7 @@ export async function resolveAuth(
   input: AuthInput,
   dependencies: AuthDependencies = defaultDependencies,
 ): Promise<AuthResult> {
-  const authorization = headerValue(
-    input.authorization ?? input.headers?.authorization,
-  );
+  const authorization = headerValue(input.headers?.authorization);
   if (hasMalformedAuthorization(authorization)) return { status: "invalid_token" };
 
   const selection = selectSingleCredential(presentedCredentials(input));
@@ -207,7 +200,7 @@ export async function resolveAuth(
   const credential = selection.credential;
 
   if (credential.kind === "api_key") {
-    if (credential.secret.startsWith(ORGANIZATION_KEY_PREFIX)) {
+    if (credential.secret.startsWith(ORGANIZATION_API_KEY_PREFIX)) {
       const organizationKey = await dependencies.getOrganizationApiKeyBySecret(
         credential.secret,
       );

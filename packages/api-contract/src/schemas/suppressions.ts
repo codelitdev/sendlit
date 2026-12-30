@@ -43,3 +43,5 @@ export const createSuppressionBodySchema = z.object({
       "Why the address is blocked, e.g. a legal request; kept in the audit trail",
     ),
 });
+
+export type Suppression = z.infer<typeof suppressionSchema>;

@@ -32,7 +32,7 @@ export async function createApiKey(
     createdByType: "user" | "organization_key" | "system";
     createdById?: string;
   } = { createdByType: "user" },
-  executor: any = db,
+  executor: Pick<typeof db, "insert"> = db,
 ): Promise<CreatedApiKey> {
   const secret = generateApiKeySecret();
   const [apiKey] = await executor

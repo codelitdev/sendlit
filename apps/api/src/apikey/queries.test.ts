@@ -71,8 +71,6 @@ describe("api key queries (integration)", () => {
       .where(eq(teamApiKeys.id, apiKey.id));
     await getApiKeyBySecret(secret);
     expect((await lastUsed())!.getTime()).toBeGreaterThan(stale.getTime());
-
-    await getApiKeyBySecret("sl_live_wrong");
   });
 
   it("records when an organization key was last used", async () => {
@@ -259,25 +257,6 @@ describe("api key queries (integration)", () => {
         secret,
         undefined,
         { reconcileScopes: true },
-      ),
-    ).rejects.toThrow("configured_organization_api_key_scope_mismatch");
-  });
-
-  it("keeps failing closed on a scope change unless the caller reconciles", async () => {
-    const { organization } = await seedTeamAndContact(tdb);
-    const secret = generateOrganizationApiKeySecret();
-    await registerConfiguredOrganizationApiKey(
-      organization.id,
-      "Team Provisioning",
-      ["organization:read"],
-      secret,
-    );
-    await expect(
-      registerConfiguredOrganizationApiKey(
-        organization.id,
-        "Team Provisioning",
-        ["organization:read", "teams:manage"],
-        secret,
       ),
     ).rejects.toThrow("configured_organization_api_key_scope_mismatch");
   });

@@ -97,12 +97,9 @@ export function EventPropertyFilterEditor({
     update(filters.map((row, i) => (i === index ? { ...row, ...patch } : row)));
   }
 
-  function typedValue(condition: EventFilterCondition, key: string, raw: string) {
-    if (NUMERIC.includes(condition) || typeOf(key) === "number") {
-      const n = Number(raw);
-      return raw.trim() !== "" && Number.isFinite(n) ? n : raw;
-    }
-    return raw;
+  function typedValue(raw: string, numeric: boolean) {
+    const n = Number(raw);
+    return numeric && raw.trim() !== "" && Number.isFinite(n) ? n : raw;
   }
 
   return (
@@ -176,7 +173,7 @@ export function EventPropertyFilterEditor({
                 value={row.value === undefined ? "" : String(row.value)}
                 onChange={(e) =>
                   updateRow(index, {
-                    value: typedValue(row.condition, row.key, e.target.value),
+                    value: typedValue(e.target.value, numeric),
                   })
                 }
               />

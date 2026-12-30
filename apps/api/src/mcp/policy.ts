@@ -37,11 +37,10 @@ export const MCP_SCOPES_SUPPORTED = Object.freeze(
 /**
  * The OAuth scope each MCP-reachable REST operation needs, keyed by its
  * contract operation id (see the parity manifest in `@sendlit/api-contract`).
- * Dedicated tools and the generic `api.*` tools both authorize through this
- * table, so an operation needs the same scope however it is reached. An
- * operation missing here is refused (default deny).
+ * Every tool authorizes through this table; an operation missing here is
+ * refused (default deny).
  */
-const operationScopes = {
+export const operationScopes = {
   "contacts.create": MCP_SCOPES.contactsWrite,
   "contacts.list": MCP_SCOPES.contactsRead,
   "contacts.get": MCP_SCOPES.contactsRead,
@@ -189,18 +188,9 @@ const teamAdminOperations: ReadonlySet<string> = new Set<McpOperationId>([
   "reputation.disconnectGoogle",
   "reputation.connectSnds",
   "reputation.disconnectSnds",
-  "settings.esps.create",
-  "settings.esps.update",
-  "settings.esps.remove",
-  "settings.esps.test",
-  "settings.esps.activate",
-  "settings.esps.retire",
-  "feedback.upsert",
-  "feedback.test",
-  "feedback.remove",
 ]);
 
-/** Of those, the ones that also need the organization to allow team ESPs. */
+/** Like `teamAdminOperations`, and the organization must also allow team ESPs. */
 const teamEspOperations: ReadonlySet<string> = new Set<McpOperationId>([
   "settings.esps.create",
   "settings.esps.update",
@@ -219,7 +209,9 @@ export async function authorizeTeamAuthority(
   operationId: string,
   context: SendLitMcpContext,
 ): Promise<PlatformError | null> {
-  if (!teamAdminOperations.has(operationId)) return null;
+  if (!teamAdminOperations.has(operationId) && !teamEspOperations.has(operationId)) {
+    return null;
+  }
   const caller = {
     authKind: context.authKind,
     teamId: context.teamId,
@@ -274,8 +266,4 @@ export function authorizeMcpOperation(
     : createPlatformError("forbidden", {
         safeDetails: { reason: "insufficient_scope", requiredScope },
       });
-}
-
-export function listMcpOperationScopes(): Readonly<Record<McpOperationId, McpScope>> {
-  return operationScopes;
 }

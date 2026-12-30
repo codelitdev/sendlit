@@ -1,13 +1,12 @@
 import type { ContactDeletion, ContactSelection } from "@sendlit/api-contract";
 import { type Job, Queue } from "bullmq";
-import { genPublicId } from "../db/id";
+import { genId, genPublicId } from "../db/id";
 import redis from "../services/redis";
 import {
   captureBulkDeletion,
   countSelection,
   deleteMatchingContacts,
   INLINE_DELETE_LIMIT,
-  newCutoffId,
   type StartDeletionResult,
   selectionCondition,
 } from "./bulk-delete";
@@ -55,7 +54,7 @@ export async function startContactDeletion({
   expectedCount?: number;
   actorUserId?: string | null;
 }): Promise<StartDeletionResult> {
-  const cutoffId = newCutoffId();
+  const cutoffId = genId();
   const resolved = await selectionCondition(teamId, selection, cutoffId);
   if ("error" in resolved) {
     return resolved.error === "segment_not_found"
@@ -109,7 +108,6 @@ export async function processContactDeletionJob(
     deleted: before.deleted + result.deleted,
     suppressed: before.suppressed + result.suppressed,
   };
-  await job.updateProgress(total);
   captureBulkDeletion({ teamId, selection, deletionId: String(job.id), ...total });
   return total;
 }

@@ -14,6 +14,7 @@ import {
   sharedEspMetrics,
 } from "../delivery/shared-esp-guard";
 import { recordOrganizationAuditEvent } from "../organization/audit";
+import { getOrganizationByPublicId } from "../organization/queries";
 import { readBillingConfig } from "./catalog";
 import { getBillingOperations } from "./engine";
 import { recordBillingMetric } from "./metrics";
@@ -89,11 +90,7 @@ async function organizationEspByPublicId(publicId: string | undefined) {
 }
 
 async function organizationByPublicId(publicId: string | undefined) {
-  const [organization] = await db
-    .select({ id: organizations.id, organizationId: organizations.organizationId })
-    .from(organizations)
-    .where(eq(organizations.organizationId, required(publicId)))
-    .limit(1);
+  const organization = await getOrganizationByPublicId(required(publicId));
   if (!organization) throw new Error("organization_not_found");
   return organization;
 }

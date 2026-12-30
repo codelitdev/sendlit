@@ -22,7 +22,6 @@ mock.module("../auth/middleware", () => ({
 const removedJobs = vi.fn(async (_ids: string[]) => {});
 mock.module("../mail/queue", () => ({
   default: {},
-  addMailJob: vi.fn(),
   addTransactionalMailJob: vi.fn(),
   removeTransactionalMailJobs: removedJobs,
 }));
@@ -44,7 +43,7 @@ const { processWebhookReceipt } = await import("../delivery-feedback/process-rec
 const { createWebhookReceipt } = await import(
   "../delivery-feedback/webhook-receipt-queries"
 );
-const { getOrganizationQuotaUsage, reserveOrganizationQuotaForOutbound } = await import(
+const { getOrganizationQuotaUsage, reserveOrganizationQuota } = await import(
   "../delivery/quota"
 );
 const { getOrganizationMailActivity } = await import("../organization/mail-activity");
@@ -467,7 +466,7 @@ async function seedTeam(org: Org, tag: string) {
         createdAt: new Date(now.getTime() - 30 * 86_400_000),
       })
       .returning();
-    await reserveOrganizationQuotaForOutbound({
+    await reserveOrganizationQuota(tdb as any, {
       outboundMessageId: queued.id,
       grantId: grant.id,
     });

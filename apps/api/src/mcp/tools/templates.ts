@@ -18,7 +18,8 @@ import { successMessageSchema, systemTemplateSchema, templateSchema } from "./sc
 
 /** Template content the purpose's rules reject, with the variables at fault
  * (comma-separated, as safe details are flat). */
-function templateValidationError(error: TemplateValidationError): ToolError {
+function templateValidationError(error: unknown): ToolError {
+  if (!(error instanceof TemplateValidationError)) throw error;
   return toolError("validation_failed", {
     reason: error.message,
     ...(error.variables?.length ? { variables: error.variables.join(", ") } : {}),
@@ -92,7 +93,6 @@ export const templateTools = (): SendLitMcpTool[] => [
       ),
     }),
     outputSchema: templateSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       try {
         const template = await createTemplate({
@@ -103,10 +103,7 @@ export const templateTools = (): SendLitMcpTool[] => [
         });
         return omitInternal(template);
       } catch (error) {
-        if (error instanceof TemplateValidationError) {
-          return templateValidationError(error);
-        }
-        throw error;
+        return templateValidationError(error);
       }
     },
   }),
@@ -123,7 +120,6 @@ export const templateTools = (): SendLitMcpTool[] => [
       content: emailContentInputSchema.optional(),
     }),
     outputSchema: templateSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       try {
         const template = await updateTemplate({
@@ -141,10 +137,7 @@ export const templateTools = (): SendLitMcpTool[] => [
             message: "A template with this title already exists.",
           });
         }
-        if (error instanceof TemplateValidationError) {
-          return templateValidationError(error);
-        }
-        throw error;
+        return templateValidationError(error);
       }
     },
   }),
@@ -161,7 +154,6 @@ export const templateTools = (): SendLitMcpTool[] => [
       title: z.string().min(1).optional(),
     }),
     outputSchema: templateSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       try {
         const template = await duplicateTemplate({
@@ -172,10 +164,7 @@ export const templateTools = (): SendLitMcpTool[] => [
         if (!template) return notFound();
         return omitInternal(template);
       } catch (error) {
-        if (error instanceof TemplateValidationError) {
-          return templateValidationError(error);
-        }
-        throw error;
+        return templateValidationError(error);
       }
     },
   }),
@@ -189,7 +178,6 @@ export const templateTools = (): SendLitMcpTool[] => [
       "Permanently deletes an email template. Its images that no other template or email uses are deleted from the media library, unless a transactional email was sent with it.",
     inputSchema: z.object({ templateId: z.string().min(1) }),
     outputSchema: successMessageSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       await deleteTemplate(context.teamId, args.templateId);
       return { message: "Template deleted." };

@@ -1,6 +1,5 @@
-import { X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Label } from "@/components/ui/label";
+import { SettingsFieldHeader } from "@/components/settings/settings-field-header";
 import {
   Select,
   SelectContent,
@@ -8,13 +7,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
 
 interface SettingsSelectOption {
   value: string;
@@ -27,8 +19,6 @@ interface SettingsSelectProps {
   onChange: (value: string) => void;
   options: SettingsSelectOption[];
   defaultValue?: string;
-  tooltip?: string;
-  className?: string;
 }
 
 export function SettingsSelect({
@@ -37,8 +27,6 @@ export function SettingsSelect({
   onChange,
   options,
   defaultValue,
-  tooltip,
-  className = "",
 }: SettingsSelectProps) {
   const [localValue, setLocalValue] = useState<string>(value);
 
@@ -59,47 +47,17 @@ export function SettingsSelect({
     }
   };
 
+  const id = `select-${label.replace(/\s+/g, "-").toLowerCase()}`;
+
   return (
-    <div className={cn("space-y-2", className)}>
-      <div className="flex justify-between items-center">
-        <div className="flex items-center gap-1">
-          <Label
-            htmlFor={`select-${label.replace(/\s+/g, "-").toLowerCase()}`}
-            className="text-sm font-medium"
-          >
-            {label}
-          </Label>
-          {tooltip && (
-            <TooltipProvider>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="rounded-full bg-muted text-muted-foreground w-4 h-4 flex items-center justify-center text-xs cursor-help">
-                    ?
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent>
-                  <p className="text-xs">{tooltip}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
-          )}
-        </div>
-        {defaultValue && (
-          <button
-            type="button"
-            onClick={handleReset}
-            className="text-muted-foreground hover:text-foreground transition-colors"
-            aria-label={`Reset ${label}`}
-          >
-            <X className="h-3 w-3" />
-          </button>
-        )}
-      </div>
+    <div className="space-y-2">
+      <SettingsFieldHeader
+        id={id}
+        label={label}
+        onReset={defaultValue ? handleReset : undefined}
+      />
       <Select value={localValue} onValueChange={handleChange}>
-        <SelectTrigger
-          id={`select-${label.replace(/\s+/g, "-").toLowerCase()}`}
-          className="w-full"
-        >
+        <SelectTrigger id={id} className="w-full">
           <SelectValue placeholder="Select an option" />
         </SelectTrigger>
         <SelectContent>

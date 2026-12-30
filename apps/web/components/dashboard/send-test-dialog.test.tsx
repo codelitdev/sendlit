@@ -25,9 +25,8 @@ mock.module("@/lib/api", () => ({
 }));
 mock.module("sonner", () => ({ toast: { success: mock(), warning: mock() } }));
 
-const { act, cleanup, fireEvent, render, screen } = await import(
-  "@testing-library/react"
-);
+const { cleanup, fireEvent, render, screen } = await import("@testing-library/react");
+const { settle } = await import("@/lib/test/settle");
 const { addRecipients, parseRecipients, SendTestDialog } = await import(
   "./send-test-dialog"
 );
@@ -61,13 +60,6 @@ function sendButton() {
   return screen
     .getAllByRole("button", { name: "Send test" })
     .at(-1) as HTMLButtonElement;
-}
-
-/** Lets pending API mocks resolve and React re-render. */
-async function settle() {
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
 }
 
 function addAddress(email: string) {

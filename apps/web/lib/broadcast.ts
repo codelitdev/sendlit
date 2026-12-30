@@ -5,9 +5,10 @@ import type { Sequence } from "@sendlit/email-blocks";
  * but are presented with send-centric wording, mirroring CourseLit's
  * broadcast UI: an `active` broadcast whose send time hasn't arrived is
  * "scheduled" (cancellable), one past its send time or locked is "sending",
- * and `completed` is "sent". A `paused` broadcast is a cancelled schedule,
- * which is just a draft again. For broadcasts, `emails[0].delayInMillis`
- * holds the absolute send time in epoch millis (0 / past = send now).
+ * and `completed` is "sent". A `paused` broadcast whose send had started is
+ * "paused"; otherwise it is a cancelled schedule, shown as "draft". For
+ * broadcasts, `emails[0].delayInMillis` holds the absolute send time in epoch
+ * millis (0 / past = send now).
  */
 export function presentBroadcastStatus(sequence: Sequence): {
   label: "draft" | "scheduled" | "sending" | "paused" | "sent";

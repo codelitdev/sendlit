@@ -1,4 +1,3 @@
-import type { PlatformErrorCode } from "@codelitdev/platform";
 import {
   consentHistorySchema,
   consentInputSchema,
@@ -15,7 +14,7 @@ import {
 import { z } from "zod";
 import { countSelection, selectionCondition } from "../../contacts/bulk-delete";
 import { listConsentEvents } from "../../contacts/consent";
-import { consentContextFor } from "../../contacts/consent-context";
+import { mcpConsentContext } from "../../contacts/consent-context";
 import {
   getContactDeletion,
   startContactDeletion,
@@ -36,7 +35,7 @@ import {
 import type { ContactFilterWithAggregator } from "../../contacts/segment";
 import { getSegment } from "../../contacts/segments-queries";
 import { omitInternal } from "../../utils/public";
-import type { SendLitMcpContext, SendLitMcpTool } from "../context";
+import type { SendLitMcpTool } from "../context";
 import { dedicatedTool } from "../tool";
 import { isPlanGateError, notFound, planGateError, toolError } from "./responses";
 import {
@@ -45,44 +44,6 @@ import {
   contactSchema,
   successMessageSchema,
 } from "./schemas";
-
-const SELECTION_ERROR_CODES: Record<number, PlatformErrorCode> = {
-  400: "validation_failed",
-  404: "not_found",
-  409: "conflict",
-};
-
-/** A bulk-delete refusal as REST returns it (`{ error, ...primitives }`):
- * the REST code becomes `reason`, and `count` and the like are kept. */
-function selectionError(status: number, body: Record<string, unknown>) {
-  const details: Record<string, string | number | boolean | null> = {};
-  for (const [key, value] of Object.entries(body)) {
-    if (value !== null && !["string", "number", "boolean"].includes(typeof value)) {
-      continue;
-    }
-    details[key === "error" ? "reason" : key] = value as
-      | string
-      | number
-      | boolean
-      | null;
-  }
-  return toolError(SELECTION_ERROR_CODES[status] ?? "validation_failed", details);
-}
-
-function mcpConsentContext(
-  context: SendLitMcpContext,
-  input?: z.infer<typeof consentInputSchema>,
-) {
-  return consentContextFor(
-    {
-      authKind: context.authKind,
-      userId: context.user?.id,
-      apiKeyId: context.apiKeyId,
-    },
-    "mcp",
-    input,
-  );
-}
 
 export const contactTools = (): SendLitMcpTool[] => [
   dedicatedTool({
@@ -94,7 +55,6 @@ export const contactTools = (): SendLitMcpTool[] => [
       "Imports up to 1000 contacts per call from another platform's export (beehiiv, Mailchimp, Substack, Kit, ...), matched by email. Pass each row's source status as-is (e.g. Active, Paused, Inactive, Pending, unsubscribed, cleaned): a status only gets stricter, so an import never re-subscribes anyone, bounced/complained rows are imported unsubscribed and suppressed, and paused contacts get the `paused` tag. Tags and custom fields merge into existing contacts and an earlier createdAt is kept. Imports don't trigger sequences. When any row would be imported subscribed, consentConfirmed must be true: ask the user to confirm that these people agreed to receive marketing email from them, and never set it on your own. Pass each row's original opt-in time as optedInAt when the export has one. Returns the importId, created/updated/unchanged counts and the skipped rows with reasons.",
     inputSchema: importContactsBodySchema,
     outputSchema: importContactsResultSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       try {
         return await importContacts({
@@ -197,44 +157,42 @@ export const contactTools = (): SendLitMcpTool[] => [
     annotations: { idempotentHint: true, openWorldHint: false },
     async handler({ context, args }) {
       const teamId = context.teamId;
-      try {
-        const filters = [];
-        if (args.segmentId) {
-          const segment = await getSegment(args.segmentId);
-          if (!segment || segment.teamId !== teamId) return notFound();
-          const parsedSegmentFilter = contactFilterSchema.safeParse(segment.filter);
-          if (!parsedSegmentFilter.success) {
-            throw new Error("Saved segment filter is invalid");
-          }
-          filters.push(parsedSegmentFilter.data as any);
+      const filters = [];
+      if (args.segmentId) {
+        const segment = await getSegment(args.segmentId);
+        if (!segment || segment.teamId !== teamId) return notFound();
+        const parsedSegmentFilter = contactFilterSchema.safeParse(segment.filter);
+        if (!parsedSegmentFilter.success) {
+          throw new Error("Saved segment filter is invalid");
         }
-        if (args.filter) {
-          filters.push(args.filter);
-        }
-        const filter = filters.length ? filters : undefined;
-        const [items, total] = await Promise.all([
-          listContacts({
-            teamId,
-            searchText: args.q,
-            filter,
-            excludeFilter: args.excludeFilter as any,
-            offset: args.offset,
-            rowsPerPage: args.itemsPerPage,
-          }),
-          countContacts(teamId, {
-            searchText: args.q,
-            filter,
-            excludeFilter: args.excludeFilter as any,
-          }),
-        ]);
-        return {
-          items: items.map((item) => omitInternal(item)),
-          total,
-        };
-      } catch (error) {
-        if (isPlanGateError(error)) return planGateError(error);
-        throw error;
+        filters.push(parsedSegmentFilter.data as any);
       }
+      if (args.filter) {
+        filters.push(args.filter);
+      }
+      const filter = filters.length ? filters : undefined;
+      const excludeFilter = args.excludeFilter as
+        | ContactFilterWithAggregator
+        | undefined;
+      const [items, total] = await Promise.all([
+        listContacts({
+          teamId,
+          searchText: args.q,
+          filter,
+          excludeFilter,
+          offset: args.offset,
+          rowsPerPage: args.itemsPerPage,
+        }),
+        countContacts(teamId, {
+          searchText: args.q,
+          filter,
+          excludeFilter,
+        }),
+      ]);
+      return {
+        items: items.map((item) => omitInternal(item)),
+        total,
+      };
     },
   }),
 
@@ -319,7 +277,6 @@ export const contactTools = (): SendLitMcpTool[] => [
         ),
     }),
     outputSchema: contactSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       try {
         const { consent, ...input } = args;
@@ -329,12 +286,12 @@ export const contactTools = (): SendLitMcpTool[] => [
           consent: mcpConsentContext(context, consent),
         });
         return omitInternal(contact);
-      } catch (err: any) {
-        if (isPlanGateError(err)) return planGateError(err);
-        if (err?.message === "team_not_found") {
+      } catch (error) {
+        if (isPlanGateError(error)) return planGateError(error);
+        if (error instanceof Error && error.message === "team_not_found") {
           return toolError("not_found", { reason: "team_not_found" });
         }
-        throw err;
+        throw error;
       }
     },
   }),
@@ -361,7 +318,6 @@ export const contactTools = (): SendLitMcpTool[] => [
         ),
     }),
     outputSchema: contactSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       const { contactId, consent, ...patch } = args;
       try {
@@ -389,7 +345,6 @@ export const contactTools = (): SendLitMcpTool[] => [
       "Adds a tag to a contact. May trigger any sequence enrolled on tag-added.",
     inputSchema: z.object({ contactId: z.string(), tag: z.string() }),
     outputSchema: contactSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       const contact = await addTagToContact(context.teamId, args.contactId, args.tag);
       if (!contact) return notFound();
@@ -406,7 +361,6 @@ export const contactTools = (): SendLitMcpTool[] => [
       "Removes a tag from a contact. May trigger any sequence enrolled on tag-removed.",
     inputSchema: z.object({ contactId: z.string(), tag: z.string() }),
     outputSchema: contactSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       const contact = await removeTagFromContact(
         context.teamId,
@@ -425,7 +379,6 @@ export const contactTools = (): SendLitMcpTool[] => [
     description: "Permanently deletes a contact. This action cannot be undone.",
     inputSchema: z.object({ contactId: z.string() }),
     outputSchema: successMessageSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       await deleteContact(context.teamId, args.contactId, context.user?.id ?? null);
       return { message: "Contact deleted." };
@@ -472,13 +425,8 @@ export const contactTools = (): SendLitMcpTool[] => [
       "Permanently deletes contacts in bulk: up to 1000 contactIds, or every contact matching match (q, segmentId, filter; {} is every contact). Call preview_delete_contacts first and confirm the count with the user; with match, expectedCount is required and nothing is deleted if the live count differs (count_changed). Up to 1000 contacts are deleted immediately; larger selections run in the background — poll get_contact_deletion with the returned deletionId. Deleting doesn't trigger sequences. Unsubscribed contacts' addresses are added to the suppression list so they are never mailed again. Delivery logs and suppressions keep the address, so this is not a full privacy erasure. Cannot be undone.",
     inputSchema: deleteContactsObjectSchema,
     outputSchema: contactDeletionSchema,
-    annotations: { idempotentHint: false, openWorldHint: false },
     async handler({ context, args }) {
-      // `confirm` is the kit's destructive-action guard, not part of the body.
-      const { confirm: _confirm, ...body } = args as typeof args & {
-        confirm?: boolean;
-      };
-      const parsed = deleteContactsBodySchema.safeParse(body);
+      const parsed = deleteContactsBodySchema.safeParse(args);
       if (!parsed.success) {
         return toolError("validation_failed", {
           reason: "invalid_selection",
@@ -494,7 +442,11 @@ export const contactTools = (): SendLitMcpTool[] => [
       });
       if (result.status === 404) return notFound();
       if (result.status === 400 || result.status === 409) {
-        return selectionError(result.status, result.body as Record<string, unknown>);
+        const { error, ...details } = result.body;
+        return toolError(result.status === 409 ? "conflict" : "validation_failed", {
+          reason: error,
+          ...details,
+        });
       }
       return result.body;
     },

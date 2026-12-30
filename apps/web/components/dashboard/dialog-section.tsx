@@ -45,6 +45,7 @@ export function DialogSection({
             "grid size-9 shrink-0 place-items-center rounded-full text-sm font-bold",
             iconClassName,
           )}
+          aria-hidden
         >
           {icon}
         </span>

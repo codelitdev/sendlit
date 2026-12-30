@@ -5,7 +5,7 @@ mock.module("../db/client", async () => {
   return { db: await makeTestDb() };
 });
 
-const { and, eq } = await import("drizzle-orm");
+const { and, eq, sql } = await import("drizzle-orm");
 const { db } = await import("../db/client");
 const {
   billingCheckoutAttempts,
@@ -15,15 +15,13 @@ const {
   organizations,
   teams,
   trialClaims,
-  user,
 } = await import("../db/schema");
-const { truncateAll } = await import("../test/db");
-const { activateFakeCatalog, fakeProvider, useCloudFakeBillingEnv } = await import(
-  "../test/billing"
-);
+const { seedUser, truncateAll } = await import("../test/db");
+const { activateFakeCatalog, fakeProvider, issueBillingGrant, useCloudFakeBillingEnv } =
+  await import("../test/billing");
 type TestDb = import("../test/db").TestDb;
 const { createOrganizationCheckout } = await import("./checkout");
-const { getBillingActionGrants, getBillingEngine } = await import("./engine");
+const { getBillingEngine } = await import("./engine");
 const { getOrganizationEntitlements } = await import("./entitlements");
 const { applySendLitProjectionEffects } = await import("./product-effects");
 const { PAST_DUE_GRACE_MS } = await import("./policies");
@@ -38,15 +36,7 @@ beforeEach(async () => {
 });
 
 async function pendingOrganization() {
-  const userId = crypto.randomUUID();
-  await tdb.insert(user).values({
-    id: userId,
-    name: "Owner",
-    email: `${userId}@example.com`,
-    emailVerified: true,
-    createdAt: new Date(),
-    updatedAt: new Date(),
-  });
+  const { id: userId } = await seedUser(tdb);
   const [organization] = await tdb
     .insert(organizations)
     .values({
@@ -66,28 +56,16 @@ async function checkout(
   organizationId: string,
   plan: "pro" | "business" = "pro",
 ) {
-  const grants = getBillingActionGrants();
-  const target = { kind: "organization", id: organizationId };
-  const issued = await grants.issue({
-    actorId: userId,
-    sessionId: "session-1",
-    sessionCreatedAt: new Date(),
-    action: "checkout",
-    target,
-  });
-  if (!issued.ok) throw new Error("grant_not_issued");
   await createOrganizationCheckout({
     organizationId,
     payerId: userId,
     plan,
     interval: "month",
     catalogRevision: 1,
-    grant: grants.grant({
-      token: issued.token,
+    grant: await issueBillingGrant({
       actorId: userId,
-      sessionId: "session-1",
+      organizationId,
       action: "checkout",
-      target,
     }),
   });
   const [attempt] = await tdb
@@ -202,6 +180,108 @@ describe("SendLit projection effects", () => {
     [claim] = await tdb.select().from(trialClaims);
     expect(claim?.status).toBe("reserved");
     expect(claim?.checkoutAttemptId).not.toBe(first.id);
+  });
+
+  it("keeps the trial when the same checkout is started again", async () => {
+    const { userId, organization } = await pendingOrganization();
+    const provider = await fakeProvider();
+    const first = await checkout(userId, organization.id);
+    expect((await checkout(userId, organization.id)).id).toBe(first.id);
+
+    // Coming back after the checkout expired.
+    await tdb
+      .update(billingCheckoutAttempts)
+      .set({ expiresAt: new Date(Date.now() - 1000) });
+    await getBillingEngine().runDeadlineBatch();
+    await checkout(userId, organization.id);
+    expect(provider.lastCreateCheckoutInput?.trialDays).toBe(14);
+
+    const attempts = await tdb.select().from(billingCheckoutAttempts);
+    expect(attempts).toMatchObject([{ id: first.id, status: "open", trialDays: 14 }]);
+    expect(await tdb.select().from(trialClaims)).toMatchObject([
+      { status: "reserved", checkoutAttemptId: first.id },
+    ]);
+  });
+
+  it("shares the trial between simultaneous checkouts for one organization only", async () => {
+    const { userId, organization } = await pendingOrganization();
+    const [other] = await tdb
+      .insert(organizations)
+      .values({ name: "Second org", status: "active" })
+      .returning();
+    // Stands for a checkout that claims the trial after this one looked for claims.
+    await tdb.execute(sql`
+      CREATE OR REPLACE FUNCTION test_claim_meanwhile() RETURNS trigger AS $$
+      DECLARE claim trial_claims := NEW;
+      BEGIN
+        IF pg_trigger_depth() = 1 THEN
+          claim.id := gen_random_uuid();
+          claim.checkout_attempt_id := gen_random_uuid();
+          claim.organization_id := TG_ARGV[0];
+          INSERT INTO trial_claims SELECT claim.*;
+        END IF;
+        RETURN NEW;
+      END $$ LANGUAGE plpgsql`);
+    const claimMeanwhile = (organizationId: string) =>
+      tdb.execute(
+        sql.raw(`
+          CREATE OR REPLACE TRIGGER test_claim_meanwhile BEFORE INSERT ON trial_claims
+          FOR EACH ROW EXECUTE FUNCTION test_claim_meanwhile('${organizationId}')`),
+      );
+    try {
+      await claimMeanwhile(other!.id);
+      await expect(checkout(userId, organization.id)).rejects.toMatchObject({
+        code: "operation_conflicted",
+        status: 409,
+        details: { retryable: true },
+      });
+      await tdb.delete(trialClaims);
+
+      await claimMeanwhile(organization.id);
+      const attempt = await checkout(userId, organization.id);
+      expect(await tdb.select().from(trialClaims)).toMatchObject([
+        {
+          status: "reserved",
+          organizationId: organization.id,
+          checkoutAttemptId: attempt.id,
+        },
+      ]);
+    } finally {
+      await tdb.execute(
+        sql`DROP TRIGGER IF EXISTS test_claim_meanwhile ON trial_claims`,
+      );
+    }
+  });
+
+  it("gives no second trial to another organization or after redemption", async () => {
+    const { userId, organization } = await pendingOrganization();
+    const first = await checkout(userId, organization.id);
+    const [other] = await tdb
+      .insert(organizations)
+      .values({ name: "Second org", status: "active" })
+      .returning();
+    await tdb
+      .insert(organizationMembers)
+      .values({ organizationId: other!.id, userId, role: "owner" });
+    expect((await checkout(userId, other!.id)).trialDays).toBe(0);
+
+    await payAndDeliverWebhook(first.providerCheckoutSessionId!);
+    expect(await tdb.select().from(trialClaims)).toMatchObject([
+      { status: "redeemed", checkoutAttemptId: first.id },
+    ]);
+    expect((await checkout(userId, other!.id)).trialDays).toBe(0);
+  });
+
+  it("redeems the claim when an earlier attempt with the trial is paid late", async () => {
+    const { userId, organization } = await pendingOrganization();
+    const first = await checkout(userId, organization.id);
+    await tdb.update(trialClaims).set({ checkoutAttemptId: crypto.randomUUID() });
+
+    await payAndDeliverWebhook(first.providerCheckoutSessionId!);
+
+    expect(await tdb.select().from(trialClaims)).toMatchObject([
+      { status: "redeemed", checkoutAttemptId: first.id },
+    ]);
   });
 
   it("records when the entitlement subscription goes past due and clears it on recovery", async () => {

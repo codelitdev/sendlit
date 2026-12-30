@@ -22,7 +22,6 @@ export async function computeFinalSoftBounceStreak(
 
   const perMessage = await db
     .selectDistinctOn([emailDeliveryEvents.outboundMessageId], {
-      outboundMessageId: emailDeliveryEvents.outboundMessageId,
       eventType: emailDeliveryEvents.eventType,
       occurredAt: emailDeliveryEvents.occurredAt,
     })
@@ -41,12 +40,12 @@ export async function computeFinalSoftBounceStreak(
       desc(emailDeliveryEvents.occurredAt),
     );
 
-  const chronological = [...perMessage].sort(
+  const newestFirst = [...perMessage].sort(
     (a, b) => b.occurredAt.getTime() - a.occurredAt.getTime(),
   );
 
   let streak = 0;
-  for (const event of chronological) {
+  for (const event of newestFirst) {
     if (event.eventType === "soft_bounce") {
       streak += 1;
     } else {

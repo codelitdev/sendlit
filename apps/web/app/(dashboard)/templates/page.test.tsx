@@ -161,14 +161,6 @@ describe("template hub purposes", () => {
     expect(screen.getByText("Order receipt")).toBeTruthy();
   });
 
-  it("does not expose API usage from transactional template cards", async () => {
-    renderPage();
-    await screen.findByText("Order receipt");
-
-    expect(screen.queryByRole("button", { name: "View API usage" })).toBeNull();
-    expect(screen.queryByText("JSON request body")).toBeNull();
-  });
-
   it("duplicates a template with its existing purpose from the card", async () => {
     mocks.duplicateTemplate.mockResolvedValue({
       ...templates[0],

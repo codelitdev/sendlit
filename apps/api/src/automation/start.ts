@@ -12,12 +12,5 @@ export function startAutomation() {
       severity: "critical",
     });
   });
-  processRules().catch((err) => {
-    logger.error({ error: err.message }, "processRules crashed");
-    captureError({
-      error: err,
-      source: "automation.process_rules.crash",
-      severity: "critical",
-    });
-  });
+  void processRules();
 }

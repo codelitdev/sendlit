@@ -65,6 +65,17 @@ const SECONDARY_NAV: NavMainItem[] = [
   { url: "/settings", title: "Settings", icon: Settings },
 ];
 
+async function fetchAccount(): Promise<CurrentAccount | null> {
+  const res = await fetch("/api/auth/get-session", { cache: "no-store" });
+  if (res.status === 401) {
+    window.location.href = "/login";
+    return new Promise<CurrentAccount>(() => {});
+  }
+  if (!res.ok) return null;
+  const session = (await res.json()) as { user?: CurrentAccount };
+  return session.user ?? null;
+}
+
 export function AppSidebar({
   statusPageUrl = null,
 }: {
@@ -83,23 +94,7 @@ export function AppSidebar({
     async function load() {
       try {
         const [teamsResult, organizationsResult, userInfoResult] =
-          await Promise.allSettled([
-            listTeams(),
-            listOrganizations(),
-            fetch("/api/auth/get-session", {
-              cache: "no-store",
-            }).then(async (res) => {
-              if (res.status === 401) {
-                window.location.href = "/login";
-                return new Promise<CurrentAccount>(() => {});
-              }
-              if (!res.ok) return null;
-              const session = (await res.json()) as {
-                user?: CurrentAccount;
-              };
-              return session.user ?? null;
-            }),
-          ]);
+          await Promise.allSettled([listTeams(), listOrganizations(), fetchAccount()]);
         if (cancelled) return;
 
         if (teamsResult.status === "rejected") {
@@ -138,23 +133,28 @@ export function AppSidebar({
   }, []);
 
   useEffect(() => {
-    const reloadTeams = () => {
-      void listTeams()
-        .then(({ items }) => setTeams(items))
+    const reload = () => {
+      void Promise.all([listTeams(), listOrganizations()])
+        .then(([teamsResult, organizationsResult]) => {
+          setTeams(teamsResult.items);
+          setOrganizations(organizationsResult.items);
+        })
         .catch((err: unknown) => {
           setError(err instanceof ApiError ? err.message : "Failed to refresh teams");
         });
+      void fetchAccount()
+        .then((user) => {
+          if (user) setAccount(user);
+        })
+        .catch(() => undefined);
     };
-    window.addEventListener(TEAMS_CHANGED, reloadTeams);
-    return () => window.removeEventListener(TEAMS_CHANGED, reloadTeams);
+    window.addEventListener(TEAMS_CHANGED, reload);
+    return () => window.removeEventListener(TEAMS_CHANGED, reload);
   }, []);
 
   useEffect(() => {
     const onOrganizationChanged = (event: Event) => {
-      const nextOrganizationId = (event as CustomEvent<string>).detail;
-      if (typeof nextOrganizationId === "string" && nextOrganizationId) {
-        setOrganizationId(nextOrganizationId);
-      }
+      setOrganizationId((event as CustomEvent<string>).detail);
     };
     window.addEventListener(ORGANIZATION_CONTEXT_CHANGED, onOrganizationChanged);
     return () =>

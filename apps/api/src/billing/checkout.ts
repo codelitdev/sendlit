@@ -1,11 +1,13 @@
 import { BillingWorkflowError } from "@codelitdev/billing/core";
 import type { BillingActionGrant } from "@codelitdev/billing/workflows";
 import type { PaidPlan } from "@sendlit/api-contract";
-import { and, eq, inArray } from "drizzle-orm";
-import { db } from "../db/client";
+import { and, eq, inArray, or } from "drizzle-orm";
+import { db, type Transaction } from "../db/client";
 import { organizations, trialClaims, user } from "../db/schema";
 import { createOrganization } from "../organization/queries";
 import {
+  type BillingConfig,
+  catalogErrorDetails,
   fingerprintVerifiedEmail,
   getBillingOffer,
   readBillingConfig,
@@ -37,7 +39,7 @@ export class BillingCheckoutError extends Error {
   }
 }
 
-function mapCheckoutWorkflowError(
+export function mapCheckoutWorkflowError(
   error: unknown,
   details: Record<string, unknown> = {},
 ): BillingCheckoutError {
@@ -68,19 +70,77 @@ function mapCheckoutWorkflowError(
   }
 }
 
-function errorDetails(config: ReturnType<typeof readBillingConfig>) {
-  return {
-    catalogRevision: config.catalogRevision,
-    currency: config.currency,
-    offers: config.offers.map(
-      ({ providerProductId: _providerProductId, ...offer }) => offer,
-    ),
-    checkoutAvailable: config.deploymentMode === "cloud" && config.offers.length === 4,
-  };
+function errorDetails(config: BillingConfig) {
+  return catalogErrorDetails(
+    config,
+    config.deploymentMode === "cloud" && config.offers.length === 4,
+  );
+}
+
+/** The billing config, once checkout is possible and the client saw the
+ * current catalog revision. */
+function checkoutConfig(catalogRevision: number): BillingConfig {
+  let config: BillingConfig;
+  try {
+    config = readBillingConfig();
+  } catch {
+    throw new BillingCheckoutError("billing_catalog_unavailable", 503);
+  }
+  if (config.deploymentMode !== "cloud" || !config.catalogRevision) {
+    throw new BillingCheckoutError("billing_provider_unavailable", 503);
+  }
+  if (catalogRevision !== config.catalogRevision) {
+    throw new BillingCheckoutError(
+      "billing_catalog_changed",
+      409,
+      errorDetails(config),
+    );
+  }
+  return config;
+}
+
+type TrialClaim = typeof trialClaims.$inferSelect;
+
+/** The person's claims on the Pro trial: made by their account, or with their
+ * email address by another one. */
+function trialClaimsOf(
+  client: Pick<typeof db, "select">,
+  identity: { userId: string; email: string },
+) {
+  const fingerprints = trialHmacSecrets().map((secret) =>
+    fingerprintVerifiedEmail(identity.email, secret.secret),
+  );
+  return client
+    .select()
+    .from(trialClaims)
+    .where(
+      and(
+        eq(trialClaims.trialKey, "pro_month"),
+        or(
+          eq(trialClaims.userId, identity.userId),
+          inArray(trialClaims.verifiedEmailFingerprint, fingerprints),
+        ),
+      ),
+    );
+}
+
+/** Whether a claim leaves the trial available to this checkout: it was given
+ * back, or the same person reserved it for the same organization and hasn't
+ * paid yet. */
+function claimAllowsTrial(
+  claim: TrialClaim,
+  input: { userId: string; organizationId: string },
+): boolean {
+  return (
+    claim.status === "released" ||
+    (claim.status === "reserved" &&
+      claim.userId === input.userId &&
+      claim.organizationId === input.organizationId)
+  );
 }
 
 async function reserveTrialInTransaction(
-  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  tx: Transaction,
   input: {
     userId: string;
     email: string;
@@ -89,64 +149,35 @@ async function reserveTrialInTransaction(
     expiresAt: Date;
   },
 ): Promise<boolean> {
-  const secrets = trialHmacSecrets();
-  const fingerprints = secrets.map((secret) =>
-    fingerprintVerifiedEmail(input.email, secret.secret),
-  );
-  const [existing] = await tx
-    .select()
-    .from(trialClaims)
-    .where(
-      and(
-        eq(trialClaims.trialKey, "pro_month"),
-        inArray(trialClaims.verifiedEmailFingerprint, fingerprints),
-      ),
-    )
-    .limit(1)
-    .for("update");
-  const [existingUser] = await tx
-    .select()
-    .from(trialClaims)
-    .where(
-      and(eq(trialClaims.userId, input.userId), eq(trialClaims.trialKey, "pro_month")),
-    )
-    .limit(1)
-    .for("update");
-  const claimed = existing ?? existingUser;
-  if (claimed?.status === "redeemed" || claimed?.status === "reserved") {
-    return claimed.checkoutAttemptId === input.checkoutAttemptId;
-  }
-  if (claimed?.status === "released") {
-    const [updated] = await tx
+  const claims = await trialClaimsOf(tx, input).for("update");
+  const taken = claims.find((claim) => !claimAllowsTrial(claim, input));
+  if (taken) return taken.checkoutAttemptId === input.checkoutAttemptId;
+  const [secret] = trialHmacSecrets();
+  const reservation = {
+    userId: input.userId,
+    organizationId: input.organizationId,
+    checkoutAttemptId: input.checkoutAttemptId,
+    status: "reserved",
+    expiresAt: input.expiresAt,
+    verifiedEmailFingerprint: fingerprintVerifiedEmail(input.email, secret.secret),
+    fingerprintKeyVersion: secret.version,
+  };
+  const claim = claims.find(({ status }) => status === "reserved") ?? claims[0];
+  if (claim) {
+    await tx
       .update(trialClaims)
-      .set({
-        organizationId: input.organizationId,
-        checkoutAttemptId: input.checkoutAttemptId,
-        status: "reserved",
-        expiresAt: input.expiresAt,
-        verifiedEmailFingerprint: fingerprints[0],
-        fingerprintKeyVersion: secrets[0].version,
-        updatedAt: new Date(),
-      })
-      .where(and(eq(trialClaims.id, claimed.id), eq(trialClaims.status, "released")))
-      .returning();
-    return Boolean(updated);
+      .set({ ...reservation, updatedAt: new Date() })
+      .where(eq(trialClaims.id, claim.id));
+    return true;
   }
   const [created] = await tx
     .insert(trialClaims)
-    .values({
-      userId: input.userId,
-      verifiedEmailFingerprint: fingerprints[0],
-      fingerprintKeyVersion: secrets[0].version,
-      trialKey: "pro_month",
-      organizationId: input.organizationId,
-      checkoutAttemptId: input.checkoutAttemptId,
-      status: "reserved",
-      expiresAt: input.expiresAt,
-    })
+    .values({ ...reservation, trialKey: "pro_month" })
     .onConflictDoNothing()
     .returning();
-  return Boolean(created);
+  // A conflict means another checkout has just claimed the trial. Its claim can
+  // be read now, so this ends there.
+  return created ? true : reserveTrialInTransaction(tx, input);
 }
 
 function returnUrl(organizationPublicId: string): string {
@@ -170,22 +201,7 @@ export async function createOrganizationCheckout(input: {
   catalogRevision: number;
   grant: BillingActionGrant;
 }) {
-  let config: ReturnType<typeof readBillingConfig>;
-  try {
-    config = readBillingConfig();
-  } catch {
-    throw new BillingCheckoutError("billing_catalog_unavailable", 503);
-  }
-  if (config.deploymentMode !== "cloud" || !config.catalogRevision) {
-    throw new BillingCheckoutError("billing_provider_unavailable", 503);
-  }
-  if (input.catalogRevision !== config.catalogRevision) {
-    throw new BillingCheckoutError(
-      "billing_catalog_changed",
-      409,
-      errorDetails(config),
-    );
-  }
+  const config = checkoutConfig(input.catalogRevision);
   const offer = getBillingOffer(config, input.plan, input.interval);
   if (!offer) throw new BillingCheckoutError("billing_catalog_unavailable", 503);
 
@@ -221,21 +237,16 @@ export async function createOrganizationCheckout(input: {
   }
 
   const [organization] = await db
-    .select({ organizationId: organizations.organizationId })
+    .select({
+      organizationId: organizations.organizationId,
+      status: organizations.status,
+    })
     .from(organizations)
     .where(eq(organizations.id, input.organizationId))
     .limit(1);
   if (!organization)
     throw new BillingCheckoutError("billing_provider_unavailable", 503);
-  const [lockedOrganization] = await db
-    .select({ status: organizations.status })
-    .from(organizations)
-    .where(eq(organizations.id, input.organizationId))
-    .limit(1);
-  if (
-    !lockedOrganization ||
-    !["active", "pending_payment"].includes(lockedOrganization.status)
-  ) {
+  if (!["active", "pending_payment"].includes(organization.status)) {
     throw new BillingCheckoutError("billing_owner_required", 403);
   }
 
@@ -245,31 +256,13 @@ export async function createOrganizationCheckout(input: {
 
   let trialDays = 0;
   if (offer.trialDays > 0) {
-    const secrets = trialHmacSecrets();
-    const fingerprints = secrets.map((secret) =>
-      fingerprintVerifiedEmail(identity.email, secret.secret),
-    );
-    const [existing] = await db
-      .select({
-        status: trialClaims.status,
-      })
-      .from(trialClaims)
-      .where(
-        and(
-          eq(trialClaims.trialKey, "pro_month"),
-          inArray(trialClaims.verifiedEmailFingerprint, fingerprints),
-        ),
-      )
-      .limit(1);
-    const [existingUser] = await db
-      .select({ status: trialClaims.status })
-      .from(trialClaims)
-      .where(
-        and(eq(trialClaims.userId, identity.id), eq(trialClaims.trialKey, "pro_month")),
-      )
-      .limit(1);
-    const claimed = existing ?? existingUser;
-    if (!claimed || claimed.status === "released") {
+    const trialClaimant = {
+      userId: identity.id,
+      email: identity.email,
+      organizationId: input.organizationId,
+    };
+    const claims = await trialClaimsOf(db, trialClaimant);
+    if (claims.every((claim) => claimAllowsTrial(claim, trialClaimant))) {
       trialDays = offer.trialDays;
     }
   }
@@ -289,7 +282,7 @@ export async function createOrganizationCheckout(input: {
       trialDays,
     });
     if (trialDays > 0) {
-      await db.transaction((tx) =>
+      const reserved = await db.transaction((tx) =>
         reserveTrialInTransaction(tx, {
           userId: identity.id,
           email: identity.email,
@@ -298,6 +291,12 @@ export async function createOrganizationCheckout(input: {
           expiresAt: result.attempt.expiresAt,
         }),
       );
+      // Another checkout took the trial meanwhile, so this one must not be paid.
+      if (!reserved) {
+        throw new BillingCheckoutError("operation_conflicted", 409, {
+          retryable: true,
+        });
+      }
     }
     return {
       checkoutUrl: result.checkoutUrl,
@@ -318,22 +317,7 @@ export async function createPaidOrganizationCheckout(input: {
   /** The session that presented the consumed `organization_checkout` token. */
   session: { id: string; createdAt: Date };
 }) {
-  let config: ReturnType<typeof readBillingConfig>;
-  try {
-    config = readBillingConfig();
-  } catch {
-    throw new BillingCheckoutError("billing_catalog_unavailable", 503);
-  }
-  if (config.deploymentMode !== "cloud" || !config.catalogRevision) {
-    throw new BillingCheckoutError("billing_provider_unavailable", 503);
-  }
-  if (input.catalogRevision !== config.catalogRevision) {
-    throw new BillingCheckoutError(
-      "billing_catalog_changed",
-      409,
-      errorDetails(config),
-    );
-  }
+  checkoutConfig(input.catalogRevision);
   let organization: Awaited<ReturnType<typeof createOrganization>>;
   try {
     organization = await createOrganization(input.payerId, input.organizationName, {

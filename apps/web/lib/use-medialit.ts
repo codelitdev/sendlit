@@ -6,21 +6,16 @@ import { Upload as TUSUpload, type UploadOptions } from "tus-js-client";
 interface UseMediaLitProps {
   signatureEndpoint: string;
   access: "public" | "private";
-  chunkSize?: number;
-  onUploadComplete?: (media: Record<string, string>) => void;
   onUploadError?: (error: Error) => void;
 }
 
 export function useMediaLit({
   signatureEndpoint,
   access,
-  chunkSize,
-  onUploadComplete,
   onUploadError,
 }: UseMediaLitProps) {
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
-  const [file, setFile] = useState<File | null>(null);
   const uploadRef = useRef<TUSUpload | null>(null);
 
   const getSignature = async (): Promise<{
@@ -36,7 +31,6 @@ export function useMediaLit({
     fileToUpload: File,
     metadata: Record<string, string> = {},
   ): Promise<Record<string, string>> => {
-    setFile(fileToUpload);
     setIsUploading(true);
     setUploadProgress(0);
 
@@ -82,7 +76,6 @@ export function useMediaLit({
                   throw new Error("Upload completed without media metadata");
                 }
                 delete media.group;
-                onUploadComplete?.(media);
                 resolve(media);
                 setUploadProgress(100);
               } catch (error) {
@@ -92,13 +85,9 @@ export function useMediaLit({
                 reject(uploadError);
               } finally {
                 setIsUploading(false);
-                setFile(null);
               }
             },
           };
-          if (chunkSize) {
-            tusOptions.chunkSize = chunkSize;
-          }
 
           const upload = new TUSUpload(fileToUpload, tusOptions);
           uploadRef.current = upload;
@@ -127,7 +116,6 @@ export function useMediaLit({
   useEffect(() => cancelUpload, []);
 
   return {
-    file,
     isUploading,
     uploadProgress,
     uploadFile,

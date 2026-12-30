@@ -27,15 +27,15 @@ import {
   stopMailDispatchOutbox,
 } from "./mail/dispatch-outbox";
 import mailQueue from "./mail/queue";
-import { closeSendRateLimiter } from "./mail/rate-limit";
 import sequenceQueue from "./mail/sequence-queue";
 import sequenceWorker from "./mail/sequence-worker";
 import mailWorker from "./mail/worker";
 import { closeMediaDeletionQueue } from "./media/deletion-queue";
 import mediaDeletionWorker from "./media/deletion-worker";
-import { captureError, getTeamId, shutdownObservability } from "./observability";
+import { captureError, shutdownObservability } from "./observability";
 import { startReputationSync, stopReputationSync } from "./reputation/sync";
 import logger from "./services/log";
+import { closeSharedRedis } from "./services/redis-client";
 import { startTrackingDomainChecks } from "./settings/tracking-domain/queries";
 import { startTeamPurges, stopTeamPurges } from "./team/purge-worker";
 import { assertEspEncryptionKeyConfigured } from "./utils/secret-crypto";
@@ -101,7 +101,7 @@ checkConfig()
         { name: "feedback_queue", run: () => feedbackQueue.close() },
         { name: "contact_deletion_queue", run: () => contactDeletionQueue.close() },
         { name: "media_deletion_queue", run: closeMediaDeletionQueue },
-        { name: "send_rate_limiter", run: closeSendRateLimiter },
+        { name: "send_rate_limiter", run: closeSharedRedis },
         { name: "database", run: () => pool.end() },
         { name: "observability", run: () => shutdownObservability(2_000) },
       ],
@@ -125,7 +125,6 @@ checkConfig()
     captureError({
       error: err,
       source: "service.startup",
-      teamId: getTeamId(),
     });
     process.exit(1);
   });

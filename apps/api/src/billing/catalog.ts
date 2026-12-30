@@ -9,12 +9,11 @@ export { BillingConfigurationError };
 
 import {
   type BillingCatalogKey,
-  type BillingPlan,
   billingCatalogKeys,
   type PaidPlan,
 } from "@sendlit/api-contract";
 
-export { type BillingCatalogKey, type BillingPlan, billingCatalogKeys };
+export { type BillingCatalogKey, billingCatalogKeys };
 export type BillingInterval = "month" | "year";
 export type BillingProvider = "dodo" | (string & {});
 export type BillingDeploymentMode = "oss" | "cloud";
@@ -193,10 +192,7 @@ export function readBillingConfig(env: NodeJS.ProcessEnv = process.env): Billing
 
   const offers = billingCatalogKeys.map((catalogKey) => {
     const definition = offerEnv[catalogKey];
-    const productEnvName =
-      checkoutProvider === "dodo"
-        ? `DODO_${definition.productSuffix}`
-        : `${checkoutProvider.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_${definition.productSuffix}`;
+    const productEnvName = `${checkoutProvider.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_${definition.productSuffix}`;
     const productId = required(env, productEnvName);
     if (!/^[^\s]{2,256}$/.test(productId)) {
       throw new BillingConfigurationError(`${productEnvName}_invalid`);
@@ -217,11 +213,6 @@ export function readBillingConfig(env: NodeJS.ProcessEnv = process.env): Billing
     } satisfies BillingOffer;
   });
 
-  const productIds = new Set(offers.map((offer) => offer.providerProductId));
-  if (productIds.size !== offers.length) {
-    throw new BillingConfigurationError("provider_products_must_be_unique");
-  }
-
   validateCatalog({
     offers: offers.map(toPackageOffer),
     requiredOfferKeys: billingCatalogKeys,
@@ -236,6 +227,19 @@ export function readBillingConfig(env: NodeJS.ProcessEnv = process.env): Billing
     catalogRevision: revision,
     currency,
     offers,
+  };
+}
+
+/** What `billing_catalog_changed` errors tell the client about the current
+ * catalog. Provider product ids stay private. */
+export function catalogErrorDetails(config: BillingConfig, checkoutAvailable: boolean) {
+  return {
+    catalogRevision: config.catalogRevision,
+    currency: config.currency,
+    offers: config.offers.map(
+      ({ providerProductId: _providerProductId, ...offer }) => offer,
+    ),
+    checkoutAvailable,
   };
 }
 

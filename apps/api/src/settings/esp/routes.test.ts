@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, mock, vi } from "bun:test";
 import { eq } from "drizzle-orm";
-import express from "express";
+import { mockRequireAuth, mockRequireTeam } from "../../test/auth";
 
 const requestContext = { teamId: "", userId: "" };
 const transportMocks = {
@@ -15,19 +15,8 @@ mock.module("../../db/client", async () => {
   const { makeTestDb } = await import("../../test/db");
   return { db: await makeTestDb() };
 });
-mock.module("../../auth/middleware", () => ({
-  requireAuth: (req: any, _res: any, next: () => void) => {
-    req.authKind = "session";
-    req.userId = requestContext.userId;
-    next();
-  },
-}));
-mock.module("../../auth/require-team", () => ({
-  requireTeam: (req: any, _res: any, next: () => void) => {
-    req.teamId = requestContext.teamId;
-    next();
-  },
-}));
+mockRequireAuth(() => ({ authKind: "session", userId: requestContext.userId }));
+mockRequireTeam(() => ({ teamId: requestContext.teamId }));
 mock.module("../../mail/transport", () => ({
   invalidateEspTransport: transportMocks.invalidateEsp,
   invalidateTeamTransport: transportMocks.invalidateTeam,
@@ -46,18 +35,13 @@ const { espConfigs, outboundMessages } = await import("../../db/schema");
 const { seedTeamAndContact, truncateAll } = await import("../../test/db");
 type TestDb = import("../../test/db").TestDb;
 const { seedSequence } = await import("../../test/fixtures");
-const { requestApp } = await import("../../test/http");
+const { jsonApp, requestApp } = await import("../../test/http");
 const { createEspConfig, getEspConfigByEspId } = await import("./queries");
 const { default: espRoutes } = await import("./routes");
 
 const tdb = db as unknown as TestDb;
 
-function app() {
-  const instance = express();
-  instance.use(express.json());
-  instance.use(espRoutes);
-  return instance;
-}
+const app = () => jsonApp(espRoutes);
 
 beforeEach(async () => {
   await truncateAll(tdb);

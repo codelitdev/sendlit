@@ -1,10 +1,11 @@
 import { BillingWorkflowError } from "@codelitdev/billing/core";
+import type { SubscriptionPlanChangeQuote as EngineQuote } from "@codelitdev/billing/providers";
 import type { BillingActionGrant } from "@codelitdev/billing/workflows";
 import { type PaidPlan, paidPlans } from "@sendlit/api-contract";
 import { and, eq } from "drizzle-orm";
 import { db } from "../db/client";
 import { billingPlanChangeAttempts, organizations } from "../db/schema";
-import { getBillingOffer, readBillingConfig } from "./catalog";
+import { catalogErrorDetails, getBillingOffer, readBillingConfig } from "./catalog";
 import { requirePublicCatalog } from "./catalog-store";
 import { getBillingEngine, getBillingSensitiveValues } from "./engine";
 
@@ -36,8 +37,6 @@ export class BillingPlanChangeError extends Error {
 
 type PlanChangeRow = typeof billingPlanChangeAttempts.$inferSelect;
 
-/** Reads the plan-change attempt row by its public `changeId`. A narrow read:
- * the engine has no public read model for one plan change (upstream gap). */
 async function responseFor(row: PlanChangeRow, includePaymentUrl: boolean) {
   let paymentUrl: string | null = null;
   if (includePaymentUrl && row.paymentUrlEncrypted) {
@@ -79,21 +78,6 @@ export function planChangeFailureReason(
   return "rejected";
 }
 
-type EngineQuote = {
-  currency: string;
-  amountDueNowMinor: number;
-  taxDueNowMinor: number | null;
-  recurringAmountMinor: number | null;
-  nextBillingAt: Date | null;
-  currentDiscounts: Array<{
-    code: string;
-    type: "percentage" | "flat";
-    amount: number;
-    cyclesRemaining: number | null;
-  }>;
-  newDiscounts: EngineQuote["currentDiscounts"];
-};
-
 /** The engine's quote as the API returns it: dates as ISO strings, and
  * whether the change drops any of the subscription's current discounts. */
 function quoteResponse(quote: EngineQuote) {
@@ -133,16 +117,13 @@ function defaultPolicy(
   };
 }
 
-function mapPlanChangeWorkflowError(
-  error: unknown,
-  details: Record<string, unknown> = {},
-): BillingPlanChangeError {
+function mapPlanChangeWorkflowError(error: unknown): BillingPlanChangeError {
   if (error instanceof BillingPlanChangeError) return error;
   const code =
     error instanceof BillingWorkflowError ? error.code : "provider_unavailable";
   switch (code) {
     case "catalog_changed":
-      return new BillingPlanChangeError("billing_catalog_changed", 409, details);
+      return new BillingPlanChangeError("billing_catalog_changed", 409);
     case "catalog_unavailable":
       return new BillingPlanChangeError("billing_catalog_unavailable", 503);
     case "subscription_required":
@@ -152,7 +133,7 @@ function mapPlanChangeWorkflowError(
     case "grant_consumed":
       return new BillingPlanChangeError("billing_owner_required", 403);
     case "plan_change_pending":
-      return new BillingPlanChangeError("billing_plan_change_pending", 409, details);
+      return new BillingPlanChangeError("billing_plan_change_pending", 409);
     case "same_offer":
       return new BillingPlanChangeError("billing_plan_change_same_plan", 409);
     case "plan_change_not_supported":
@@ -176,7 +157,7 @@ function mapPlanChangeWorkflowError(
     case "subscription_not_changeable":
       return new BillingPlanChangeError("billing_subscription_not_changeable", 409);
     default:
-      return new BillingPlanChangeError("billing_provider_unavailable", 503, details);
+      return new BillingPlanChangeError("billing_provider_unavailable", 503);
   }
 }
 
@@ -204,14 +185,11 @@ async function resolvePlanChange(input: PlanChangeTarget) {
     throw new BillingPlanChangeError("billing_provider_unavailable", 503);
   }
   if (input.catalogRevision !== config.catalogRevision) {
-    throw new BillingPlanChangeError("billing_catalog_changed", 409, {
-      catalogRevision: config.catalogRevision,
-      currency: config.currency,
-      offers: config.offers.map(
-        ({ providerProductId: _providerProductId, ...offer }) => offer,
-      ),
-      checkoutAvailable: true,
-    });
+    throw new BillingPlanChangeError(
+      "billing_catalog_changed",
+      409,
+      catalogErrorDetails(config, true),
+    );
   }
   const offer = getBillingOffer(config, input.plan, input.interval);
   if (!offer) throw new BillingPlanChangeError("billing_catalog_unavailable", 503);
@@ -220,14 +198,11 @@ async function resolvePlanChange(input: PlanChangeTarget) {
     await requirePublicCatalog(config, offer.catalogKey);
   } catch (error) {
     if (error instanceof Error && error.message === "billing_catalog_changed") {
-      throw new BillingPlanChangeError("billing_catalog_changed", 409, {
-        catalogRevision: config.catalogRevision,
-        currency: config.currency,
-        offers: config.offers.map(
-          ({ providerProductId: _providerProductId, ...offer }) => offer,
-        ),
-        checkoutAvailable: false,
-      });
+      throw new BillingPlanChangeError(
+        "billing_catalog_changed",
+        409,
+        catalogErrorDetails(config, false),
+      );
     }
     throw new BillingPlanChangeError("billing_catalog_unavailable", 503);
   }
@@ -299,7 +274,6 @@ export async function previewOrganizationPlanChange(input: PlanChangeTarget) {
 
 export async function createOrganizationPlanChange(
   input: PlanChangeTarget & {
-    idempotencyKey?: string;
     /** The amount due now the payer was shown by the preview. The change is
      * refused with `billing_plan_change_quote_changed` if it moved. */
     expectedAmountDueMinor?: number;
@@ -355,6 +329,8 @@ export async function cancelOrganizationPlanChange(input: {
   }
 }
 
+/** Reads the plan-change attempt row by its public `changeId`. A narrow read:
+ * the engine has no public read model for one plan change (upstream gap). */
 export async function getOrganizationPlanChange(input: {
   organizationId: string;
   changeId: string;

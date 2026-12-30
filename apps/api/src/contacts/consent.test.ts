@@ -1,6 +1,4 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 
 mock.module("../db/client", async () => {
   const { makeTestDb } = await import("../test/db");
@@ -304,39 +302,6 @@ describe("consent history", () => {
       .where(eq(contactConsentEvents.teamId, team.id));
     expect(left.value).toBe(0);
   });
-
-  it("marks contacts from before consent records without inventing history", async () => {
-    const { team, contact } = await seedTeamAndContact(tdb);
-    const [unsubscribed] = await tdb
-      .insert(contacts)
-      .values({
-        teamId: team.id,
-        email: "old@example.com",
-        subscribed: false,
-        unsubscribeToken: "token-old",
-      })
-      .returning();
-    const migration = readFileSync(
-      path.resolve(import.meta.dir, "../../drizzle/0037_contact_consent_events.sql"),
-      "utf8",
-    );
-    const backfill = migration.slice(migration.indexOf("INSERT INTO"));
-    await tdb.execute(sql.raw(backfill));
-
-    expect(await listConsentEvents(team.id, contact.id)).toEqual([
-      expect.objectContaining({
-        action: "opt_in",
-        channel: "pre_tracking",
-        actorType: "system",
-        source: null,
-        wording: null,
-        consentedAt: null,
-      }),
-    ]);
-    expect(await listConsentEvents(team.id, unsubscribed.id)).toEqual([
-      expect.objectContaining({ action: "opt_out", channel: "pre_tracking" }),
-    ]);
-  });
 });
 
 describe("import consent", () => {
@@ -442,10 +407,7 @@ describe("export", () => {
     });
 
     const { csv } = await exportContactsCsv({ teamId: team.id });
-    const [header, ...lines] = csv.trim().split("\r\n");
-    expect(header).toContain(
-      "suppression_reason,opted_in_at,consent_channel,consent_source,consent_wording",
-    );
+    const lines = csv.trim().split("\r\n");
     const b = lines.find((line) => line.startsWith("b@example.com"));
     expect(b).toContain("2025-01-01T00:00:00.000Z,api,checkout,Send me news");
     const a = lines.find((line) => line.startsWith("a@example.com"));

@@ -1,21 +1,21 @@
 import { describe, expect, it } from "bun:test";
-import { mayBeBlank, segments, setFallback, tagUses } from "./inline-markdown";
+import { mayBeBlank, placedSegments, setFallback, tagUses } from "./inline-markdown";
 
-describe("segments", () => {
-  it("splits bold, italic, links and merge tags", () => {
+describe("placedSegments", () => {
+  it("splits bold, italic, links and merge tags, with their offsets", () => {
     expect(
-      segments(
+      placedSegments(
         'Hi {{ subscriber.name | default: "there" }}, **read** *this* [now](https://x.y)',
       ),
     ).toEqual([
-      { type: "text", text: "Hi " },
-      { type: "tag", path: "subscriber.name", fallback: "there" },
-      { type: "text", text: ", " },
-      { type: "bold", text: "read" },
-      { type: "text", text: " " },
-      { type: "italic", text: "this" },
-      { type: "text", text: " " },
-      { type: "link", text: "now", url: "https://x.y" },
+      { type: "text", text: "Hi ", from: 0, end: 3 },
+      { type: "tag", path: "subscriber.name", fallback: "there", from: 3, end: 43 },
+      { type: "text", text: ", ", from: 43, end: 45 },
+      { type: "bold", text: "read", from: 47, end: 53 },
+      { type: "text", text: " ", from: 53, end: 54 },
+      { type: "italic", text: "this", from: 55, end: 60 },
+      { type: "text", text: " ", from: 60, end: 61 },
+      { type: "link", text: "now", url: "https://x.y", from: 62, end: 79 },
     ]);
   });
 });

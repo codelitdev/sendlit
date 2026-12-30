@@ -234,8 +234,6 @@
   background: var(--sle-border);
 }
 
-/* host app bar (stand-in: the embedding app owns this) */
-
 /* layout: the design panel stays out of the way while you write */
 .sle-body {
   flex: 1;
@@ -384,13 +382,6 @@
 .sle-inbox .ln em {
   font-style: normal;
   color: oklch(0.6 0.12 70);
-}
-.sle-cap {
-  font-size: 11.5px;
-  color: var(--sle-muted);
-  margin: -6px 0 0;
-  text-align: center;
-  max-width: 620px;
 }
 .sle-canvas {
   position: relative;
@@ -1239,13 +1230,6 @@ select.sle-in {
 .sle-body.write .sle-stage {
   background: var(--sle-panel);
   padding: 88px 32px 40vh;
-}
-.sle-body.write .sle-ctl,
-.sle-body.write .sle-inbox,
-.sle-body.write .sle-cap,
-.sle-body.write .sle-canvas-hit,
-.sle-body.write .sle-canvas-tag {
-  display: none;
 }
 .sle-body.write .sle-canvas {
   padding: 0;

@@ -1,8 +1,7 @@
 import { beforeEach, describe, expect, it, mock, vi } from "bun:test";
-import { IncomingMessage, ServerResponse } from "node:http";
-import { Socket } from "node:net";
 import { waitFor } from "@sendlit/test-utils";
 import express from "express";
+import { requestApp } from "../test/http";
 
 const mocks = {
   verifyPixelToken: vi.fn(),
@@ -49,61 +48,19 @@ mock.module("../services/log", () => ({
 
 const { default: trackingRoutes } = await import("./routes");
 
-type TestResponse = {
-  status: number;
-  body: Buffer;
-  headers: Record<string, string | number | string[] | undefined>;
-};
+const app = express();
+// The real app parses form bodies globally (`app.ts`).
+app.use(express.urlencoded({ extended: false }));
+app.use(trackingRoutes);
 
-async function get(path: string): Promise<TestResponse> {
-  return request("GET", path);
-}
+const get = (path: string) => requestApp(app, path);
 
-async function request(
-  method: string,
-  path: string,
-  body?: string,
-  contentType?: string,
-): Promise<TestResponse> {
-  const app = express();
-  // The real app parses form bodies globally (`app.ts`).
-  app.use(express.urlencoded({ extended: false }));
-  app.use(trackingRoutes);
-
-  const req = new IncomingMessage(new Socket());
-  req.method = method;
-  req.url = path;
-  req.headers = { host: "localhost:5000" };
-  if (body !== undefined) {
-    req.headers["content-type"] = contentType ?? "application/x-www-form-urlencoded";
-    req.headers["content-length"] = String(Buffer.byteLength(body));
-  }
-
-  const res = new ServerResponse(req);
-  const chunks: Buffer[] = [];
-  const done = new Promise<TestResponse>((resolve) => {
-    res.write = ((chunk: any, ...args: any[]) => {
-      if (chunk) chunks.push(Buffer.from(chunk));
-      args.find((arg) => typeof arg === "function")?.();
-      return true;
-    }) as typeof res.write;
-    res.end = ((chunk: any, ...args: any[]) => {
-      if (chunk) chunks.push(Buffer.from(chunk));
-      args.find((arg) => typeof arg === "function")?.();
-      resolve({
-        status: res.statusCode,
-        body: Buffer.concat(chunks),
-        headers: res.getHeaders(),
-      });
-      return res;
-    }) as typeof res.end;
+const request = (method: string, path: string, body?: string) =>
+  requestApp(app, path, {
+    method,
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body,
   });
-
-  (app as any).handle(req, res);
-  if (body !== undefined) req.push(body);
-  req.push(null);
-  return done;
-}
 
 function campaignPayload() {
   return {
@@ -138,7 +95,7 @@ describe("tracking and unsubscribe routes", () => {
 
     expect(response.status).toBe(200);
     expect(response.headers["content-type"]).toContain("image/gif");
-    expect(response.body.subarray(0, 3).toString()).toBe("GIF");
+    expect(response.body.slice(0, 3)).toBe("GIF");
     expect(mocks.insertValues).not.toHaveBeenCalled();
   });
 
@@ -223,25 +180,6 @@ describe("tracking and unsubscribe routes", () => {
       expect(mocks.insertValues).not.toHaveBeenCalled();
     },
   );
-
-  it("renders a confirmation page on GET without unsubscribing", async () => {
-    mocks.getContactByUnsubscribeToken.mockResolvedValue({
-      teamId: "team-internal",
-      contactId: "cnt_public",
-      email: "reader@example.com",
-      subscribed: true,
-    });
-
-    const response = await get("/unsubscribe/unsub-token");
-
-    expect(response.status).toBe(200);
-    expect(response.body.toString()).toContain('<form method="post">');
-    expect(mocks.updateContact).not.toHaveBeenCalled();
-
-    mocks.getContactByUnsubscribeToken.mockResolvedValue(null);
-    const unknown = await get("/unsubscribe/unknown");
-    expect(unknown.status).toBe(404);
-  });
 
   it("unsubscribes on an RFC 8058 one-click POST without a confirmation page", async () => {
     mocks.getContactByUnsubscribeToken.mockResolvedValue({

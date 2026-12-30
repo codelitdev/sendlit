@@ -4,7 +4,6 @@ import { Router } from "express";
 import { broadcastPacing } from "../abuse/pacing-status";
 import { requireAuth } from "../auth/middleware";
 import { requireTeam } from "../auth/require-team";
-import { sequenceDeliveryRates } from "../automation/sending-health";
 import { planGateHttp } from "../billing/errors";
 import { listSequenceDeliveries } from "../delivery-feedback/delivery-outcomes";
 import { captureEvent } from "../observability";
@@ -30,14 +29,10 @@ import {
   createSequence,
   deleteMailFromSequence,
   deleteSequence,
-  getEmailSentCount,
   getSequenceBySequenceId,
-  getSequenceClickThroughRate,
   getSequenceDeletionImpact,
-  getSequenceOpenRate,
   getSequenceSchedule,
   getSubscribers,
-  getSubscribersCount,
   getWaitingContacts,
   type HydratedSequence,
   InvalidCursorError,
@@ -48,6 +43,7 @@ import {
   updateMailInSequence,
   updateSequence,
 } from "./queries";
+import { getSequenceStats } from "./stats";
 import { sendSequenceEmailTest } from "./test-send";
 
 const router = Router();
@@ -95,6 +91,17 @@ function draftError(err: unknown) {
   return null;
 }
 
+/** An email's template failure: 422 for a transactional template, else 400. */
+function templateError(err: any) {
+  if (err.message === "template_not_marketing") {
+    return {
+      status: 422 as const,
+      body: { error: "template_not_marketing" as const },
+    };
+  }
+  return { status: 400 as const, body: { error: err.message } };
+}
+
 const impl = s.router(contract.sequences, {
   create: async ({ body, req }) => {
     try {
@@ -104,13 +111,7 @@ const impl = s.router(contract.sequences, {
       });
       return { status: 201, body: toBody(sequence) };
     } catch (err: any) {
-      if (err.message === "template_not_marketing") {
-        return {
-          status: 422,
-          body: { error: "template_not_marketing" },
-        };
-      }
-      return { status: 400, body: { error: err.message } };
+      return templateError(err);
     }
   },
   list: async ({ query, req }) => {
@@ -161,13 +162,7 @@ const impl = s.router(contract.sequences, {
       if (!sequence) return { status: 404, body: { error: "Sequence not found" } };
       return { status: 201, body: toBody(sequence) };
     } catch (err: any) {
-      if (err.message === "template_not_marketing") {
-        return {
-          status: 422,
-          body: { error: "template_not_marketing" },
-        };
-      }
-      return { status: 400, body: { error: err.message } };
+      return templateError(err);
     }
   },
   updateEmail: async ({ params, body, req }) => {
@@ -181,13 +176,7 @@ const impl = s.router(contract.sequences, {
       if (!sequence) return { status: 404, body: { error: "Sequence not found" } };
       return { status: 200, body: toBody(sequence) };
     } catch (err: any) {
-      if (err.message === "template_not_marketing") {
-        return {
-          status: 422,
-          body: { error: "template_not_marketing" },
-        };
-      }
-      return { status: 400, body: { error: err.message } };
+      return templateError(err);
     }
   },
   publishChanges: async ({ params, body, req }) => {
@@ -406,28 +395,12 @@ const impl = s.router(contract.sequences, {
     }
   },
   stats: async ({ params, req }) => {
-    const { sequenceId } = params;
-    const sequence = await getSequenceBySequenceId((req as any).teamId, sequenceId);
+    const sequence = await getSequenceBySequenceId(
+      (req as any).teamId,
+      params.sequenceId,
+    );
     if (!sequence) return { status: 404, body: { error: "Sequence not found" } };
-    const [sent, openRate, clickThroughRate, subscribersCount, rates] =
-      await Promise.all([
-        getEmailSentCount(sequenceId),
-        getSequenceOpenRate(sequenceId),
-        getSequenceClickThroughRate(sequenceId),
-        getSubscribersCount(sequenceId),
-        sequenceDeliveryRates(sequence.id),
-      ]);
-    return {
-      status: 200,
-      body: {
-        sent,
-        openRate,
-        clickThroughRate,
-        subscribersCount,
-        bounceRate: rates.bounceRate,
-        complaintRate: rates.complaintRate,
-      },
-    };
+    return { status: 200, body: await getSequenceStats(sequence) };
   },
   deliveries: async ({ params, query, req }) => {
     const teamId = (req as any).teamId;

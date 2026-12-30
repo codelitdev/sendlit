@@ -91,20 +91,9 @@ export const createdOrganizationApiKeySchema = organizationApiKeySchema.extend({
   key: z.string(),
 });
 
-const organizationUsageWindowSchema = z.object({
-  limit: z.number().int().nullable(),
-  accepted: z.number().int().nonnegative(),
-  reserved: z.number().int().nonnegative(),
-  remaining: z.number().int().nullable(),
-  resetsAt: z.string(),
-});
-
 /** Aggregate usage for the organization-owned delivery pool. Team-specific
  * usage remains available through the provisioning team usage endpoint. */
-export const organizationUsageSchema = z.object({
-  day: organizationUsageWindowSchema,
-  month: organizationUsageWindowSchema,
-});
+export const organizationUsageSchema = teamQuotaUsageSchema;
 
 /** Transactional-mail window, in days. Defaults to the last 7 days. */
 export const organizationMailActivityQuerySchema = z.object({
@@ -162,3 +151,13 @@ export const organizationAuditEventSchema = z.object({
   metadata: z.record(z.any()),
   createdAt: z.string(),
 });
+
+export type OrganizationMember = z.infer<typeof organizationMemberSchema>;
+export type OrganizationApiKey = z.infer<typeof organizationApiKeySchema>;
+export type CreatedOrganizationApiKey = z.infer<typeof createdOrganizationApiKeySchema>;
+export type OrganizationUsage = z.infer<typeof organizationUsageSchema>;
+export type OrganizationMailActivity = z.infer<typeof organizationMailActivitySchema>;
+export type OrganizationEnterTeamResult = z.infer<
+  typeof organizationEnterTeamResponseSchema
+>;
+export type OrganizationAuditEvent = z.infer<typeof organizationAuditEventSchema>;

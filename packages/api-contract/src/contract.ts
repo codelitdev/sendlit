@@ -212,14 +212,6 @@ import {
 
 const c = initContract();
 
-/**
- * Every route mirrors the previously hand-maintained Express + swagger-autogen
- * endpoints 1:1 (same paths, methods and status codes) \u2014 this is the single
- * source of truth for request/response shapes now, consumed by:
- *  - `apps/api` (server-side validation via `@ts-rest/express`)
- *  - the OpenAPI document (`@ts-rest/open-api`'s `generateOpenApi`)
- *  - `apps/web`'s typed client (`@ts-rest/core`'s `initClient`)
- */
 const contactsContract = c.router(
   {
     create: {
@@ -719,7 +711,7 @@ const sequencesContract = c.router(
       },
       summary: "Update an email within a sequence",
       description:
-        "When templateId is supplied, it must identify a marketing template; transactional templates return 422 template_not_marketing. While a broadcast or sequence is active (a running sequence or a scheduled broadcast), `subject` and `content` are saved as a draft (returned as the email's `draft`) and sends keep using the published version until the changes are published with POST /sequences/{sequenceId}/publish-changes. Otherwise nothing is sending, so they're saved directly, along with any open draft. Delay, published and tag action changes always apply right away. The \"view in browser\" page of an email already sent keeps showing what was sent. A sent broadcast can't be edited; the request returns it unchanged.",
+        "When templateId is supplied, it must identify a marketing template; transactional templates return 422 template_not_marketing. While a broadcast or sequence is active (a running sequence or a scheduled broadcast), `subject` and `content` are saved as a draft (returned as the email's `draft`) and sends keep using the published version until the changes are published with POST /sequences/{sequenceId}/publish-changes. Otherwise nothing is sending, so they're saved directly, along with any open draft. Delay, published and tag action changes always apply right away. Changing a scheduled broadcast's delay moves its send time; once that time has passed, the change is refused with 400. The \"view in browser\" page of an email already sent keeps showing what was sent. A sent broadcast can't be edited; the request returns it unchanged.",
     },
     publishChanges: {
       method: "POST",
@@ -2295,16 +2287,12 @@ const deliveryEventsContract = c.router(
   { metadata: { tag: "Delivery" } },
 );
 
-/** Per-workspace do-not-send list — see
- * `docs/bounces-and-complaints.md#8-suppression-model`. Workspace-wide and
- * route-independent; intentionally has no ESP filter that changes
- * enforcement semantics. */
 const formsContract = c.router(
   {
     list: {
       method: "GET",
       path: "/forms",
-      responses: { 200: z.object({ items: z.array(signupFormSchema) }) },
+      responses: { 200: itemsList(signupFormSchema) },
       summary: "List signup forms",
     },
     create: {
@@ -2379,6 +2367,10 @@ const formsContract = c.router(
   { metadata: { tag: "Contacts" } },
 );
 
+/** Per-workspace do-not-send list — see
+ * `apps/api/docs/bounces-and-complaints.md#8-suppression-model`. Workspace-wide and
+ * route-independent; intentionally has no ESP filter that changes
+ * enforcement semantics. */
 const suppressionsContract = c.router(
   {
     list: {
@@ -2651,6 +2643,12 @@ const accountContract = c.router({
   },
 });
 
+/**
+ * Single source of truth for request and response shapes, consumed by:
+ *  - `apps/api` (server-side validation via `@ts-rest/express`)
+ *  - the OpenAPI document (`@ts-rest/open-api`'s `generateOpenApi`)
+ *  - `apps/web`'s typed client (`@ts-rest/core`'s `initClient`)
+ */
 export const contract = c.router({
   account: accountContract,
   contacts: contactsContract,

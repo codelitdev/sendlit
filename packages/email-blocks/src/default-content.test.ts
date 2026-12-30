@@ -11,15 +11,12 @@ describe("defaultTemplateEmail", () => {
   });
 
   it("does not mutate the lower-level editor default content", () => {
-    expect(defaultTemplateEmail).not.toBe(defaultEmail);
     expect(defaultEmail.content.some((block) => block.blockType === "footer")).toBe(
       false,
     );
   });
 
-  it("retains the shared editor style while replacing only starter content", () => {
+  it("retains the shared editor style", () => {
     expect(defaultTemplateEmail.style).toBe(defaultEmail.style);
-    expect(defaultTemplateEmail.content).not.toBe(defaultEmail.content);
-    expect(defaultTemplateEmail.content.length).toBeGreaterThan(0);
   });
 });

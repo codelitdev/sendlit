@@ -1,13 +1,11 @@
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
-import { db } from "../db/client";
+import { db, type Transaction as Executor } from "../db/client";
 import {
   espConfigTeamGrants,
   organizationDeliveryPolicies,
   organizationEspQuotaReservations,
   organizationEspUsageBuckets,
 } from "../db/schema";
-
-type Executor = typeof db | any;
 
 function utcPeriods(now = new Date()) {
   const day = new Date(
@@ -57,30 +55,21 @@ function bucketWhere(organizationId: string, key: BucketKey) {
   );
 }
 
-async function ensureBucket(
-  tx: Executor,
-  input: {
-    scope: "grant" | "organization";
-    organizationId: string;
-    grantId: string | null;
-    periodType: "day" | "month";
-    periodStart: Date;
-  },
-) {
+async function ensureBucket(tx: Executor, organizationId: string, key: BucketKey) {
   await tx
     .insert(organizationEspUsageBuckets)
     .values({
-      bucketScope: input.scope,
-      organizationId: input.organizationId,
-      grantId: input.grantId,
-      periodType: input.periodType,
-      periodStart: input.periodStart,
+      bucketScope: key.scope,
+      organizationId,
+      grantId: key.grantId,
+      periodType: key.periodType,
+      periodStart: key.periodStart,
     })
     .onConflictDoNothing();
   const [bucket] = await tx
     .select()
     .from(organizationEspUsageBuckets)
-    .where(bucketWhere(input.organizationId, input))
+    .where(bucketWhere(organizationId, key))
     .limit(1)
     .for("update");
   if (!bucket) throw new Error("quota_bucket_not_created");
@@ -128,13 +117,7 @@ async function lockBucketsWithRoom(
   );
   const buckets = [];
   for (const spec of specs) {
-    const bucket = await ensureBucket(tx, {
-      scope: spec.scope,
-      organizationId: context.grant.organizationId,
-      grantId: spec.grantId,
-      periodType: spec.periodType,
-      periodStart: spec.periodStart,
-    });
+    const bucket = await ensureBucket(tx, context.grant.organizationId, spec);
     if (
       spec.limit !== null &&
       bucket.acceptedCount + bucket.reservedCount + count > spec.limit
@@ -244,13 +227,6 @@ export async function reserveOrganizationQuota(
   return reservation;
 }
 
-export async function reserveOrganizationQuotaForOutbound(input: {
-  outboundMessageId: string;
-  grantId: string;
-}) {
-  return db.transaction((tx) => reserveOrganizationQuota(tx, input));
-}
-
 /** Buckets a test send was charged to, so unsent tests can be refunded. */
 export type TestQuotaCharge = { bucketIds: string[] };
 
@@ -344,48 +320,34 @@ async function transitionReservationInTransaction(
 }
 
 async function transitionReservation(
-  reservationId: string,
+  outboundMessageId: string,
   target: "committed" | "released",
   releaseReason?: string,
 ) {
-  await db.transaction((tx) =>
-    transitionReservationInTransaction(tx, reservationId, target, releaseReason),
-  );
-}
-
-export async function commitQuotaForOutbound(outboundMessageId: string) {
   const [row] = await db
     .select({ id: organizationEspQuotaReservations.id })
     .from(organizationEspQuotaReservations)
     .where(eq(organizationEspQuotaReservations.outboundMessageId, outboundMessageId))
     .limit(1);
-  if (row) await transitionReservation(row.id, "committed");
+  if (!row) return;
+  await db.transaction((tx) =>
+    transitionReservationInTransaction(tx, row.id, target, releaseReason),
+  );
+}
+
+export async function commitQuotaForOutbound(outboundMessageId: string) {
+  await transitionReservation(outboundMessageId, "committed");
 }
 
 export async function releaseQuotaForOutbound(
   outboundMessageId: string,
   reason: string,
 ) {
-  const [row] = await db
-    .select({ id: organizationEspQuotaReservations.id })
-    .from(organizationEspQuotaReservations)
-    .where(eq(organizationEspQuotaReservations.outboundMessageId, outboundMessageId))
-    .limit(1);
-  if (row) await transitionReservation(row.id, "released", reason);
+  await transitionReservation(outboundMessageId, "released", reason);
 }
 
-/** Used by explicit cancel/deprovision transitions. All reserved rows are
- * released inside one database transaction; accepted usage is never refunded. */
-export async function releaseReservedQuotaForGrant(
-  grantId: string,
-  reason: string,
-): Promise<void> {
-  await db.transaction(async (tx) => {
-    await releaseReservedQuotaForGrantInTransaction(tx, grantId, reason);
-  });
-}
-
-/** Used when the grant state change and quota cleanup must commit together. */
+/** Used when the grant state change and quota cleanup must commit together.
+ * Accepted usage is never refunded. */
 export async function releaseReservedQuotaForGrantInTransaction(
   tx: Executor,
   grantId: string,
@@ -415,6 +377,10 @@ export type QuotaWindow = {
 };
 
 export type TeamQuotaUsage = { day: QuotaWindow; month: QuotaWindow };
+
+export function serializeQuotaWindow(window: QuotaWindow) {
+  return { ...window, resetsAt: window.resetsAt.toISOString() };
+}
 
 function quotaWindow(
   bucket: { acceptedCount: number; reservedCount: number } | undefined,

@@ -1,16 +1,13 @@
 import { afterAll, describe, expect, it, mock } from "bun:test";
-import { eq } from "drizzle-orm";
-import Redis from "ioredis";
+import { redisAvailable } from "../test/redis";
 
 mock.module("../db/client", async () => {
   const { makeTestDb } = await import("../test/db.js");
   return { db: await makeTestDb() };
 });
 
-const redisConfig = (await import("../services/redis")).default;
 const {
   acquireEspSendCapacity,
-  closeSendRateLimiter,
   dailySendCount,
   effectiveMaxSendRate,
   quotaExhaustionDeferral,
@@ -21,34 +18,13 @@ const {
   waitForSendSlot,
 } = await import("./rate-limit");
 const { db } = await import("../db/client");
-const { espConfigs } = await import("../db/schema");
+const { closeSharedRedis } = await import("../services/redis-client");
 const { seedTeamAndContact } = await import("../test/db");
 type TestDb = import("../test/db").TestDb;
 
-async function redisAvailable() {
-  const probe = new Redis({
-    ...redisConfig,
-    lazyConnect: true,
-    connectTimeout: 500,
-    maxRetriesPerRequest: 0,
-    retryStrategy: () => null,
-  });
-  try {
-    await probe.connect();
-    await probe.ping();
-    return true;
-  } catch {
-    return false;
-  } finally {
-    probe.disconnect();
-  }
-}
-
-// CI runs a Redis service (see .github/workflows/test.yaml). Locally, set
-// REDIS_HOST/REDIS_PORT to a Redis to run these.
 const hasRedis = await redisAvailable();
 
-afterAll(closeSendRateLimiter);
+afterAll(closeSharedRedis);
 
 describe("send rate limit", () => {
   it.skipIf(!hasRedis)(
@@ -71,10 +47,9 @@ describe("send rate limit", () => {
       // resume late and land next to the following one.)
       expect(sentAt.at(-1)!).toBeGreaterThanOrEqual(9 * 50 - 15);
       expect(sentAt.filter((at) => at < 100).length).toBeLessThanOrEqual(2);
-      // A different ESP has its own budget.
-      const other = Date.now();
-      await waitForSendSlot(`test-${crypto.randomUUID()}`, rate);
-      expect(Date.now() - other).toBeLessThan(40);
+      // A different ESP has its own budget: sharing one would defer this send.
+      await waitForSendSlot(esp, 0.1);
+      await waitForSendSlot(`test-${crypto.randomUUID()}`, 0.1, { maxWaitMs: 1000 });
     },
   );
 
@@ -107,13 +82,9 @@ describe("send rate limit", () => {
     "applies an ESP's daily cap to marketing mail only",
     async () => {
       const tdb = db as unknown as TestDb;
-      const { team } = await seedTeamAndContact(tdb, {
+      const { esp } = await seedTeamAndContact(tdb, {
         espConfig: { dailySendLimit: 1, provider: "smtp" },
       });
-      const [esp] = await tdb
-        .select()
-        .from(espConfigs)
-        .where(eq(espConfigs.teamId, team.id));
 
       await acquireEspSendCapacity(esp.id, "campaign");
       const capped = await acquireEspSendCapacity(esp.id, "campaign").catch((e) => e);
@@ -129,7 +100,7 @@ describe("send rate limit", () => {
     async () => {
       const tdb = db as unknown as TestDb;
       // Day 2 of a warm-up to 1,000 a day: 100 today, below the ESP's own 500.
-      const { team } = await seedTeamAndContact(tdb, {
+      const { esp } = await seedTeamAndContact(tdb, {
         espConfig: {
           provider: "smtp",
           dailySendLimit: 500,
@@ -137,10 +108,6 @@ describe("send rate limit", () => {
           warmupStartedAt: new Date(Date.now() - 86_400_000),
         },
       });
-      const [esp] = await tdb
-        .select()
-        .from(espConfigs)
-        .where(eq(espConfigs.teamId, team.id));
       for (let i = 0; i < 100; i++) await acquireEspSendCapacity(esp.id, "campaign");
       const capped = await acquireEspSendCapacity(esp.id, "campaign").catch((e) => e);
       expect(capped).toBeInstanceOf(SendDeferredError);

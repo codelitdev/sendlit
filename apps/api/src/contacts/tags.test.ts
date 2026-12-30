@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import { eq } from "drizzle-orm";
-import express from "express";
+import { mockRequireAuth, mockRequireTeam } from "../test/auth";
 
 const requestTeam = { id: "" };
 const captured: { event: string; properties?: Record<string, unknown> }[] = [];
@@ -10,15 +10,8 @@ mock.module("../db/client", async () => {
   const { makeTestDb } = await import("../test/db");
   return { db: await makeTestDb() };
 });
-mock.module("../auth/middleware", () => ({
-  requireAuth: (_req: any, _res: any, next: () => void) => next(),
-}));
-mock.module("../auth/require-team", () => ({
-  requireTeam: (req: any, _res: any, next: () => void) => {
-    req.teamId = requestTeam.id;
-    next();
-  },
-}));
+mockRequireAuth();
+mockRequireTeam(() => ({ teamId: requestTeam.id }));
 mock.module("../observability", () => ({
   captureEvent: (event: any) => captured.push(event),
   captureError: () => {},
@@ -32,7 +25,7 @@ mock.module("../automation/fire-event", () => ({
 const { db } = await import("../db/client");
 const schema = await import("../db/schema");
 const { seedTeamAndContact, truncateAll } = await import("../test/db");
-const { requestApp } = await import("../test/http");
+const { jsonApp, requestApp } = await import("../test/http");
 const { default: tagRoutes } = await import("./tags-routes");
 type TestDb = import("../test/db").TestDb;
 
@@ -42,11 +35,14 @@ const tagIs = (value: string) => ({
   filters: [{ name: "tag", condition: "is", value }],
 });
 
-function app() {
-  const instance = express();
-  instance.use(express.json());
-  instance.use(tagRoutes);
-  return instance;
+const app = () => jsonApp(tagRoutes);
+
+function renameTag(tag: string, name: string) {
+  return requestApp(app(), `/tags/${tag}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
 }
 
 async function addContact(teamId: string, tags: string[]) {
@@ -218,11 +214,7 @@ describe("tag routes", () => {
     requestTeam.id = team.id;
 
     const remove = await requestApp(app(), "/tags/missing", { method: "DELETE" });
-    const rename = await requestApp(app(), "/tags/missing", {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "found" }),
-    });
+    const rename = await renameTag("missing", "found");
 
     expect(remove.status).toBe(404);
     expect(rename.status).toBe(404);
@@ -234,11 +226,7 @@ describe("tag routes", () => {
       await seedReferences();
     requestTeam.id = team.id;
 
-    const response = await requestApp(app(), "/tags/vip", {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "  gold  " }),
-    });
+    const response = await renameTag("vip", "  gold  ");
 
     expect(response.status).toBe(200);
     expect(response.json<object>()).toEqual({
@@ -292,11 +280,7 @@ describe("tag routes", () => {
     const { team, contact } = await seedReferences();
     requestTeam.id = team.id;
 
-    const response = await requestApp(app(), "/tags/vip", {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "beta" }),
-    });
+    const response = await renameTag("vip", "beta");
 
     expect(response.status).toBe(200);
     const [merged] = await tdb
@@ -312,11 +296,7 @@ describe("tag routes", () => {
     const { team } = await seedReferences();
     requestTeam.id = team.id;
 
-    const response = await requestApp(app(), "/tags/vip", {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "vip" }),
-    });
+    const response = await renameTag("vip", "vip");
 
     expect(response.status).toBe(400);
     expect(response.json<object>()).toEqual({ error: "tag_unchanged" });

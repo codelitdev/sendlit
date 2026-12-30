@@ -4,10 +4,8 @@ import type { ContactEvent } from "@sendlit/api-contract";
 import { ChevronDown, Zap } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import {
-  CopyButton,
-  EVENTS_DOCS_URL,
-} from "@/components/dashboard/event-definition-dialog";
+import { CopyButton } from "@/components/dashboard/dns-records-table";
+import { EVENTS_DOCS_URL } from "@/components/dashboard/event-definition-dialog";
 import { Loading } from "@/components/dashboard/loading";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/codelit/badge";

@@ -155,3 +155,6 @@ export const listTransactionalEmailsQuerySchema = z.object({
   offset: z.coerce.number().int().min(1).optional(),
   itemsPerPage: z.coerce.number().int().min(1).max(50).optional(),
 });
+
+export type TransactionalEmail = z.infer<typeof transactionalEmailSchema>;
+export type TransactionalEmailDetail = z.infer<typeof transactionalEmailDetailSchema>;

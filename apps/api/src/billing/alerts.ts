@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, lt, min, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, min, or } from "drizzle-orm";
 import { db } from "../db/client";
 import {
   billingCatalogRevisions,
@@ -8,7 +8,8 @@ import {
   billingWebhookEvents,
 } from "../db/schema";
 import { captureError, captureEvent } from "../observability";
-import { emailOperators, operatorRecipients } from "../operations/alerts";
+import { operatorRecipients } from "../operations/alerts";
+import { sendPlatformMail } from "../operations/platform-mail";
 import logger from "../services/log";
 import { recordBillingMetric } from "./metrics";
 
@@ -81,7 +82,7 @@ export async function pageBillingAlert(
     severity: "critical",
     context: { alert_code: alert.code, error_code: alert.code },
   });
-  await emailOperators(
+  await sendPlatformMail(
     operatorRecipients("BILLING_ALERT_EMAIL"),
     `[SendLit billing] ${alert.code}`,
     `${alert.message}\n${JSON.stringify(alert.details)}`,
@@ -107,11 +108,10 @@ export async function collectBillingSloAlerts(
     }
   }
 
-  const [quarantined] = await db
-    .select({ value: sql<number>`count(*)` })
-    .from(billingWebhookEvents)
-    .where(eq(billingWebhookEvents.status, "quarantined"));
-  const quarantinedCount = Number(quarantined?.value ?? 0);
+  const quarantinedCount = await db.$count(
+    billingWebhookEvents,
+    eq(billingWebhookEvents.status, "quarantined"),
+  );
   if (quarantinedCount > 0) {
     alerts.push({
       code: "webhook_quarantined",
@@ -131,76 +131,70 @@ export async function collectBillingSloAlerts(
   }
 
   const stuckSince = new Date(now.getTime() - STUCK_CREATING_MS);
-  const [stuckCheckout] = await db
-    .select({ value: sql<number>`count(*)` })
-    .from(billingCheckoutAttempts)
-    .where(
-      and(
-        eq(billingCheckoutAttempts.status, "creating"),
-        lt(billingCheckoutAttempts.updatedAt, stuckSince),
-      ),
-    );
-  if (Number(stuckCheckout?.value ?? 0) > 0) {
+  const stuckCheckouts = await db.$count(
+    billingCheckoutAttempts,
+    and(
+      eq(billingCheckoutAttempts.status, "creating"),
+      lt(billingCheckoutAttempts.updatedAt, stuckSince),
+    ),
+  );
+  if (stuckCheckouts > 0) {
     alerts.push({
       code: "checkout_creating_stuck",
       message: "A billing checkout attempt has been creating for more than 15 minutes.",
-      details: { count: Number(stuckCheckout?.value ?? 0) },
+      details: { count: stuckCheckouts },
     });
   }
-  const [stuckCustomer] = await db
-    .select({ value: sql<number>`count(*)` })
-    .from(billingProviderCustomers)
-    .where(
-      and(
-        eq(billingProviderCustomers.status, "creating"),
-        lt(billingProviderCustomers.updatedAt, stuckSince),
-      ),
-    );
-  if (Number(stuckCustomer?.value ?? 0) > 0) {
+  const stuckCustomers = await db.$count(
+    billingProviderCustomers,
+    and(
+      eq(billingProviderCustomers.status, "creating"),
+      lt(billingProviderCustomers.updatedAt, stuckSince),
+    ),
+  );
+  if (stuckCustomers > 0) {
     alerts.push({
       code: "customer_creating_stuck",
       message:
         "A billing provider customer has been creating for more than 15 minutes.",
-      details: { count: Number(stuckCustomer?.value ?? 0) },
+      details: { count: stuckCustomers },
     });
   }
 
   const unreconciledSince = new Date(now.getTime() - UNRECONCILED_MS);
-  const [unreconciled] = await db
-    .select({ value: sql<number>`count(*)` })
-    .from(billingSubscriptions)
-    .where(
-      and(
-        inArray(billingSubscriptions.status, [
-          "pending",
-          "trialing",
-          "active",
-          "past_due",
-          "cancelled",
-        ]),
-        or(
-          isNull(billingSubscriptions.lastReconciledAt),
-          lt(billingSubscriptions.lastReconciledAt, unreconciledSince),
-        ),
+  const unreconciledSubscriptions = await db.$count(
+    billingSubscriptions,
+    and(
+      inArray(billingSubscriptions.status, [
+        "pending",
+        "trialing",
+        "active",
+        "past_due",
+        "cancelled",
+      ]),
+      or(
+        isNull(billingSubscriptions.lastReconciledAt),
+        lt(billingSubscriptions.lastReconciledAt, unreconciledSince),
       ),
-    );
-  if (Number(unreconciled?.value ?? 0) > 0) {
+    ),
+  );
+  if (unreconciledSubscriptions > 0) {
     alerts.push({
       code: "subscription_unreconciled",
       message: "A nonterminal subscription has not reconciled in six hours.",
-      details: { count: Number(unreconciled?.value ?? 0) },
+      details: { count: unreconciledSubscriptions },
     });
   }
 
-  const [invalidCatalog] = await db
-    .select({ value: sql<number>`count(*)` })
-    .from(billingCatalogRevisions)
-    .where(eq(billingCatalogRevisions.status, "invalid"));
-  if (Number(invalidCatalog?.value ?? 0) > 0) {
+  const invalidCatalogs = await db.$count(
+    billingCatalogRevisions,
+    eq(billingCatalogRevisions.status, "invalid"),
+  );
+  if (invalidCatalogs > 0) {
     alerts.push({
       code: "catalog_invalid",
       message: "The billing catalog revision is invalid; checkout is frozen.",
-      details: { count: Number(invalidCatalog?.value ?? 0) },
+      details: { count: invalidCatalogs },
     });
   }
 

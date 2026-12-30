@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, mock, vi } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
-import express from "express";
+import { mockRequireAuth } from "../test/auth";
 
 const authState = { userId: "", authKind: "session" as string };
 const WEB = "http://localhost:3000";
@@ -10,13 +10,7 @@ mock.module("../db/client", async () => {
   const { makeTestDb } = await import("../test/db");
   return { db: await makeTestDb() };
 });
-mock.module("../auth/middleware", () => ({
-  requireAuth: (req: any, _res: any, next: () => void) => {
-    req.userId = authState.userId;
-    req.authKind = authState.authKind;
-    next();
-  },
-}));
+mockRequireAuth(() => authState);
 const sendVerificationOTP = vi.fn(async () => ({ success: true }));
 const checkVerificationOTP = vi.fn(async ({ body }: any) => {
   if (body.otp !== "123456") throw new Error("INVALID_OTP");
@@ -46,21 +40,17 @@ const {
   useCloudFakeBillingEnv,
 } = await import("../test/billing");
 type TestDb = import("../test/db").TestDb;
-const { requestApp } = await import("../test/http");
+const { jsonApp, requestApp } = await import("../test/http");
 const { addOrganizationMemberByEmail, createOrganization, ensureDefaultOrganization } =
   await import("../organization/queries");
 const { resolveAuth } = await import("../auth/resolve-auth");
+const { getUser } = await import("../user/queries");
 const { default: accountRoutes } = await import("./routes");
 
 const tdb = db as unknown as TestDb;
 const deleteMediaMock = deleteMedia as unknown as ReturnType<typeof vi.fn>;
 
-function app() {
-  const instance = express();
-  instance.use(express.json());
-  instance.use(accountRoutes);
-  return instance;
-}
+const app = () => jsonApp(accountRoutes);
 
 const sessionHeaders = {
   origin: WEB,
@@ -442,16 +432,31 @@ describe("POST /account/deletion", () => {
     authState.userId = owner.id;
     await deleteRequest({ email: owner.email, code: "123456" });
 
-    const resolved = await resolveAuth(
-      { headers: { cookie: "sendlit.session_token=whatever" } },
-      {
-        resolveSession: async () => ({
-          status: "authenticated",
-          identity: { method: "session", subject: owner.id },
-        }),
-      } as any,
-    ).catch(() => ({ status: "unauthorized" }));
-    expect(resolved.status).not.toBe("authenticated");
+    const dependencies = {
+      getUser,
+      // Always finds one, so only the deleted-account check can refuse.
+      ensureDefaultOrganization: async () => ({}),
+      resolveSession: async () => ({
+        status: "authenticated",
+        identity: { method: "session", subject: owner.id },
+      }),
+      authenticateBearer: async () => ({
+        identity: {
+          method: "oauth",
+          subject: owner.id,
+          clientId: "client",
+          scopes: [],
+        },
+      }),
+    } as any;
+    for (const headers of [
+      { cookie: `${realAuth.SESSION_COOKIE_NAME}=whatever` },
+      { authorization: "Bearer oauth-token" },
+    ]) {
+      expect(await resolveAuth({ headers }, dependencies)).toEqual({
+        status: "unauthorized",
+      });
+    }
     expect(await ensureDefaultOrganization(owner.id)).toBeNull();
   });
 

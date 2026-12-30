@@ -33,11 +33,9 @@ const baseImageBlock: BlockComponent<ImageBlockSettings> = {
 export const ImageBlock: ConfigurableImageBlock = {
   ...baseImageBlock,
   configure: ({ uploader }) => {
-    const Settings = settings;
-
     return {
       ...baseImageBlock,
-      settings: (props) => Settings({ ...props, uploader }),
+      settings: (props) => settings({ ...props, uploader }),
       quickEdit: (props) => ImageQuickEdit({ ...props, uploader }),
     };
   },

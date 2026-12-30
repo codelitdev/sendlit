@@ -5,6 +5,7 @@ import {
   getMediaByMediaId,
   listMedia,
   listMediaReferences,
+  type MediaReference,
   updateMediaMetadata,
 } from "../../media/queries";
 import { omitInternal } from "../../utils/public";
@@ -18,17 +19,7 @@ import {
   successMessageSchema,
 } from "./schemas";
 
-function toPublicMedia(row: Record<string, unknown>) {
-  return omitInternal(row);
-}
-
-function toPublicReference(reference: {
-  resourceType: string;
-  resourcePublicId: string;
-  parentResourcePublicId?: string | null;
-  createdAt?: Date | null;
-  updatedAt?: Date | null;
-}) {
+function toPublicReference(reference: MediaReference) {
   return {
     resourceType: reference.resourceType,
     resourcePublicId: reference.resourcePublicId,
@@ -63,7 +54,7 @@ export const mediaTools = (): SendLitMcpTool[] => [
         }),
         countMedia({ teamId: context.teamId, query: args.query }),
       ]);
-      return { items: items.map(toPublicMedia), total };
+      return { items: items.map((item) => omitInternal(item)), total };
     },
   }),
 
@@ -79,7 +70,7 @@ export const mediaTools = (): SendLitMcpTool[] => [
     async handler({ context, args }) {
       const row = await getMediaByMediaId(context.teamId, args.mediaId);
       if (!row) return notFound();
-      return toPublicMedia(row);
+      return omitInternal(row);
     },
   }),
 
@@ -95,7 +86,6 @@ export const mediaTools = (): SendLitMcpTool[] => [
       caption: z.string().nullable().optional(),
     }),
     outputSchema: mediaSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       const row = await updateMediaMetadata({
         teamId: context.teamId,
@@ -104,7 +94,7 @@ export const mediaTools = (): SendLitMcpTool[] => [
         caption: args.caption,
       });
       if (!row) return notFound();
-      return toPublicMedia(row);
+      return omitInternal(row);
     },
   }),
 
@@ -117,7 +107,6 @@ export const mediaTools = (): SendLitMcpTool[] => [
       "Deletes uploaded media only when no saved template, broadcast, or sequence email references it.",
     inputSchema: z.object({ mediaId: z.string().min(1) }),
     outputSchema: successMessageSchema,
-    annotations: { openWorldHint: false },
     async handler({ context, args }) {
       const result = await deleteUnusedMedia(context.teamId, args.mediaId);
       if (result === "not_found") return notFound();

@@ -155,7 +155,7 @@ Phase 4 — **done**:
       their config immediately).
     - `apps/api/src/utils/secret-crypto.ts`: AES-256-GCM at rest, keyed by
       `ESP_CREDENTIALS_ENCRYPTION_KEY`; the API refuses to start if it's missing
-      or too short (same pattern as `OAUTH_SIGNING_KEY`). The password is never
+      or too short (same pattern as `BETTER_AUTH_SECRET`). The password is never
       returned to API/MCP clients — only a `hasPassword` boolean.
     - `apps/api/src/mail/transport.ts`: resolves (and caches) a per-account
       nodemailer transporter; `mail/send.ts`'s `sendMail`/`sendTestMail` use the

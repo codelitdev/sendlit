@@ -31,14 +31,16 @@ const { db } = await import("../db/client");
 const { contactCustomFieldValues, contacts, ongoingSequences, segments } = await import(
   "../db/schema"
 );
-const { getActiveSuppression, addOrStrengthenSuppression, isRecipientSuppressed } =
-  await import("../delivery-feedback/suppression-queries");
+const {
+  getActiveSuppressionReasons,
+  addOrStrengthenSuppression,
+  isRecipientSuppressed,
+} = await import("../delivery-feedback/suppression-queries");
 const { seedTeamAndContact, truncateAll } = await import("../test/db");
 const { seedSequence } = await import("../test/fixtures");
 const { importContacts } = await import("./import");
 const { createContact, deleteContact } = await import("./queries");
-const { countSelection, selectionCondition, UNSUBSCRIBED_DELETED_EXPLANATION } =
-  await import("./bulk-delete");
+const { countSelection, selectionCondition } = await import("./bulk-delete");
 const { getContactDeletion, processContactDeletionJob, startContactDeletion } =
   await import("./deletion-queue");
 type TestDb = import("../test/db").TestDb;
@@ -230,13 +232,12 @@ describe("bulk contact deletion", () => {
 
     // Only the address without a suppression gets a new one; the bounce is kept.
     expect(result).toMatchObject({ body: { deleted: 2, suppressed: 1 } });
-    expect(await getActiveSuppression(team.id, "gone@example.com")).toMatchObject({
-      reason: "manual",
-      active: true,
-    });
-    expect(await getActiveSuppression(team.id, "bounced@example.com")).toMatchObject({
-      reason: "hard_bounce",
-    });
+    const reasons = await getActiveSuppressionReasons(team.id, [
+      "gone@example.com",
+      "bounced@example.com",
+    ]);
+    expect(reasons.get("gone@example.com")).toBe("manual");
+    expect(reasons.get("bounced@example.com")).toBe("hard_bounce");
 
     const imported = await importContacts({
       actor: testConsent,
@@ -270,8 +271,8 @@ describe("bulk contact deletion", () => {
 
     await deleteContact(team.id, row.contactId);
 
-    const suppression = await getActiveSuppression(team.id, "once@example.com");
-    expect(suppression).toMatchObject({ reason: "manual", active: true });
+    const reasons = await getActiveSuppressionReasons(team.id, ["once@example.com"]);
+    expect(reasons.get("once@example.com")).toBe("manual");
   });
 
   it("fires no sequence events and drops sequence progress", async () => {
@@ -383,6 +384,5 @@ describe("bulk contact deletion", () => {
       deleted: 2000,
       suppressed: 4,
     });
-    expect(UNSUBSCRIBED_DELETED_EXPLANATION).toBeTruthy();
   });
 });

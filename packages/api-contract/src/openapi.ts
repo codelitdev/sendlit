@@ -9,32 +9,27 @@ type AuthMode =
   | "userOrOrganization"
   | "public";
 
-const securityByAuthMode: Record<AuthMode, Array<Record<string, string[]>>> = {
+type SecurityRequirement = Record<string, string[]>;
+
+const dashboardSessionSecurity: SecurityRequirement[] = [
+  { dashboardSession: [] },
+  { dashboardSecureSession: [] },
+  { dashboardHostSession: [] },
+];
+
+const securityByAuthMode: Record<AuthMode, SecurityRequirement[]> = {
   teamOrUser: [
     { teamApiKey: [] },
     { teamApiKeyStandardHeader: [] },
     { userAccessToken: [] },
-    { dashboardSession: [] },
-    { dashboardSecureSession: [] },
-    { dashboardHostSession: [] },
+    ...dashboardSessionSecurity,
   ],
-  user: [
-    { userAccessToken: [] },
-    { dashboardSession: [] },
-    { dashboardSecureSession: [] },
-    { dashboardHostSession: [] },
-  ],
-  dashboardSession: [
-    { dashboardSession: [] },
-    { dashboardSecureSession: [] },
-    { dashboardHostSession: [] },
-  ],
+  user: [{ userAccessToken: [] }, ...dashboardSessionSecurity],
+  dashboardSession: dashboardSessionSecurity,
   organization: [{ organizationApiKey: [] }],
   userOrOrganization: [
     { userAccessToken: [] },
-    { dashboardSession: [] },
-    { dashboardSecureSession: [] },
-    { dashboardHostSession: [] },
+    ...dashboardSessionSecurity,
     { organizationApiKey: [] },
   ],
   public: [],
@@ -75,20 +70,6 @@ function getAuthMode(path: string, method: string): AuthMode {
   if (path.startsWith("/billing/")) return "user";
 
   if (path.startsWith("/organizations")) {
-    if (
-      path === "/organizations" ||
-      (path === "/organizations/:organizationId" && verb !== "GET") ||
-      path.includes("/members") ||
-      path.includes("/keys") ||
-      path.endsWith("/abandon") ||
-      path.includes("/sending-domains") ||
-      path.endsWith("/enter") ||
-      path.includes("/billing/") ||
-      path.endsWith("/plan-usage")
-    ) {
-      return "user";
-    }
-
     const organizationKeyRoutes =
       (path === "/organizations/:organizationId" && verb === "GET") ||
       path === "/organizations/:organizationId/teams" ||

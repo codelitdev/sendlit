@@ -13,9 +13,9 @@ import { createOutboundMessage, type OutboundMessage } from "./outbound-queries"
  * Creates the outbound-ledger row for an already-authorized pinned source,
  * the pinned ESP's provider and any active feedback connection, and
  * generates the RFC `Message-ID` to submit with the transport call. Called
- * before transport submission from both the transactional and campaign send
- * paths (`docs/bounces-and-complaints.md#1-outbound-message-ledger`) so a
- * later provider webhook has something to correlate against.
+ * before transport submission from the campaign send path
+ * (`docs/bounces-and-complaints.md#1-outbound-message-ledger`) so a later
+ * provider webhook has something to correlate against.
  */
 export async function createPinnedOutboundMessage({
   teamId,
@@ -25,8 +25,6 @@ export async function createPinnedOutboundMessage({
   provider,
   sourceType,
   submissionKey,
-  campaignDeliveryId,
-  transactionalEmailId,
   recipientEmail,
   normalizedRecipient,
   organizationQuotaGrantId,
@@ -38,8 +36,6 @@ export async function createPinnedOutboundMessage({
   provider: string;
   sourceType: OutboundSourceType;
   submissionKey: string;
-  campaignDeliveryId?: string | null;
-  transactionalEmailId?: string | null;
   recipientEmail: string;
   normalizedRecipient: string;
   organizationQuotaGrantId?: string | null;
@@ -61,8 +57,6 @@ export async function createPinnedOutboundMessage({
       feedbackConnectionId: connection?.id ?? null,
       sourceType,
       submissionKey,
-      campaignDeliveryId,
-      transactionalEmailId,
       recipientEmail,
       normalizedRecipient,
       provider,
@@ -91,7 +85,7 @@ export async function createPinnedOutboundMessage({
 
 /** SES's SMTP interface answers `250 Ok <ses-message-id>`, and that id is
  * what SES events carry as `mail.messageId`. Other providers keep the raw
- * response line, as before. */
+ * response line. */
 const SES_SMTP_RESPONSE = /^250\s+Ok\s+(\S+)/i;
 
 export function extractProviderMessageId(

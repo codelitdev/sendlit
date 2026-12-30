@@ -3,7 +3,7 @@ import { and, asc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import { ensureOrganizationPlanPolicy } from "../billing/entitlements";
 import { lockOrganizationSubscriptions } from "../billing/locks";
 import { releaseTrialClaimsForAbandonedCheckouts } from "../billing/trial-claims";
-import { db } from "../db/client";
+import { db, type Transaction } from "../db/client";
 import {
   billingCheckoutAttempts,
   billingSubscriptions,
@@ -21,13 +21,26 @@ import {
 } from "../db/schema";
 import { transitionEspGrant } from "../delivery/queries";
 import { findUserByEmail } from "../user/queries";
-import { recordOrganizationAuditEvent } from "./audit";
+import { type OrganizationAuditActor, recordOrganizationAuditEvent } from "./audit";
 import { defaultTeamName } from "./default-team-name";
 
 export type Organization = typeof organizations.$inferSelect;
 export type OrganizationMember = typeof organizationMembers.$inferSelect;
 export type OrganizationRole = "owner" | "admin" | "member";
-type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+export function serializeOrganization(organization: Organization) {
+  return {
+    organizationId: organization.organizationId,
+    name: organization.name,
+    status: organization.status as
+      | "pending_payment"
+      | "active"
+      | "suspended"
+      | "abandoned"
+      | "closed",
+    createdAt: organization.createdAt.toISOString(),
+    updatedAt: organization.updatedAt.toISOString(),
+  };
+}
 
 export async function userOwnsFreeOrganization(userId: string): Promise<boolean> {
   return ownsEffectiveFreeOrganization(null, userId);
@@ -143,6 +156,45 @@ export async function listOrganizationsForUser(
   }));
 }
 
+/** Throws when the user already owns another live organization with this name,
+ * ignoring case. */
+async function assertOrganizationNameAvailable(
+  tx: Transaction,
+  userId: string,
+  name: string,
+  exceptOrganizationId?: string,
+): Promise<void> {
+  const [existing] = await tx
+    .select({ id: organizations.id })
+    .from(organizationMembers)
+    .innerJoin(organizations, eq(organizations.id, organizationMembers.organizationId))
+    .where(
+      and(
+        eq(organizationMembers.userId, userId),
+        eq(organizationMembers.role, "owner"),
+        exceptOrganizationId ? ne(organizations.id, exceptOrganizationId) : undefined,
+        inArray(organizations.status, ["pending_payment", "active", "suspended"]),
+        sql`lower(trim(${organizations.name})) = lower(trim(${name}))`,
+      ),
+    )
+    .limit(1);
+  if (existing) throw new Error("organization_name_already_exists");
+}
+
+/** The rows every new organization needs: its owner, delivery policy and plan
+ * policy. */
+async function insertOrganizationDefaults(
+  tx: Transaction,
+  organizationId: string,
+  ownerId: string,
+): Promise<void> {
+  await tx
+    .insert(organizationMembers)
+    .values({ organizationId, userId: ownerId, role: "owner" });
+  await tx.insert(organizationDeliveryPolicies).values({ organizationId });
+  await ensureOrganizationPlanPolicy(tx, organizationId);
+}
+
 export async function createOrganization(
   userId: string,
   name: string,
@@ -188,27 +240,9 @@ export async function createOrganization(
         .limit(1);
       if (pending) throw new Error("pending_organization_exists");
     }
-    const [existingName] = await tx
-      .select({ id: organizations.id })
-      .from(organizationMembers)
-      .innerJoin(
-        organizations,
-        eq(organizations.id, organizationMembers.organizationId),
-      )
-      .where(
-        and(
-          eq(organizationMembers.userId, userId),
-          eq(organizationMembers.role, "owner"),
-          inArray(organizations.status, ["pending_payment", "active", "suspended"]),
-          sql`lower(trim(${organizations.name})) = lower(trim(${normalizedName}))`,
-        ),
-      )
-      .limit(1);
-    if (existingName) throw new Error("organization_name_already_exists");
-    if (process.env.SENDLIT_DEPLOYMENT_MODE === "cloud" && !options.pendingPayment) {
-      if (await ownsEffectiveFreeOrganization(tx, userId)) {
-        throw new Error("free_organization_already_owned");
-      }
+    await assertOrganizationNameAvailable(tx, userId, normalizedName);
+    if (!options.pendingPayment && (await ownsEffectiveFreeOrganization(tx, userId))) {
+      throw new Error("free_organization_already_owned");
     }
     const [organization] = await tx
       .insert(organizations)
@@ -220,15 +254,7 @@ export async function createOrganization(
           : null,
       })
       .returning();
-    await tx.insert(organizationMembers).values({
-      organizationId: organization.id,
-      userId,
-      role: "owner",
-    });
-    await tx.insert(organizationDeliveryPolicies).values({
-      organizationId: organization.id,
-    });
-    await ensureOrganizationPlanPolicy(tx, organization.id);
+    await insertOrganizationDefaults(tx, organization.id, userId);
     if (options.createInitialTeam) {
       const [team] = await tx
         .insert(teams)
@@ -257,19 +283,17 @@ export async function createOrganization(
 export async function updateOrganizationName(
   organizationId: string,
   name: string,
-  actorUserId?: string,
+  actorUserId: string,
 ): Promise<Organization | null> {
   const normalizedName = name.trim();
   if (!normalizedName) throw new Error("organization_name_required");
   return db.transaction(async (tx) => {
-    if (actorUserId) {
-      await tx
-        .select({ id: user.id })
-        .from(user)
-        .where(eq(user.id, actorUserId))
-        .limit(1)
-        .for("update");
-    }
+    await tx
+      .select({ id: user.id })
+      .from(user)
+      .where(eq(user.id, actorUserId))
+      .limit(1)
+      .for("update");
     const [current] = await tx
       .select()
       .from(organizations)
@@ -279,26 +303,12 @@ export async function updateOrganizationName(
       .limit(1)
       .for("update");
     if (!current) return null;
-    if (actorUserId) {
-      const [duplicate] = await tx
-        .select({ id: organizations.id })
-        .from(organizationMembers)
-        .innerJoin(
-          organizations,
-          eq(organizations.id, organizationMembers.organizationId),
-        )
-        .where(
-          and(
-            eq(organizationMembers.userId, actorUserId),
-            eq(organizationMembers.role, "owner"),
-            ne(organizations.id, organizationId),
-            inArray(organizations.status, ["pending_payment", "active", "suspended"]),
-            sql`lower(trim(${organizations.name})) = lower(trim(${normalizedName}))`,
-          ),
-        )
-        .limit(1);
-      if (duplicate) throw new Error("organization_name_already_exists");
-    }
+    await assertOrganizationNameAvailable(
+      tx,
+      actorUserId,
+      normalizedName,
+      organizationId,
+    );
     const [row] = await tx
       .update(organizations)
       .set({ name: normalizedName, updatedAt: new Date() })
@@ -393,12 +403,7 @@ export async function organizationCloseBlocker(
 
 export async function closeOrganization(
   organizationId: string,
-  actor: {
-    type: "user" | "organization_key" | "team_key" | "system";
-    id?: string | null;
-  } = {
-    type: "system",
-  },
+  actor: OrganizationAuditActor,
 ): Promise<void> {
   const blocker = await organizationCloseBlocker(organizationId);
   if (blocker) throw new Error(blocker);
@@ -483,17 +488,19 @@ export async function closeOrganization(
   }
 }
 
+const memberViewColumns = {
+  userId: user.id,
+  email: user.email,
+  name: user.name,
+  image: user.image,
+  role: organizationMembers.role,
+  createdAt: organizationMembers.createdAt,
+  updatedAt: organizationMembers.updatedAt,
+};
+
 export async function listOrganizationMembers(organizationId: string) {
   return db
-    .select({
-      userId: user.id,
-      email: user.email,
-      name: user.name,
-      image: user.image,
-      role: organizationMembers.role,
-      createdAt: organizationMembers.createdAt,
-      updatedAt: organizationMembers.updatedAt,
-    })
+    .select(memberViewColumns)
     .from(organizationMembers)
     .innerJoin(user, eq(user.id, organizationMembers.userId))
     .where(eq(organizationMembers.organizationId, organizationId));
@@ -504,15 +511,7 @@ export async function getOrganizationMemberView(
   userId: string,
 ) {
   const rows = await db
-    .select({
-      userId: user.id,
-      email: user.email,
-      name: user.name,
-      image: user.image,
-      role: organizationMembers.role,
-      createdAt: organizationMembers.createdAt,
-      updatedAt: organizationMembers.updatedAt,
-    })
+    .select(memberViewColumns)
     .from(organizationMembers)
     .innerJoin(user, eq(user.id, organizationMembers.userId))
     .where(
@@ -539,10 +538,8 @@ export async function addOrganizationMemberByEmail(
       .where(eq(user.id, identity.id))
       .limit(1)
       .for("update");
-    if (role === "owner" && process.env.SENDLIT_DEPLOYMENT_MODE === "cloud") {
-      if (await ownsEffectiveFreeOrganization(tx, identity.id)) {
-        throw new Error("free_organization_already_owned");
-      }
+    if (role === "owner" && (await ownsEffectiveFreeOrganization(tx, identity.id))) {
+      throw new Error("free_organization_already_owned");
     }
     await tx
       .insert(organizationMembers)
@@ -552,7 +549,7 @@ export async function addOrganizationMemberByEmail(
 }
 
 async function assertNotLastOwner(
-  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  tx: Transaction,
   organizationId: string,
   userId: string,
 ): Promise<void> {
@@ -599,7 +596,7 @@ export async function isActiveBillingManager(
 }
 
 async function assertBillingManagerRetained(
-  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  tx: Transaction,
   organizationId: string,
   userId: string,
 ): Promise<void> {
@@ -615,7 +612,7 @@ async function assertBillingManagerRetained(
  * keep working. Runs inside the caller's transaction.
  */
 async function revokeOrganizationTeamAccess(
-  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  tx: Transaction,
   organizationId: string,
   userId: string,
 ): Promise<void> {
@@ -647,7 +644,7 @@ async function revokeOrganizationTeamAccess(
 /** Only owners can have organization API keys, so the ones someone created end
  * with their ownership. */
 async function revokeCreatedOrganizationKeys(
-  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  tx: Transaction,
   organizationId: string,
   userId: string,
 ): Promise<void> {
@@ -663,30 +660,41 @@ async function revokeCreatedOrganizationKeys(
     );
 }
 
+/** Locks the subscriptions, the organization, then the member's row, which is
+ * undefined when the user isn't a member. */
+async function lockOrganizationMembership(
+  tx: Transaction,
+  organizationId: string,
+  userId: string,
+): Promise<OrganizationMember | undefined> {
+  await lockOrganizationSubscriptions(tx, organizationId);
+  await tx
+    .select({ id: organizations.id })
+    .from(organizations)
+    .where(eq(organizations.id, organizationId))
+    .limit(1)
+    .for("update");
+  const [membership] = await tx
+    .select()
+    .from(organizationMembers)
+    .where(
+      and(
+        eq(organizationMembers.organizationId, organizationId),
+        eq(organizationMembers.userId, userId),
+      ),
+    )
+    .limit(1)
+    .for("update");
+  return membership;
+}
+
 export async function updateOrganizationMemberRole(
   organizationId: string,
   userId: string,
   role: OrganizationRole,
 ) {
   await db.transaction(async (tx) => {
-    await lockOrganizationSubscriptions(tx, organizationId);
-    await tx
-      .select({ id: organizations.id })
-      .from(organizations)
-      .where(eq(organizations.id, organizationId))
-      .limit(1)
-      .for("update");
-    const [membership] = await tx
-      .select()
-      .from(organizationMembers)
-      .where(
-        and(
-          eq(organizationMembers.organizationId, organizationId),
-          eq(organizationMembers.userId, userId),
-        ),
-      )
-      .limit(1)
-      .for("update");
+    const membership = await lockOrganizationMembership(tx, organizationId, userId);
     if (!membership) throw new Error("member_not_found");
     if (
       membership.role !== "owner" &&
@@ -728,24 +736,7 @@ export async function removeOrganizationMember(
   userId: string,
 ): Promise<boolean> {
   return db.transaction(async (tx) => {
-    await lockOrganizationSubscriptions(tx, organizationId);
-    await tx
-      .select({ id: organizations.id })
-      .from(organizations)
-      .where(eq(organizations.id, organizationId))
-      .limit(1)
-      .for("update");
-    const [membership] = await tx
-      .select()
-      .from(organizationMembers)
-      .where(
-        and(
-          eq(organizationMembers.organizationId, organizationId),
-          eq(organizationMembers.userId, userId),
-        ),
-      )
-      .limit(1)
-      .for("update");
+    const membership = await lockOrganizationMembership(tx, organizationId, userId);
     if (!membership) return false;
     if (membership.role === "owner") {
       await assertNotLastOwner(tx, organizationId, userId);
@@ -866,15 +857,7 @@ export async function ensureDefaultOrganization(
       .insert(organizations)
       .values({ name: organizationName })
       .returning();
-    await tx.insert(organizationMembers).values({
-      organizationId: organization.id,
-      userId: identity.id,
-      role: "owner",
-    });
-    await tx.insert(organizationDeliveryPolicies).values({
-      organizationId: organization.id,
-    });
-    await ensureOrganizationPlanPolicy(tx, organization.id);
+    await insertOrganizationDefaults(tx, organization.id, identity.id);
     const [team] = await tx
       .insert(teams)
       .values({

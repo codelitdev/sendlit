@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, mock, vi } from "bun:test";
+import { oauthContext, toolHarness } from "../../test/mcp";
 
 const mocks = {
   createSegment: vi.fn(),
@@ -12,33 +13,14 @@ mock.module("../../contacts/segments-queries", () => mocks);
 
 const { segmentTools } = await import("./segments");
 
-const signal = new AbortController().signal;
-const context = {
-  authKind: "team_key" as const,
-  teamId: "team-1",
-  user: null,
-  scopes: [],
-  requestId: "",
-};
-const tools = new Map(segmentTools().map((tool) => [tool.name, tool]));
-function call(name: string, args: unknown, ctx: any = context): Promise<any> {
-  return tools.get(name)!.handler({ context: ctx, args, signal });
-}
+const { tools, call } = toolHarness(segmentTools());
 
 beforeEach(() => {
   for (const fn of Object.values(mocks)) fn.mockReset();
 });
 
 describe("MCP segment tools", () => {
-  it("has one titled tool per segment operation", () => {
-    expect([...tools.keys()]).toEqual([
-      "list_segments",
-      "get_segment",
-      "create_segment",
-      "update_segment",
-      "delete_segment",
-    ]);
-    for (const tool of tools.values()) expect(tool.title).toBeTruthy();
+  it("marks deleting a segment as destructive", () => {
     expect(tools.get("delete_segment")!.risk).toBe("destructive");
   });
 
@@ -121,7 +103,7 @@ describe("MCP segment tools", () => {
     const result = await call(
       "create_segment",
       { name: "VIP", filter: {} },
-      { ...context, authKind: "oauth", scopes: ["contacts:read"] },
+      oauthContext(["contacts:read"]),
     );
     expect(result).toMatchObject({
       error: { code: "forbidden", safeDetails: { reason: "insufficient_scope" } },

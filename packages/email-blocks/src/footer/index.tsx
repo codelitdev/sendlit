@@ -2,6 +2,7 @@ import type { BlockComponent, EmailBlock } from "@sendlit/email-editor";
 import { LockKeyhole } from "lucide-react";
 import { formatPostalAddress, type PostalAddress } from "../postal-address";
 import { FooterBlock } from "./block";
+import { DEFAULT_FOOTER_SETTINGS } from "./defaults";
 import { FooterSettingsPanel } from "./settings";
 import type {
   FooterBlockConfig,
@@ -56,16 +57,6 @@ export function marketingPreviewContext({
   };
 }
 
-export const DEFAULT_FOOTER_SETTINGS: FooterSettings = {
-  alignment: "center",
-  fontSize: "12px",
-  foregroundColor: "#64748b",
-  backgroundColor: "transparent",
-  paddingTop: "16px",
-  paddingBottom: "16px",
-  paddingX: "24px",
-};
-
 export function createFooterEmailBlock(
   settings: Partial<FooterSettings> = {},
 ): EmailBlock<FooterSettings> {
@@ -115,6 +106,7 @@ export function createFooterBlock({
   };
 }
 
+export { DEFAULT_FOOTER_SETTINGS } from "./defaults";
 export type {
   FooterBlockConfig,
   FooterLabels,

@@ -1,26 +1,52 @@
 import {
   type AccountDeletionOrganization,
   type AccountDeletionPreview,
-  type BillingCatalogKey,
-  type BillingPlan,
+  type ApiKey,
+  type BillingAction,
+  type BillingCatalog,
   type ConsentEvent,
   type ContactDeletion,
+  type ContactDelivery,
   type ContactEvent,
+  type CreatedApiKey,
+  type CreatedOrganizationApiKey,
   type CustomFields,
   contactFilterSchema,
   contract,
+  feedbackCapableProviders as contractFeedbackCapableProviders,
   type DeleteTagResult,
-  type DeliveryOutcome,
+  type DeliverySourceSelection,
   type DomainAuthentication,
   type EspWarmup,
   type EventDefinitionDetail,
+  type espProviders,
+  type FeedbackConnection,
+  type FeedbackRequirement,
+  type GeneralSettings,
   type ImportContactRow,
   type ImportContactsResult,
+  type OrganizationApiKey,
+  type OrganizationAuditEvent,
+  type OrganizationBilling,
+  type OrganizationCancellationResult,
+  type OrganizationDeliveryPolicy,
+  type OrganizationEnterTeamResult,
+  type OrganizationEspGrant,
+  type OrganizationMailActivity,
+  type OrganizationMember,
+  type OrganizationPlanChange,
+  type OrganizationPlanChangeQuote,
+  type OrganizationUsage,
+  type Overview,
+  type organizationKeyScopes,
   type PaidPlan,
   type PostalAddress,
   type PublishScope,
   type RenameTagResult,
   type Reputation,
+  type Segment,
+  type SendingDomain,
+  type SendingOption,
   type SequenceDeletionPreview,
   type SequenceDeliveriesPage,
   type SequenceDeliveryOutcomeFilter,
@@ -28,10 +54,15 @@ import {
   type SequenceSchedule,
   type SignupForm,
   type SignupFormInput,
+  type Suppression,
   type TagReferences,
   type TagSummary,
+  type TeamHealth,
+  type TeamSendingDomain,
   type TrackEventBody,
   type TrackingDomain,
+  type TransactionalEmail,
+  type TransactionalEmailDetail,
   type TriggerTypeValue,
   type WaitingContactsPage,
   type WebPublishing,
@@ -60,17 +91,45 @@ import {
 } from "./tokens";
 
 /**
- * Typed client generated from `@sendlit/api-contract` \u2014 the same contract
- * that validates requests/responses on the server and generates the OpenAPI
- * doc. Every exported function below is a thin wrapper preserving the exact
- * signatures/behaviour the dashboard pages already call (unwrap the body on
- * success, redirect on 401/needs-a-team, throw `ApiError` otherwise) so none
- * of them needed to change when this replaced the hand-written fetch client.
+ * Typed client generated from `@sendlit/api-contract`. The functions that use
+ * it return the body on success, redirect on 401 or when a team is needed, and
+ * throw `ApiError` otherwise. Organization, account and billing calls use
+ * `organizationRequest` instead.
  */
 const client = initClient(contract, {
   baseUrl: "/api/proxy",
   baseHeaders: {},
 });
+
+export type {
+  ApiKey,
+  BillingCatalog,
+  ContactDelivery,
+  CreatedOrganizationApiKey,
+  DeliverySourceSelection,
+  FeedbackConnection,
+  FeedbackRequirement,
+  GeneralSettings,
+  OrganizationApiKey,
+  OrganizationAuditEvent,
+  OrganizationBilling,
+  OrganizationDeliveryPolicy,
+  OrganizationEspGrant,
+  OrganizationMailActivity,
+  OrganizationMember,
+  OrganizationPlanChange,
+  OrganizationPlanChangeQuote,
+  OrganizationUsage,
+  Overview,
+  Segment,
+  SendingDomain,
+  SendingOption,
+  Suppression,
+  TeamHealth,
+  TeamSendingDomain,
+  TransactionalEmail,
+  TransactionalEmailDetail,
+};
 
 function toApiContactFilter(filter?: ContactFilterWithAggregator) {
   if (!filter) return undefined;
@@ -93,7 +152,7 @@ async function unwrap<T>(
 
   if (result.status === 401 && typeof window !== "undefined") {
     window.location.href = "/login";
-    // Never resolves \u2014 the browser is navigating away.
+    // Never resolves: the browser is navigating away.
     return new Promise<T>(() => {});
   }
 
@@ -160,26 +219,8 @@ export interface Team {
   updatedAt?: string | null;
 }
 
-export interface ApiKey {
-  keyId: string;
-  keyPrefix: string;
-  name: string;
-  expiresAt?: string | null;
-  lastUsedAt?: string | null;
-  revokedAt?: string | null;
-  createdAt?: string | null;
-}
-
-export interface CreatedApiKey extends ApiKey {
-  key: string;
-}
-
 export function listTeams() {
   return client.teams.list().then((result) => {
-    if (result.status >= 200 && result.status < 300) {
-      return result.body as { items: Team[] };
-    }
-
     const errorBody = result.body as
       | { error?: string; teams?: Pick<Team, "teamId" | "name">[] }
       | undefined;
@@ -193,14 +234,6 @@ export function listTeams() {
 
 export function createTeam(name: string) {
   return unwrap<Team>(client.teams.create({ body: { name } }));
-}
-
-export function renameTeam(teamId: string, name: string) {
-  return unwrap<Team>(client.teams.rename({ params: { teamId }, body: { name } }));
-}
-
-export function deleteTeam(teamId: string) {
-  return unwrap<void>(client.teams.remove({ params: { teamId } }));
 }
 
 export function listTeamKeys(teamId: string) {
@@ -294,14 +327,14 @@ function toApiSelection(selection: ContactSelection) {
 
 export function previewContactDeletion(selection: ContactSelection) {
   return unwrap<{ count: number; unsubscribed: number }>(
-    client.contacts.previewBulkDelete({ body: toApiSelection(selection) as any }),
+    client.contacts.previewBulkDelete({ body: toApiSelection(selection) }),
   );
 }
 
 export function deleteContacts(selection: ContactSelection, expectedCount: number) {
   return unwrap<ContactDeletion>(
     client.contacts.bulkDelete({
-      body: { ...toApiSelection(selection), expectedCount } as any,
+      body: { ...toApiSelection(selection), expectedCount },
     }),
   );
 }
@@ -310,17 +343,6 @@ export function getContactDeletion(deletionId: string) {
   return unwrap<ContactDeletion>(
     client.contacts.bulkDeleteStatus({ params: { deletionId } }),
   );
-}
-
-export interface ContactDelivery {
-  sequenceId: string;
-  sequenceTitle: string;
-  sequenceType: MailType;
-  emailId: string;
-  createdAt: string;
-  messageId: string | null;
-  /** null for sends from before the outbound message log. */
-  outcome: DeliveryOutcome | null;
 }
 
 export function getContactDeliveries(contactId: string) {
@@ -404,14 +426,6 @@ export function trackEvent(body: TrackEventBody) {
 
 // ---- Segments --------------------------------------------------------------
 
-export interface Segment {
-  segmentId: string;
-  name: string;
-  filter: ContactFilterWithAggregator;
-  createdAt: string | null;
-  updatedAt: string | null;
-}
-
 export function listSegments() {
   return unwrap<Segment[]>(client.segments.list());
 }
@@ -458,17 +472,9 @@ export function listMedia(
 ) {
   return unwrap<Paginated<Media>>(
     client.media.list({
-      query: {
-        query: params.query,
-        page: params.page,
-        pageSize: params.pageSize,
-      },
+      query: params,
     }),
   );
-}
-
-export function getMedia(mediaId: string) {
-  return unwrap<Media>(client.media.get({ params: { mediaId } }));
 }
 
 export function updateMediaMetadata(
@@ -520,14 +526,6 @@ export function listTemplates(
   return unwrap<EmailTemplate[]>(client.templates.list({ query: { purpose } }));
 }
 
-export function createTemplate(input: {
-  title: string;
-  purpose: import("@sendlit/api-contract").TemplatePurpose;
-  content: Email;
-}) {
-  return unwrap<EmailTemplate>(client.templates.create({ body: input as any }));
-}
-
 export function duplicateTemplate(
   templateId: string,
   input: {
@@ -574,32 +572,6 @@ export function listSequences(
     client.sequences.list({ query: { type, ...params } }),
   );
 }
-
-export type DeliverySourceSelection =
-  | { type: "organization" }
-  | { type: "team"; espId?: string };
-
-export type SendingOption =
-  | {
-      type: "organization";
-      name: string;
-      fromName: string | null;
-      fromEmail: string | null;
-      replyTo: string | null;
-      isDefault: boolean;
-      available: boolean;
-      countsAgainstQuota: true;
-    }
-  | {
-      type: "team";
-      espId: string;
-      name: string;
-      fromName: string | null;
-      fromEmail: string | null;
-      isDefault: boolean;
-      available: boolean;
-      countsAgainstQuota: false;
-    };
 
 export function createSequence(input: {
   type: MailType;
@@ -848,31 +820,13 @@ export function listSequenceDeliveries(
   );
 }
 
-export interface Overview {
-  activeSequences: number;
-  ongoingContacts: number;
-  scheduledBroadcasts: number;
-  mail: { sent: number; queued: number; failed: number; bounced: number };
-  quota: {
-    dailyUsed: number;
-    dailyLimit: number;
-    monthlyUsed: number;
-    monthlyLimit: number;
-  };
-}
 export function getOverview(rangeDays = 7) {
   return unwrap<Overview>(client.overview.get({ query: { rangeDays } }));
 }
 
 // ---- ESP (email sending provider) ----------------------------------------
 
-export type EspProvider =
-  | "smtp"
-  | "sendgrid"
-  | "mailgun"
-  | "postmark"
-  | "ses"
-  | "resend";
+export type EspProvider = (typeof espProviders)[number];
 
 export interface EspConfig {
   espId: string;
@@ -943,10 +897,6 @@ export function createEsp(input: EspConnectionInput & { name: string }) {
   return unwrap<EspConfig>(client.settings.esps.create({ body: input }));
 }
 
-export function getEsp(espId: string) {
-  return unwrap<EspConfig>(client.settings.esps.get({ params: { espId } }));
-}
-
 export function updateEsp(
   espId: string,
   patch: Partial<EspConnectionInput> & {
@@ -1011,51 +961,16 @@ export function retireEsp(espId: string) {
 
 /** Providers with a reviewed webhook adapter — see
  * `docs/bounces-and-complaints.md`. Only these can configure feedback. */
-export const feedbackCapableProviders: EspProvider[] = [
-  "resend",
-  "postmark",
-  "sendgrid",
-  "mailgun",
-  "ses",
-];
+export const feedbackCapableProviders: readonly EspProvider[] =
+  contractFeedbackCapableProviders;
 
-export type FeedbackConnectionStatus =
-  | "pending"
-  | "healthy"
-  | "stale"
-  | "error"
-  | "retiring"
-  | "disabled";
-
-export interface FeedbackConnection {
-  connectionId: string;
-  espId: string;
-  provider: string;
-  webhookUrl: string;
-  hasCredential: boolean;
-  /** SES only: the SNS topic this connection accepts messages from. */
-  expectedTopicArn?: string | null;
-  /** SES only: when SendLit confirmed the SNS subscription. */
-  subscriptionConfirmedAt?: string | null;
-  status: FeedbackConnectionStatus;
-  lastReceivedAt?: string | null;
-  lastVerifiedAt?: string | null;
-  lastErrorCode?: string | null;
-}
+export type FeedbackConnectionStatus = FeedbackConnection["status"];
 
 /** `credential` for every provider except SES, which takes the SNS
  * `expectedTopicArn` instead. */
 export interface FeedbackConnectionInput {
   credential?: string;
   expectedTopicArn?: string;
-}
-
-/** SendLit Cloud's rule that each ESP needs a healthy feedback connection
- * once the organization has sent `requiredAfterSends` emails. */
-export interface FeedbackRequirement {
-  required: boolean;
-  requiredAfterSends: number;
-  sentSoFar: number;
 }
 
 export function getFeedbackRequirement() {
@@ -1069,12 +984,6 @@ export function getEspFeedback(espId: string) {
 export function upsertEspFeedback(espId: string, input: FeedbackConnectionInput) {
   return unwrap<FeedbackConnection>(
     client.feedback.upsert({ params: { espId }, body: input }),
-  );
-}
-
-export function rotateEspFeedback(espId: string, input: FeedbackConnectionInput) {
-  return unwrap<FeedbackConnection>(
-    client.feedback.rotate({ params: { espId }, body: input }),
   );
 }
 
@@ -1131,15 +1040,6 @@ async function organizationRequest<T>(
   );
 }
 
-type BillingAction =
-  | "organization_checkout"
-  | "checkout"
-  | "portal"
-  | "plan_change"
-  | "cancellation"
-  | "organization_close"
-  | "pending_hide";
-
 /** Sensitive billing writes use a short-lived, single-use token bound to the
  * current human session, action, and target organization. */
 async function billingActionRequest<T>(
@@ -1184,164 +1084,9 @@ export interface OrganizationTeam {
   viewerIsMember?: boolean;
 }
 
-export interface OrganizationMember {
-  userId: string;
-  email: string;
-  name: string;
-  image: string | null;
-  role: "owner" | "admin" | "member";
-  createdAt: string;
-  updatedAt: string;
-}
+export type OrganizationMailActivityRangeDays = OrganizationMailActivity["rangeDays"];
 
-export interface OrganizationUsageWindow {
-  limit: number | null;
-  accepted: number;
-  reserved: number;
-  remaining: number | null;
-  resetsAt: string;
-}
-
-export interface OrganizationUsage {
-  day: OrganizationUsageWindow;
-  month: OrganizationUsageWindow;
-}
-
-export type OrganizationMailActivityRangeDays = 1 | 3 | 7 | 30;
-
-export interface OrganizationMailCounts {
-  sent: number;
-  queued: number;
-  failed: number;
-  bounced: number;
-  complained: number;
-}
-
-export interface TeamHealth {
-  status: "normal" | "warned" | "marketing_paused" | "all_paused";
-  reason: string | null;
-  scope: "team" | "shared_mailbox" | null;
-  last7Days: { sent: number; bounced: number; complained: number };
-}
-
-export interface OrganizationMailActivityTeam {
-  teamId: string;
-  name: string;
-  status: OrganizationTeam["status"];
-  externalId: string | null;
-  mail: OrganizationMailCounts;
-  health: TeamHealth;
-  /** Shared-mailbox quota; null when the team has no active grant. */
-  quota: OrganizationUsage | null;
-}
-
-export interface OrganizationMailActivity {
-  rangeDays: OrganizationMailActivityRangeDays;
-  totals: OrganizationMailCounts;
-  teams: OrganizationMailActivityTeam[];
-}
-
-export interface OrganizationEnterTeamResult {
-  teamId: string;
-  role: "admin" | "member";
-  created: boolean;
-}
-
-export interface OrganizationAuditEvent {
-  action: string;
-  actorType: "user" | "organization_key" | "team_key" | "system";
-  teamId: string | null;
-  espId: string | null;
-  grantId: string | null;
-  metadata: Record<string, unknown>;
-  createdAt: string;
-}
-
-export interface OrganizationApiKey {
-  keyId: string;
-  name: string;
-  keyPrefix: string;
-  scopes: OrganizationApiKeyScope[];
-  expiresAt: string | null;
-  lastUsedAt: string | null;
-  revokedAt: string | null;
-  createdAt: string;
-  managedByConfiguration: boolean;
-}
-
-export interface CreatedOrganizationApiKey extends OrganizationApiKey {
-  key: string;
-}
-
-export type OrganizationApiKeyScope =
-  | "organization:read"
-  | "delivery:read"
-  | "delivery:manage"
-  | "teams:provision"
-  | "teams:read"
-  | "teams:manage"
-  | "teams:purge"
-  | "teams:keys"
-  | "esps:read"
-  | "esps:manage"
-  | "grants:manage"
-  | "usage:read";
-
-export interface OrganizationEspGrant {
-  grantId: string;
-  teamId: string;
-  espId: string;
-  status: "active" | "draining" | "suspended" | "revoked";
-  drainUntil: string | null;
-  fromName: string | null;
-  replyTo: string | null;
-  dailyLimit: number | null;
-  monthlyLimit: number | null;
-  fromEmail?: string | null;
-  sendingDomain?: {
-    domain: string;
-    status: TeamSendingDomain["status"];
-    inUse: boolean;
-  } | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface TeamSendingDomainRecord {
-  type: "CNAME" | "TXT" | "MX";
-  name: string;
-  value: string;
-  purpose: "dkim" | "dmarc" | "spf" | "return_path";
-  present?: boolean;
-}
-
-export interface TeamSendingDomain {
-  domain: string;
-  fromEmail: string | null;
-  status: "pending" | "verified" | "failing";
-  dkim: "pending" | "verified" | "failed";
-  dmarc: "pass" | "missing";
-  inUse: boolean;
-  records: TeamSendingDomainRecord[];
-  verifiedAt: string | null;
-  failingSince: string | null;
-  graceEndsAt: string | null;
-  lastCheckedAt: string | null;
-}
-
-export interface OrganizationDeliveryPolicy {
-  defaultEspId: string | null;
-  autoGrantDefaultEsp: boolean;
-  defaultDailyLimit: number | null;
-  defaultMonthlyLimit: number | null;
-  aggregateDailyLimit: number | null;
-  aggregateMonthlyLimit: number | null;
-  teamEspEnabledByDefault: boolean;
-  teamCanChangeDefault: boolean;
-  requireTeamSendingDomain: "off" | "marketing" | "all";
-  sharedDomainMonthlyLimit: number | null;
-  updatedAt: string;
-}
+export type OrganizationApiKeyScope = (typeof organizationKeyScopes)[number];
 
 export function listOrganizations() {
   return organizationRequest<{
@@ -1415,18 +1160,6 @@ export function createPaidOrganizationBillingCheckout(input: {
     method: "POST",
     body: JSON.stringify(input),
   });
-}
-
-export interface SendingDomain {
-  domainId: string;
-  domain: string;
-  status: "pending" | "verified" | "revoked" | "failed";
-  verifiedAt: string | null;
-  lastCheckedAt: string | null;
-  nextCheckAt: string | null;
-  challengeToken: string | null;
-  challengeRecordName: string | null;
-  challengeRecordValue: string | null;
 }
 
 export function listOrganizationSendingDomains(organizationId: string) {
@@ -1824,97 +1557,6 @@ export function transitionOrganizationEspGrant(
 
 // ---- Billing --------------------------------------------------------------
 
-export interface BillingOffer {
-  catalogKey: BillingCatalogKey;
-  plan: PaidPlan;
-  interval: "month" | "year";
-  currency: string;
-  amountMinor: number;
-  trialDays: number;
-}
-
-/** What a paid plan includes, as reported by the API. */
-export interface BillingPlanFeatures {
-  plan: PaidPlan;
-  teamsLimit: number | null;
-  monthlySendsLimit: number | null;
-  marketingBranding: boolean;
-  sharedOrganizationMailbox: boolean;
-  provisioning: boolean;
-  organizationApiKeys: boolean;
-}
-
-export interface BillingCatalog {
-  catalogRevision: number | null;
-  currency: string | null;
-  offers: BillingOffer[];
-  plans?: BillingPlanFeatures[];
-  checkoutAvailable: boolean;
-}
-
-export type OrganizationPaymentStatus =
-  | "free"
-  | "checkout_pending"
-  | "trialing"
-  | "active"
-  | "past_due"
-  | "cancel_at_period_end"
-  | "cancelled"
-  | "expired";
-
-export interface OrganizationPlanUsage {
-  plan: BillingPlan;
-  paymentStatus: OrganizationPaymentStatus;
-  teams: number;
-  subscribedContacts: number;
-  monthlySends: number;
-  monthlySendsReserved: number;
-  bucketStartsAt: string;
-  bucketEndsAt: string;
-  teamsLimit: number | null;
-  subscribedContactsLimit: number | null;
-  monthlySendsLimit: number | null;
-}
-
-export interface OrganizationEntitlements {
-  teamsLimit: number | null;
-  subscribedContactsLimit: number | null;
-  monthlySendsLimit: number | null;
-  sharedOrganizationMailbox: boolean;
-  provisioning: boolean;
-  organizationApiKeys: boolean;
-  marketingBranding: boolean;
-}
-
-export interface OrganizationBilling {
-  plan: BillingPlan;
-  billingInterval: "month" | "year" | null;
-  paymentStatus: OrganizationPaymentStatus;
-  trialEndsAt: string | null;
-  currentPeriodEndsAt: string | null;
-  /** When paid access ends if the subscription is not renewed. With
-   * `cancelAtPeriodEnd`, this is the "access until" date. */
-  paidThroughAt: string | null;
-  cancelAtPeriodEnd: boolean;
-  graceEndsAt: string | null;
-  canManageBilling: boolean;
-  entitlements: OrganizationEntitlements;
-  usage: OrganizationPlanUsage;
-  pendingPlanChange: {
-    changeId: string;
-    targetPlan: PaidPlan;
-    targetInterval: "month" | "year";
-    effectiveAt: "immediately" | "next_billing_date";
-  } | null;
-  /** The latest plan change, when its payment failed in the last week. */
-  failedPlanChange: {
-    changeId: string;
-    targetPlan: PaidPlan;
-    targetInterval: "month" | "year";
-    failedAt: string;
-  } | null;
-}
-
 export function getBillingCatalog() {
   return organizationRequest<BillingCatalog>("/billing/catalog");
 }
@@ -1950,11 +1592,6 @@ export function createOrganizationBillingPortal(organizationId: string) {
   );
 }
 
-export interface OrganizationCancellationResult {
-  accepted: true;
-  subscriptionId: string;
-}
-
 /** Schedules cancellation at the end of the paid period. Idempotent. */
 export function cancelOrganizationSubscription(organizationId: string) {
   return billingActionRequest<OrganizationCancellationResult>(
@@ -1973,39 +1610,6 @@ export function resumeOrganizationSubscription(organizationId: string) {
     `/organizations/${organizationId}/billing/resume`,
     { method: "POST" },
   );
-}
-
-export interface OrganizationPlanChange {
-  changeId: string;
-  status: "pending" | "succeeded" | "failed" | "conflicted";
-  targetPlan: PaidPlan;
-  targetInterval: "month" | "year";
-  effectiveAt: "immediately" | "next_billing_date";
-  paymentUrl: string | null;
-  completedAt: string | null;
-  failureReason: "payment_failed" | "cancelled" | "rejected" | null;
-}
-
-export interface BillingDiscount {
-  code: string;
-  type: "percentage" | "flat";
-  /** Basis points for `percentage` (1000 = 10%), minor units for `flat`. */
-  amount: number;
-  cyclesRemaining: number | null;
-}
-
-export interface OrganizationPlanChangeQuote {
-  targetPlan: PaidPlan;
-  targetInterval: "month" | "year";
-  effectiveAt: "immediately" | "next_billing_date";
-  currency: string;
-  amountDueNowMinor: number;
-  taxDueNowMinor: number | null;
-  recurringAmountMinor: number | null;
-  nextBillingAt: string | null;
-  currentDiscounts: BillingDiscount[];
-  newDiscounts: BillingDiscount[];
-  discountsRemoved: boolean;
 }
 
 /** Prices a plan change with the payment provider. Changes nothing. */
@@ -2054,71 +1658,7 @@ export function createOrganizationBillingPlanChange(
   );
 }
 
-export function getOrganizationBillingPlanChange(
-  organizationId: string,
-  changeId: string,
-) {
-  return organizationRequest<OrganizationPlanChange>(
-    `/organizations/${organizationId}/billing/plan-changes/${changeId}`,
-  );
-}
-
-export type DeliveryEventType =
-  | "accepted"
-  | "delivered"
-  | "delayed"
-  | "soft_bounce"
-  | "hard_bounce"
-  | "failed"
-  | "complaint"
-  | "suppressed"
-  | "rejected"
-  | "unknown";
-
-export interface DeliveryEvent {
-  eventId: string;
-  provider: string;
-  espId: string | null;
-  deliverySourceType: "organization" | "team" | null;
-  messageId: string | null;
-  recipientEmail: string | null;
-  eventType: DeliveryEventType;
-  bounceClass?: "permanent" | "transient" | "undetermined" | null;
-  reason?: string | null;
-  occurredAt: string;
-  receivedAt: string;
-}
-
-export function listDeliveryEvents(
-  params: {
-    espId?: string;
-    eventType?: DeliveryEventType;
-    offset?: number;
-    itemsPerPage?: number;
-  } = {},
-) {
-  return unwrap<Paginated<DeliveryEvent>>(
-    client.deliveryEvents.list({ query: params }),
-  );
-}
-
-export type SuppressionReason =
-  | "hard_bounce"
-  | "complaint"
-  | "repeated_soft_bounce"
-  | "provider_suppression"
-  | "manual";
-
-export interface Suppression {
-  suppressionId: string;
-  recipientEmail: string | null;
-  reason: SuppressionReason;
-  active: boolean;
-  firstSuppressedAt: string;
-  lastSuppressedAt: string;
-  releasedAt?: string | null;
-  releaseReason?: string | null;
-}
+export type SuppressionReason = Suppression["reason"];
 
 export const SUPPRESSION_REASON_LABEL: Record<SuppressionReason, string> = {
   hard_bounce: "Hard bounce",
@@ -2167,11 +1707,6 @@ export function releaseSuppression(suppressionId: string, explanation?: string) 
 
 // ---- General settings -----------------------------------------------------
 
-export interface GeneralSettings {
-  postalAddress: PostalAddress | null;
-  updatedAt?: string | null;
-}
-
 export function getGeneralSettings() {
   return unwrap<GeneralSettings>(client.settings.general.get());
 }
@@ -2198,29 +1733,6 @@ export function verifyTrackingDomain() {
 
 // ---- Transactional emails --------------------------------------------------
 
-export interface TransactionalEmail {
-  txeId: string;
-  to: string;
-  from: string | null;
-  replyTo: string | null;
-  subject: string;
-  templateId: string | null;
-  variables: Record<string, any>;
-  status: "queued" | "sent" | "failed" | "bounced";
-  error: string | null;
-  trackOpens: boolean;
-  trackClicks: boolean;
-  openCount: number;
-  clickCount: number;
-  sentAt: string | null;
-  createdAt: string | null;
-  updatedAt: string | null;
-}
-
-export interface TransactionalEmailDetail extends TransactionalEmail {
-  html: string | null;
-}
-
 export function listTransactionalEmails(
   params: {
     status?: TransactionalEmail["status"];
@@ -2232,13 +1744,7 @@ export function listTransactionalEmails(
 ) {
   return unwrap<Paginated<TransactionalEmail>>(
     client.transactional.list({
-      query: {
-        status: params.status,
-        createdAfter: params.createdAfter,
-        createdBefore: params.createdBefore,
-        offset: params.offset,
-        itemsPerPage: params.itemsPerPage,
-      },
+      query: params,
     }),
   );
 }

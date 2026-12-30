@@ -5,7 +5,7 @@ type Variant = "success" | "neutral" | "warning" | "destructive";
 
 /** The words and colour for what happened to one send. Status is always
  * colour plus words, never colour alone. */
-export function deliveryOutcomeStyle(
+function deliveryOutcomeStyle(
   outcome: DeliveryOutcome,
   bounceType?: "hard" | "soft" | null,
 ): { label: string; variant: Variant } {

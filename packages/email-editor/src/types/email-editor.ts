@@ -87,7 +87,7 @@ export interface BlockRenderProps<
   TSettings = Record<string, any>,
   TRenderContext = any,
 > {
-  block: EmailBlock<TSettings> & { settings: TSettings };
+  block: EmailBlock<TSettings>;
   style?: EmailStyle;
   selectedBlockId?: string | null;
   renderContext?: TRenderContext;
@@ -98,7 +98,7 @@ export interface BlockRenderProps<
 
 export type RuntimeEmailBlock<TSettings = Record<string, any>> = Required<
   EmailBlock<TSettings>
-> & { id: string; settings: TSettings };
+>;
 
 export interface BlockSettingsProps<TSettings = Record<string, any>> {
   block: RuntimeEmailBlock<TSettings>;

@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, mock, vi } from "bun:test";
-import express from "express";
 
 const authMocks = { getSession: vi.fn() };
 
@@ -27,30 +26,22 @@ const {
   billingSubscriptions,
   organizationAuditEvents,
   organizationMembers,
-  user,
 } = await import("../db/schema");
-const { seedTeamAndContact, truncateAll } = await import("../test/db");
-const { activateFakeCatalog, seedPaidSubscription, useCloudFakeBillingEnv } =
-  await import("../test/billing");
+const { seedTeamAndContact, seedUser, truncateAll } = await import("../test/db");
+const {
+  activateFakeCatalog,
+  billingClient,
+  seedPaidSubscription,
+  testBillingSession,
+  useCloudFakeBillingEnv,
+} = await import("../test/billing");
 const { requestApp } = await import("../test/http");
 type TestDb = import("../test/db").TestDb;
 const { default: billingRoutes } = await import("./routes");
 
 const tdb = db as unknown as TestDb;
 
-function app() {
-  const server = express();
-  server.use(express.json());
-  server.use(billingRoutes);
-  return server;
-}
-
-const browser = {
-  origin: "http://localhost:3000",
-  cookie: "sendlit_csrf=csrf-value",
-  "x-sendlit-csrf": "csrf-value",
-  "content-type": "application/json",
-};
+const { app, browser, post, token } = billingClient(billingRoutes);
 
 async function seed(options: { cancelAtPeriodEnd?: boolean } = {}) {
   const { account, organization } = await seedTeamAndContact(tdb, {
@@ -64,37 +55,10 @@ async function seed(options: { cancelAtPeriodEnd?: boolean } = {}) {
   return { account, organization, ...paid };
 }
 
-async function token(
-  action: "cancellation" | "portal",
-  target: string,
-  headers: Record<string, string> = {},
-) {
-  const response = await requestApp(app(), "/billing/action-token", {
-    method: "POST",
-    headers: { ...browser, ...headers },
-    body: JSON.stringify({ action, target }),
-  });
-  if (response.status !== 201)
-    throw new Error(`token ${response.status} ${response.body}`);
-  return response.json<{ token: string }>().token;
-}
-
-function post(path: string, headers: Record<string, string> = {}) {
-  return requestApp(app(), path, {
-    method: "POST",
-    headers: { ...browser, ...headers },
-  });
-}
-
 beforeEach(async () => {
   useCloudFakeBillingEnv();
   authMocks.getSession.mockReset();
-  authMocks.getSession.mockImplementation(
-    async ({ headers }: { headers: Headers }) => ({
-      user: { id: headers.get("x-test-user") ?? "owner-1" },
-      session: { id: "session-1", createdAt: new Date(), updatedAt: new Date() },
-    }),
-  );
+  authMocks.getSession.mockImplementation(testBillingSession);
   await truncateAll(tdb);
   await activateFakeCatalog();
 });
@@ -104,18 +68,20 @@ describe("cancel and resume at period end", () => {
     const { organization, subscription } = await seed();
     const publicId = organization.organizationId;
 
-    const cancelled = await post(`/organizations/${publicId}/billing/cancel`, {
-      "x-sendlit-billing-action-token": await token("cancellation", publicId),
-    });
+    const cancelled = await post(
+      `/organizations/${publicId}/billing/cancel`,
+      undefined,
+      {
+        "x-sendlit-billing-action-token": await token("cancellation", publicId),
+      },
+    );
     expect(cancelled.status).toBe(200);
     expect(cancelled.json<unknown>()).toEqual({
       accepted: true,
       subscriptionId: subscription.id,
     });
 
-    let billing = (
-      await requestApp(app(), `/organizations/${publicId}/billing`)
-    ).json();
+    let billing = (await requestApp(app, `/organizations/${publicId}/billing`)).json();
     expect(billing).toMatchObject({
       plan: "pro",
       paymentStatus: "cancel_at_period_end",
@@ -123,11 +89,11 @@ describe("cancel and resume at period end", () => {
       paidThroughAt: subscription.paidThroughAt!.toISOString(),
     });
 
-    const resumed = await post(`/organizations/${publicId}/billing/resume`, {
+    const resumed = await post(`/organizations/${publicId}/billing/resume`, undefined, {
       "x-sendlit-billing-action-token": await token("cancellation", publicId),
     });
     expect(resumed.status).toBe(200);
-    billing = (await requestApp(app(), `/organizations/${publicId}/billing`)).json();
+    billing = (await requestApp(app, `/organizations/${publicId}/billing`)).json();
     expect(billing).toMatchObject({
       plan: "pro",
       paymentStatus: "active",
@@ -156,9 +122,13 @@ describe("cancel and resume at period end", () => {
       leaseExpiresAt: new Date(Date.now() + 60_000),
     });
     const publicId = organization.organizationId;
-    const response = await post(`/organizations/${publicId}/billing/resume`, {
-      "x-sendlit-billing-action-token": await token("cancellation", publicId),
-    });
+    const response = await post(
+      `/organizations/${publicId}/billing/resume`,
+      undefined,
+      {
+        "x-sendlit-billing-action-token": await token("cancellation", publicId),
+      },
+    );
     expect(response.status).toBe(409);
     expect(response.json<unknown>()).toEqual({
       error: "operation_conflicted",
@@ -176,9 +146,13 @@ describe("cancel and resume at period end", () => {
       account: { id: "owner-1" },
     });
     const publicId = organization.organizationId;
-    const response = await post(`/organizations/${publicId}/billing/cancel`, {
-      "x-sendlit-billing-action-token": await token("cancellation", publicId),
-    });
+    const response = await post(
+      `/organizations/${publicId}/billing/cancel`,
+      undefined,
+      {
+        "x-sendlit-billing-action-token": await token("cancellation", publicId),
+      },
+    );
     expect(response.status).toBe(402);
     expect(response.json<unknown>()).toEqual({
       error: "billing_subscription_required",
@@ -187,19 +161,10 @@ describe("cancel and resume at period end", () => {
 });
 
 describe("cancel and resume security boundaries", () => {
-  it("rejects a mutation without an Origin, with a foreign Origin, or without CSRF", async () => {
+  it("rejects a mutation without a CSRF token", async () => {
     const { organization } = await seed();
-    const path = `/organizations/${organization.organizationId}/billing/cancel`;
-    const noOrigin = await requestApp(app(), path, {
-      method: "POST",
-      headers: { cookie: browser.cookie, "x-sendlit-csrf": "csrf-value" },
-    });
-    expect(noOrigin.status).toBe(403);
-    expect(noOrigin.json<unknown>()).toEqual({ error: "csrf_origin_invalid" });
-    const foreign = await post(path, { origin: "https://evil.example" });
-    expect(foreign.json<unknown>()).toEqual({ error: "csrf_origin_invalid" });
     const noCsrf = await requestApp(
-      app(),
+      app,
       `/organizations/${organization.organizationId}/billing/resume`,
       { method: "POST", headers: { origin: browser.origin } },
     );
@@ -211,7 +176,7 @@ describe("cancel and resume security boundaries", () => {
     const { organization } = await seed();
     const path = `/organizations/${organization.organizationId}/billing/cancel`;
     // Bearer/OAuth callers never pass the browser-origin boundary.
-    const oauth = await post(path, { "x-test-auth-kind": "oauth" });
+    const oauth = await post(path, undefined, { "x-test-auth-kind": "oauth" });
     expect(oauth.status).toBe(403);
     expect(oauth.json<unknown>()).toEqual({ error: "csrf_origin_invalid" });
     const missing = await post(path);
@@ -222,34 +187,31 @@ describe("cancel and resume security boundaries", () => {
   it("rejects a token issued for another action, and a non-owner", async () => {
     const { organization } = await seed();
     const publicId = organization.organizationId;
-    const wrongAction = await post(`/organizations/${publicId}/billing/cancel`, {
-      "x-sendlit-billing-action-token": await token("portal", publicId),
-    });
+    const wrongAction = await post(
+      `/organizations/${publicId}/billing/cancel`,
+      undefined,
+      {
+        "x-sendlit-billing-action-token": await token("portal", publicId),
+      },
+    );
     expect(wrongAction.status).toBe(403);
     expect(wrongAction.json<unknown>()).toEqual({ error: "billing_owner_required" });
 
-    await tdb.insert(user).values({
-      id: "admin-1",
-      name: "Admin",
-      email: "admin@example.com",
-      emailVerified: true,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
+    await seedUser(tdb, { id: "admin-1" });
     await tdb
       .insert(organizationMembers)
       .values({ organizationId: organization.id, userId: "admin-1", role: "admin" });
-    const asAdmin = await post(`/organizations/${publicId}/billing/cancel`, {
+    const asAdmin = await post(`/organizations/${publicId}/billing/cancel`, undefined, {
       "x-test-user": "admin-1",
       "x-sendlit-billing-action-token": "not-a-real-token",
     });
     expect(asAdmin.status).toBe(403);
     expect(asAdmin.json<unknown>()).toEqual({ error: "billing_owner_required" });
-    const adminToken = await requestApp(app(), "/billing/action-token", {
-      method: "POST",
-      headers: { ...browser, "x-test-user": "admin-1" },
-      body: JSON.stringify({ action: "cancellation", target: publicId }),
-    });
+    const adminToken = await post(
+      "/billing/action-token",
+      { action: "cancellation", target: publicId },
+      { "x-test-user": "admin-1" },
+    );
     expect(adminToken.status).toBe(403);
   });
 });

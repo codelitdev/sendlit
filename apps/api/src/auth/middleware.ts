@@ -34,7 +34,7 @@ function applyAuthToRequest(req: any, auth: AuthResult, mode: AuthMiddlewareMode
     // A multi-team user's OAuth token may already carry a verified
     // team (picked on `/oauth/select-team` — see `resolve-auth.ts`).
     // Leaving it unset here falls through to `require-team.ts`'s header
-    // / sole-team resolution, same as before this existed.
+    // / sole-team resolution.
     if (auth.kind === "oauth" && auth.teamId) {
       req.teamId = auth.teamId;
     }
@@ -59,7 +59,6 @@ export function createAuthMiddleware(
   ): Promise<void> {
     try {
       const auth = await authResolver({
-        authorization: req.headers.authorization,
         apiKeyHeader: req.headers["x-sendlit-apikey"],
         bodyApiKey: req.body?.apikey,
         headers: req.headers,

@@ -44,12 +44,8 @@ async function forward(
   const csrfCookie = req.cookies.get("sendlit_csrf")?.value;
   const csrfToken = csrfCookie || randomBytes(32).toString("base64url");
   const forwardedCookie =
-    isMutation && csrfToken
-      ? cookieHeader
-        ? csrfCookie
-          ? cookieHeader
-          : `${cookieHeader}; sendlit_csrf=${csrfToken}`
-        : `sendlit_csrf=${csrfToken}`
+    isMutation && !csrfCookie
+      ? [cookieHeader, `sendlit_csrf=${csrfToken}`].filter(Boolean).join("; ")
       : cookieHeader;
   const hasBody = method !== "GET" && method !== "HEAD" && method !== "DELETE";
   const body = hasBody ? await req.text() : undefined;

@@ -33,12 +33,8 @@ export function sequenceAudience(row: {
   };
 }
 
-/**
- * Translates a segmentation filter (tag / email / subscription status / signup
- * date) into a Drizzle SQL condition over the `contacts` table. This is the
- * SendLit equivalent of CourseLit's `convertFiltersToDBConditions`, trimmed to
- * the filters that make sense without a course/community platform behind it.
- */
+/** SQL condition over `contacts` for a filter; undefined when it has no
+ * conditions. An invalid condition makes the whole filter match nobody. */
 export function buildContactFilterCondition(
   filter: ContactFilterWithAggregator | null | undefined,
 ): SQL | undefined {
@@ -54,8 +50,6 @@ export function buildContactFilterCondition(
     }
     conditions.push(dbCondition);
   }
-
-  if (conditions.length === 0) return undefined;
 
   return filter.aggregator === "and" ? and(...conditions) : or(...conditions);
 }
@@ -95,7 +89,6 @@ function toCondition(filter: ContactFilterCondition): SQL | undefined {
       return filter.condition === "not_contains" ? not(contains) : contains;
     }
     case UserFilter.SUBSCRIPTION:
-      if (!filter.value) return undefined;
       if (
         filter.condition !== "is" ||
         (filter.value !== "subscribed" && filter.value !== "unsubscribed")
@@ -126,6 +119,13 @@ function toCondition(filter: ContactFilterCondition): SQL | undefined {
     default:
       return undefined;
   }
+}
+
+/** Whether a date is valid and in the years 1 to 9999. Postgres rejects the
+ * way JavaScript writes any other year. */
+export function isStorableDate(date: Date): boolean {
+  const year = date.getUTCFullYear();
+  return year >= 1 && year <= 9999;
 }
 
 function customFieldExists({
@@ -186,7 +186,7 @@ function customFieldCondition(filter: ContactFilterCondition): SQL | undefined {
   }
 
   const date = new Date(filter.value);
-  if (!Number.isFinite(date.getTime())) return undefined;
+  if (!isStorableDate(date)) return undefined;
 
   if (filter.condition === "before") {
     return customFieldExists({
@@ -216,15 +216,18 @@ function customFieldCondition(filter: ContactFilterCondition): SQL | undefined {
   return undefined;
 }
 
+/** CSV imports and the dashboard store numbers and booleans as text, the API
+ * may store them typed, so a value matches in either form. */
 function customFieldValueEquals(value: string): SQL {
+  const text = eq(contactCustomFieldValues.valueText, value);
   if (value === "true" || value === "false") {
-    return eq(contactCustomFieldValues.valueBoolean, value === "true");
+    return or(eq(contactCustomFieldValues.valueBoolean, value === "true"), text)!;
   }
 
   const numberValue = Number(value);
   if (value.trim() !== "" && Number.isFinite(numberValue)) {
-    return eq(contactCustomFieldValues.valueNumber, numberValue);
+    return or(eq(contactCustomFieldValues.valueNumber, numberValue), text)!;
   }
 
-  return eq(contactCustomFieldValues.valueText, value);
+  return text;
 }

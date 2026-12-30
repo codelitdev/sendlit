@@ -1,12 +1,18 @@
+import { randomUUID } from "node:crypto";
 import {
   type ContactImportStatus,
   type CustomFields,
+  type ImportContactRow,
+  type ImportContactsResult,
   normalizeImportStatus,
 } from "@sendlit/api-contract";
-import { and, count, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { recordContactImport } from "../abuse/imports";
-import { getOrganizationEntitlements } from "../billing/entitlements";
+import {
+  countSubscribedContacts,
+  getOrganizationEntitlements,
+} from "../billing/entitlements";
 import { db } from "../db/client";
 import { genPublicId } from "../db/id";
 import { contacts, teams } from "../db/schema";
@@ -15,7 +21,6 @@ import {
   getActiveSuppressionReasons,
 } from "../delivery-feedback/suppression-queries";
 import { captureEvent } from "../observability";
-import { generateUniqueId } from "../utils/id";
 import { recordConsentEvents } from "./consent";
 import type { ConsentContext } from "./consent-context";
 import {
@@ -34,34 +39,7 @@ export class ImportError extends Error {
   }
 }
 
-export interface ImportContactRow {
-  email: string;
-  name?: string;
-  tags?: string[];
-  status?: string;
-  createdAt?: string;
-  optedInAt?: string;
-  customFields?: CustomFields;
-  row?: number;
-}
-
-export type ImportSkipReason =
-  | "invalid_email"
-  | "duplicate"
-  | "pending_confirmation"
-  | "unknown_status"
-  | "plan_limit_reached";
-
-export interface ImportContactsResult {
-  importId: string;
-  /** Every row that wasn't skipped, with the contact it created or matched. */
-  contacts: { row?: number; email: string; contactId: string }[];
-  created: number;
-  updated: number;
-  unchanged: number;
-  suppressed: number;
-  skipped: { row?: number; email: string; reason: ImportSkipReason }[];
-}
+type ImportSkipReason = ImportContactsResult["skipped"][number]["reason"];
 
 interface PreparedRow {
   row?: number;
@@ -233,17 +211,8 @@ export async function importContacts({
   );
   let remainingSlots = Number.POSITIVE_INFINITY;
   if (subscribedContactsLimit !== null) {
-    const [{ value }] = await db
-      .select({ value: count() })
-      .from(contacts)
-      .innerJoin(teams, eq(teams.id, contacts.teamId))
-      .where(
-        and(
-          eq(teams.organizationId, team.organizationId),
-          eq(contacts.subscribed, true),
-        ),
-      );
-    remainingSlots = Math.max(0, subscribedContactsLimit - Number(value));
+    const used = await countSubscribedContacts(db, team.organizationId);
+    remainingSlots = Math.max(0, subscribedContactsLimit - used);
   }
 
   const contactIds = new Map<string, string>();
@@ -299,7 +268,7 @@ export async function importContacts({
       tags: row.tags,
       customFields: row.customFields ?? {},
       subscribed,
-      unsubscribeToken: generateUniqueId(),
+      unsubscribeToken: randomUUID(),
       ...(row.createdAt && { createdAt: row.createdAt }),
     });
   }
@@ -350,7 +319,6 @@ export async function importContacts({
       }
     }
   }
-  await replaceContactCustomFieldValues(teamId, customFieldUpdates);
   for (const row of prepared.values()) {
     const contactId = contactIds.get(row.email);
     if (!contactId) continue;
@@ -384,6 +352,8 @@ export async function importContacts({
     importId,
     consentConfirmed: !!consentConfirmed,
   });
+  // After the suppressions and the audit entry, so a failure can't skip them.
+  await replaceContactCustomFieldValues(teamId, customFieldUpdates);
   captureEvent({
     event: "contacts_imported",
     source: "contacts.import",

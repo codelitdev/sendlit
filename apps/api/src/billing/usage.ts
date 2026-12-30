@@ -1,6 +1,7 @@
 import { and, count, eq, gte, lt, sql, sum } from "drizzle-orm";
 import { db } from "../db/client";
-import { contacts, outboundMessages, planSendUsageBuckets, teams } from "../db/schema";
+import { outboundMessages, planSendUsageBuckets, teams } from "../db/schema";
+import { countSubscribedContacts } from "./entitlements";
 
 function monthBounds(now = new Date()) {
   const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
@@ -10,7 +11,7 @@ function monthBounds(now = new Date()) {
 
 export async function usageForOrganization(organizationId: string, now = new Date()) {
   const { start, end } = monthBounds(now);
-  const [[teamCount], [contactCount], [sendCount], [bucket]] = await Promise.all([
+  const [[teamCount], subscribedContacts, [sendCount], [bucket]] = await Promise.all([
     db
       .select({ value: count() })
       .from(teams)
@@ -20,13 +21,7 @@ export async function usageForOrganization(organizationId: string, now = new Dat
           sql`${teams.status} IN ('active', 'sending_suspended')`,
         ),
       ),
-    db
-      .select({ value: count() })
-      .from(contacts)
-      .innerJoin(teams, eq(teams.id, contacts.teamId))
-      .where(
-        and(eq(teams.organizationId, organizationId), eq(contacts.subscribed, true)),
-      ),
+    countSubscribedContacts(db, organizationId),
     db
       .select({ value: count() })
       .from(outboundMessages)
@@ -50,7 +45,7 @@ export async function usageForOrganization(organizationId: string, now = new Dat
   ]);
   return {
     teams: Number(teamCount?.value ?? 0),
-    subscribedContacts: Number(contactCount?.value ?? 0),
+    subscribedContacts,
     monthlySends: Number(sendCount?.value ?? 0),
     monthlySendsReserved: Number(bucket?.reserved ?? 0),
     bucketStartsAt: start.toISOString(),

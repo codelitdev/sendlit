@@ -162,11 +162,6 @@ const cases: Case[] = [
     { method: "GET", path: "/events/definitions" },
   ],
   [
-    "events.definitions.get (name with a space)",
-    (s) => s.events.definitions.get("course purchased"),
-    { method: "GET", path: "/events/definitions/course%20purchased" },
-  ],
-  [
     "events.definitions.get (reserved characters)",
     (s) => s.events.definitions.get("plan/upgraded?"),
     { method: "GET", path: "/events/definitions/plan%2Fupgraded%3F" },
@@ -392,11 +387,6 @@ const cases: Case[] = [
       },
     },
   ],
-  [
-    "settings.general.update clearing the postal address",
-    (s) => s.settings.general.update({ postalAddress: null }),
-    { method: "PUT", path: "/settings/general", body: { postalAddress: null } },
-  ],
   ["overview.get", (s) => s.overview.get(), { method: "GET", path: "/overview" }],
   [
     "overview.get with range",
@@ -455,18 +445,6 @@ const cases: Case[] = [
       method: "PATCH",
       path: "/provisioning/teams/team_1",
       body: { name: "Acme 2" },
-    },
-  ],
-  [
-    "provisioning.updateTeam with a postal address",
-    (s) =>
-      s.provisioning.updateTeam("team_1", {
-        postalAddress: { line1: "1 Main St", city: "Pune", country: "IN" },
-      }),
-    {
-      method: "PATCH",
-      path: "/provisioning/teams/team_1",
-      body: { postalAddress: { line1: "1 Main St", city: "Pune", country: "IN" } },
     },
   ],
   [

@@ -1,5 +1,6 @@
 import { DelayedError, type Job, UnrecoverableError, Worker } from "bullmq";
 import { eq } from "drizzle-orm";
+import { isFatalEspError } from "../automation/sending-health";
 import {
   commitSendReservation,
   releaseSendReservation,
@@ -45,48 +46,51 @@ import { appendTrackingPixelToHtml, transformLinksForClickTracking } from "./ren
 import { sendMail } from "./send";
 import { registerWorkerEvents, workerOptions } from "./worker-options";
 
-async function processCampaignJob(job: Job) {
-  const { to, from, subject, body, headers, teamId } = job.data;
-  try {
-    await sendMail({
-      purpose: "campaign",
-      from,
-      to,
-      subject,
-      html: body,
-      headers,
-      teamId,
-    });
-  } catch (err: any) {
-    logger.error(
-      {
-        error: err.message,
-        job_id: String(job.id),
-        error_code: err?.code,
-        response_code: err?.responseCode,
-      },
-      "mail worker failed",
-    );
-    captureError({
-      error: err,
-      source: "worker.mail",
-      teamId,
-      context: {
-        job_id: String(job.id),
-        queue_name: "mail",
-        error_code: err?.code,
-        response_code: err?.responseCode,
-      },
-    });
-    throw err;
+/** Enhanced status codes for a mailbox that doesn't exist or is disabled. */
+const DEAD_MAILBOX_CODES = new Set([
+  "5.1.1",
+  "5.1.2",
+  "5.1.3",
+  "5.1.6",
+  "5.1.10",
+  "5.2.1",
+]);
+/** Enhanced status codes for the sender address (5.1.7, 5.1.8), send-as rights
+ * (5.2.252), sending limits (5.4.5) and policy or relaying (5.7.x). */
+const SENDER_CODES = /^5\.(1\.[78]|2\.252|4\.5|7\.\d+)$/;
+const SENDER_WORDING =
+  /verified sender|sender (identity|signature)|sender address rejected|from address|your account|send ?as ?denied|sending (limit|quota)|relay(ing)? (access )?denied|(unable|not (allowed|permitted)) to relay/i;
+
+/**
+ * Whether the ESP permanently refused this recipient (or the message to them).
+ * A 5xx to the login, connection or sender address, or one about the account,
+ * sender, sending limit or policy, says nothing about the recipient, who must
+ * not be suppressed for it. Nodemailer sets `command` to the step that failed.
+ */
+function isRecipientRejection(err: any): boolean {
+  const { responseCode, command, code } = err ?? {};
+  if (typeof responseCode !== "number" || responseCode < 500 || responseCode >= 600) {
+    return false;
   }
+  if (code === "EAUTH" || (command && command !== "RCPT TO" && command !== "DATA")) {
+    return false;
+  }
+  const message = String(err.message);
+  const enhancedCode = /\b5\d\d[ -]#?(5\.\d{1,3}\.\d{1,3})(?![.\d])/.exec(message)?.[1];
+  // Checked first: "user account is disabled" reads like an ESP account error.
+  if (command === "RCPT TO" && enhancedCode && DEAD_MAILBOX_CODES.has(enhancedCode)) {
+    return true;
+  }
+  if (enhancedCode && SENDER_CODES.test(enhancedCode)) return false;
+  return !isFatalEspError(err) && !SENDER_WORDING.test(message);
 }
 
 /**
  * Transactional jobs let BullMQ's own `attempts`/backoff drive retries: a
- * transient error rethrows so BullMQ retries it, a permanent SMTP rejection
- * (5xx) throws `UnrecoverableError` so it doesn't, and only the final attempt
- * marks the row `failed`. See `docs/transactional-emails.md#send-pipeline`.
+ * transient or ESP account error rethrows so BullMQ retries it, a permanent
+ * rejection of the recipient (5xx) throws `UnrecoverableError` so it doesn't,
+ * and only the final attempt marks the row `failed`. See
+ * `docs/transactional-emails.md#send-pipeline`.
  */
 async function processTransactionalJob(job: Job, token?: string) {
   const { transactionalEmailId } = job.data as {
@@ -215,9 +219,6 @@ async function processTransactionalJob(job: Job, token?: string) {
       throw new DelayedError();
     }
     const responseCode = err?.responseCode;
-    const isPermanentRejection =
-      typeof responseCode === "number" && responseCode >= 500 && responseCode < 600;
-
     const logContext = {
       error: err.message,
       job_id: String(job.id),
@@ -226,12 +227,12 @@ async function processTransactionalJob(job: Job, token?: string) {
       response_code: responseCode,
     };
 
-    if (isPermanentRejection) {
+    if (isRecipientRejection(err)) {
       await markTransactionalEmailBounced(row.id, err.message);
       if (outbound) {
         await markOutboundBounced(outbound.id);
         await evaluateTeamReputation(row.teamId).catch(() => undefined);
-        await evaluateSharedEspSoon(outbound).catch(() => undefined);
+        await evaluateSharedEspSoon(outbound);
         await releaseQuotaForOutbound(outbound.id, "provider_rejected");
         await releaseSendReservation(outbound.id);
       }
@@ -254,7 +255,6 @@ async function processTransactionalJob(job: Job, token?: string) {
         teamId: row.teamId,
         context: { ...logContext, queue_name: "mail" },
       });
-      // No point retrying a permanent rejection.
       throw new UnrecoverableError(err.message);
     }
 
@@ -287,16 +287,14 @@ const MAX_PER_ORGANIZATION = 5;
 const sending = new Map<string, number>();
 
 async function jobOrganization(job: Job): Promise<string | undefined> {
-  const { transactionalEmailId, teamId } = job.data;
-  if (!transactionalEmailId && !teamId) return undefined;
-  const query = db.select({ id: teams.organizationId }).from(teams);
-  const [row] =
-    job.name === "transactional"
-      ? await query
-          .innerJoin(transactionalEmails, eq(transactionalEmails.teamId, teams.id))
-          .where(eq(transactionalEmails.id, transactionalEmailId))
-          .limit(1)
-      : await query.where(eq(teams.id, teamId)).limit(1);
+  const { transactionalEmailId } = job.data;
+  if (!transactionalEmailId) return undefined;
+  const [row] = await db
+    .select({ id: teams.organizationId })
+    .from(teams)
+    .innerJoin(transactionalEmails, eq(transactionalEmails.teamId, teams.id))
+    .where(eq(transactionalEmails.id, transactionalEmailId))
+    .limit(1);
   return row?.id;
 }
 
@@ -314,9 +312,7 @@ const worker = new Worker(
     }
     if (organizationId) sending.set(organizationId, active + 1);
     try {
-      return job.name === "transactional"
-        ? await processTransactionalJob(job, token)
-        : await processCampaignJob(job);
+      await processTransactionalJob(job, token);
     } finally {
       if (organizationId) {
         const left = sending.get(organizationId)! - 1;

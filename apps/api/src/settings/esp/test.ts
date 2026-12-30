@@ -1,3 +1,4 @@
+import { createTransport } from "nodemailer";
 import { sendTestMail } from "../../mail/send";
 import { captureError, captureEvent } from "../../observability";
 import { getEmailFrom } from "../../utils/mail";
@@ -42,6 +43,13 @@ export async function testEspConfig({
     email: config.fromEmail || "",
   });
 
+  const mail = {
+    from,
+    to: destination,
+    subject: "SendLit test email",
+    html: "<p>This is a test email from your SendLit ESP configuration. If you're reading this, it works!</p>",
+  };
+
   try {
     if (config.ownerScope === "organization") {
       const credentials = decryptEspCredentials(config);
@@ -56,30 +64,16 @@ export async function testEspConfig({
             }
           : undefined,
       });
-      await transport.sendMail({
-        from,
-        to: destination,
-        subject: "SendLit test email",
-        html: "<p>This is a test email from your SendLit ESP configuration. If you're reading this, it works!</p>",
-      });
+      await transport.sendMail(mail);
       transport.close();
     } else {
       await sendTestMail({
-        from,
-        to: destination,
-        subject: "SendLit test email",
-        html: "<p>This is a test email from your SendLit ESP configuration. If you're reading this, it works!</p>",
+        ...mail,
         teamId: config.teamId!,
         espConfigId: config.id,
       });
     }
-    await recordEspTestResult(
-      config.ownerScope === "organization" ? config.organizationId! : config.teamId!,
-      "success",
-      undefined,
-      config.espId,
-      config.ownerScope as "organization" | "team",
-    );
+    await recordEspTestResult(config.id, "success");
     captureEvent({
       event: "esp_test_succeeded",
       source,
@@ -89,13 +83,7 @@ export async function testEspConfig({
     return { success: true };
   } catch (err: any) {
     const message = explainSmtpError(err, config);
-    await recordEspTestResult(
-      config.ownerScope === "organization" ? config.organizationId! : config.teamId!,
-      "failed",
-      message,
-      config.espId,
-      config.ownerScope as "organization" | "team",
-    );
+    await recordEspTestResult(config.id, "failed", message);
     captureError({
       error: err,
       source,
@@ -106,5 +94,3 @@ export async function testEspConfig({
     return { success: false, error: message };
   }
 }
-
-import { createTransport } from "nodemailer";

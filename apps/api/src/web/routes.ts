@@ -25,7 +25,7 @@ const settingsImpl = s.router(contract.settings.web, {
     try {
       return { status: 200, body: await updateWebSettings((req as any).teamId, body) };
     } catch (error) {
-      if (error instanceof WebPublishingError && error.status !== 404) {
+      if (error instanceof WebPublishingError) {
         return { status: error.status, body: { error: error.message } };
       }
       throw error;

@@ -43,10 +43,6 @@ export async function enqueueDueOngoingSequences(): Promise<void> {
  * `mail/sequence-worker.ts` → `process-ongoing-sequence.ts`).
  */
 export async function processOngoingSequences(): Promise<void> {
-  if (!process.env.PIXEL_SIGNING_SECRET) {
-    throw new Error("PIXEL_SIGNING_SECRET environment variable is not defined");
-  }
-
   while (true) {
     try {
       await enqueueDueOngoingSequences();

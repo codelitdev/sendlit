@@ -1,10 +1,10 @@
 import { contract, eventNameSchema } from "@sendlit/api-contract";
 import { createExpressEndpoints, initServer } from "@ts-rest/express";
 import { Router } from "express";
-import rateLimit from "express-rate-limit";
 import { requireAuth } from "../auth/middleware";
 import { requireTeam } from "../auth/require-team";
-import { isPlanGateError } from "../billing/errors";
+import { teamRateLimit } from "../auth/team-rate-limit";
+import { planGateHttp } from "../billing/errors";
 import { requestConsentContext } from "../contacts/consent-context";
 import {
   createEventDefinition,
@@ -23,21 +23,8 @@ router.use("/events", requireAuth, requireTeam);
 // Team-keyed, like transactional (`docs/transactional-emails.md#rate-limiting`):
 // one server often sends for many teams from a single IP. Events are higher
 // volume than sends but far cheaper. See docs/custom_events.md.
-function teamKey(req: any): string {
-  return req.teamId;
-}
-
-const limiter = (max: number) =>
-  rateLimit({
-    windowMs: 60_000,
-    max,
-    standardHeaders: true,
-    legacyHeaders: false,
-    keyGenerator: teamKey,
-    message: { error: "too_many_requests", error_description: "Too many requests." },
-  });
-const trackLimiter = limiter(600);
-const readLimiter = limiter(300);
+const trackLimiter = teamRateLimit(600);
+const readLimiter = teamRateLimit(300);
 
 // Mounted at the API root: scope the limiters to `/events` only.
 router.use("/events", (req, res, next) => {
@@ -73,9 +60,8 @@ const impl = s.router(contract.events, {
       });
       return { status: 202, body: result };
     } catch (err) {
-      if (isPlanGateError(err)) {
-        return { status: err.status, body: { error: err.code, ...err.details } } as any;
-      }
+      const gated = planGateHttp(err);
+      if (gated) return gated as any;
       if (err instanceof EventsError) {
         const status = err.code === "contact_not_found" ? 404 : 422;
         return { status, body: { error: err.code } };

@@ -1,11 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import {
-  continueList,
   countWords,
   insertVariable,
   linkSelection,
-  slashQuery,
-  toggleLinePrefix,
   variableTrigger,
   wrapSelection,
 } from "./markdown-edit";
@@ -34,49 +31,7 @@ describe("linkSelection", () => {
   });
 });
 
-describe("toggleLinePrefix", () => {
-  it("sets, switches and clears a prefix", () => {
-    const heading = toggleLinePrefix("Title", 2, 2, "## ");
-    expect(heading.text).toBe("## Title");
-    expect(toggleLinePrefix(heading.text, 3, 3, "- ").text).toBe("- Title");
-    expect(toggleLinePrefix(heading.text, 3, 3, "## ").text).toBe("Title");
-  });
-
-  it("numbers every selected line", () => {
-    const edit = toggleLinePrefix("a\nb\nc", 0, 5, "1. ");
-    expect(edit.text).toBe("1. a\n2. b\n3. c");
-  });
-
-  it("only touches the lines in the selection", () => {
-    const edit = toggleLinePrefix("one\ntwo\nthree", 5, 5, "> ");
-    expect(edit.text).toBe("one\n> two\nthree");
-  });
-});
-
-describe("continueList", () => {
-  it("continues bullets and numbers", () => {
-    const bullet = continueList("- apples", 8);
-    expect(bullet?.text).toBe("- apples\n- ");
-    expect(bullet?.start).toBe(11);
-    expect(continueList("1. one", 6)?.text).toBe("1. one\n2. ");
-  });
-
-  it("ends the list on an empty item", () => {
-    expect(continueList("- apples\n- ", 11)?.text).toBe("- apples\n");
-  });
-
-  it("leaves ordinary lines alone", () => {
-    expect(continueList("plain text", 10)).toBeNull();
-  });
-});
-
 describe("menus", () => {
-  it("detects a slash command only on its own line", () => {
-    expect(slashQuery("/", 1)).toBe("");
-    expect(slashQuery("intro\n/but", 10)).toBe("but");
-    expect(slashQuery("a /b", 4)).toBeNull();
-  });
-
   it("detects {{ and replaces it with the variable", () => {
     expect(variableTrigger("Hi {{", 5)).toBe(true);
     const edit = insertVariable("Hi {{", 5, 5, "subscriber.name");

@@ -238,7 +238,6 @@ export function EmailEditor({
     null,
   );
   const [toast, setToast] = useState<string | null>(null);
-  const [, setHistoryVersion] = useState(0);
 
   // Tracks the last value this component itself emitted via onChange, in the
   // stored shape. This lets us tell a genuine external reset (another record
@@ -288,7 +287,6 @@ export function EmailEditor({
   const commitEmail = useCallback(
     (nextEmail: Email, historyKey: string | null = null) => {
       historyRef.current.record(emailRef.current, historyKey);
-      setHistoryVersion((version) => version + 1);
       publish(nextEmail);
     },
     [publish],
@@ -311,7 +309,6 @@ export function EmailEditor({
     const nextEmail = load(initialEmail);
     emailRef.current = nextEmail;
     historyRef.current.reset();
-    setHistoryVersion((version) => version + 1);
     setEmail(nextEmail);
     setActiveId(null);
     setSelectedId(null);
@@ -509,18 +506,13 @@ export function EmailEditor({
   /** Inserts what a menu offered at `index`, replacing `replaceId` if given. */
   const insertChoice = useCallback(
     (choice: BlockChoice, index: number, replaceId?: string) => {
-      if (choice.text !== undefined && itemsOn) {
-        const id = insertText(index, choice.text);
-        if (id) activate(id, "end");
-        return;
-      }
-      const type = choice.blockType ?? "text";
-      const settings =
-        choice.text !== undefined ? { content: choice.text } : choice.settings;
-      const id = insertBlock(type, index, settings, replaceId);
+      const id =
+        choice.text !== undefined
+          ? insertText(index, choice.text)
+          : insertBlock(choice.blockType ?? "text", index, choice.settings, replaceId);
       if (id) focusBlock(id);
     },
-    [activate, focusBlock, insertBlock, insertText, itemsOn],
+    [focusBlock, insertBlock, insertText],
   );
 
   // ---- whole-row actions --------------------------------------------------
@@ -591,27 +583,6 @@ export function EmailEditor({
         blockRegistry,
       ),
     [blockRegistry],
-  );
-
-  const moveBlock = useCallback(
-    (id: string, direction: "up" | "down") => {
-      const content = emailRef.current.content;
-      const rows = rowsOf(content, mode);
-      const index = rows.findIndex((row) => row.id === id);
-      if (index === -1 || !canMoveRow(rows, id, direction)) return;
-      const other = rows[direction === "up" ? index - 1 : index + 1];
-      const row = rows[index];
-      const [first, second] = direction === "up" ? [row, other] : [other, row];
-      const lo = Math.min(row.start, other.start);
-      const hi = Math.max(row.end, other.end);
-      commitContent([
-        ...content.slice(0, lo),
-        ...content.slice(first.start, first.end),
-        ...content.slice(second.start, second.end),
-        ...content.slice(hi),
-      ]);
-    },
-    [canMoveRow, commitContent, mode, rowsOf],
   );
 
   const dropBlock = useCallback(() => {
@@ -712,7 +683,8 @@ export function EmailEditor({
    * went. */
   const moveRow = useCallback(
     (id: string, direction: "up" | "down") => {
-      const rows = rowsOf(emailRef.current.content, mode);
+      const content = emailRef.current.content;
+      const rows = rowsOf(content, mode);
       if (!canMoveRow(rows, id, direction)) {
         announce(`Can't move ${direction === "up" ? "higher" : "lower"}`);
         return;
@@ -720,7 +692,18 @@ export function EmailEditor({
       const focused = document.activeElement as HTMLElement | null;
       const caret =
         focused instanceof HTMLTextAreaElement ? focused.selectionStart : null;
-      moveBlock(id, direction);
+      const index = rows.findIndex((row) => row.id === id);
+      const other = rows[direction === "up" ? index - 1 : index + 1];
+      const row = rows[index];
+      const [first, second] = direction === "up" ? [row, other] : [other, row];
+      const lo = Math.min(row.start, other.start);
+      const hi = Math.max(row.end, other.end);
+      commitContent([
+        ...content.slice(0, lo),
+        ...content.slice(first.start, first.end),
+        ...content.slice(second.start, second.end),
+        ...content.slice(hi),
+      ]);
       announce(`Moved ${direction}`);
       // Reordering can take focus off the row; put it back.
       setTimeout(() => {
@@ -733,7 +716,7 @@ export function EmailEditor({
         } else row.querySelector<HTMLElement>(".sle-hit")?.focus();
       });
     },
-    [announce, canMoveRow, mode, moveBlock, rowsOf],
+    [announce, canMoveRow, commitContent, mode, rowsOf],
   );
 
   const navigate = useCallback(
@@ -818,7 +801,6 @@ export function EmailEditor({
 
   const restore = useCallback(
     (snapshot: Email | undefined) => {
-      setHistoryVersion((version) => version + 1);
       if (!snapshot) return;
       publish(snapshot);
       const ids = new Set(snapshot.content.map((block) => block.id));
@@ -953,9 +935,7 @@ export function EmailEditor({
 
   function jump(target: ChecklistItem["target"]) {
     setMode("write");
-    setInsertAfterId(null);
-    setSelectedId(null);
-    setActiveId(null);
+    deselect();
     // Wait for the mode switch to render before moving focus.
     setTimeout(() => {
       if (target.type === "block") {
@@ -1148,9 +1128,7 @@ export function EmailEditor({
           variables={variables}
           onPickVariable={(variable) => {
             setInsertAfterId(null);
-            const id = itemsOn
-              ? insertText(row.end, `${variable.tag} `)
-              : insertBlock("text", row.end, { content: `${variable.tag} ` });
+            const id = insertText(row.end, `${variable.tag} `);
             if (id) focusBlock(id);
           }}
         />
@@ -1486,9 +1464,6 @@ export function EmailEditor({
                 {pinnedIndex === -1 && writeMore}
               </div>
             </div>
-            {mode === "write" && (
-              <p className="sle-cap">Switch to Style to see it as readers will.</p>
-            )}
           </section>
         </div>
 

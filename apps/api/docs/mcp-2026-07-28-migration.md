@@ -215,15 +215,12 @@ as MCP Inspector still depend on it, even though DCR is deprecated by the
 ### Custom CIMD fetch and client compatibility
 
 `auth/cimd-fetch.ts` is genuine compatibility code outside the MCP wire
-protocol. It exists for two reasons:
+protocol. It wraps the pinned fetcher from `@better-auth/cimd/node` because VS
+Code and Claude publish optional OAuth grant types that SendLit's OAuth provider
+does not implement, although both clients use Authorization Code with PKCE for
+this connection.
 
-1. Better Auth `1.7.0-rc.4`'s secure fetch helper is incompatible with Node
-   24's `lookup(..., { all: true })` callback contract.
-2. VS Code and Claude publish optional OAuth grant types that SendLit's OAuth
-   provider does not implement, although both clients use Authorization Code
-   with PKCE for this connection.
-
-The custom fetcher:
+Together they:
 
 - requires an HTTPS metadata URL;
 - resolves all DNS answers and rejects private, loopback, link-local,
@@ -290,7 +287,7 @@ there is no home-grown MCP protocol compatibility layer.
 | Zod 3 bridge                  | SendLit `mcp/schema.ts`                    | Converts existing schemas to SDK 2 Standard Schema                          |
 | OAuth discovery               | `@codelitdev/oauth-server-kit/mcp`         | Publishes MCP/OAuth discovery routes                                        |
 | OAuth server                  | Better Auth OAuth provider and CIMD plugin | Authorization, PKCE, consent, tokens, CIMD, and DCR                         |
-| Client metadata normalization | SendLit `auth/cimd-fetch.ts`               | Node 24 fetch correction and narrowly scoped VS Code/Claude grant filtering |
+| Client metadata normalization | SendLit `auth/cimd-fetch.ts`               | Narrowly scoped VS Code/Claude grant filtering                              |
 | JSON result normalization     | SendLit `mcp/tools/responses.ts`           | Keeps text and structured content JSON-equivalent                           |
 
 The following compatibility mechanisms are not present:
@@ -356,19 +353,16 @@ implemented.
 
 The installed API dependency set resolves to:
 
-- `@modelcontextprotocol/server@2.0.0`;
-- `@modelcontextprotocol/node@2.0.0`;
-- `@modelcontextprotocol/client@2.0.0` as a development/test dependency;
+- `@codelitdev/mcp-server-kit`, which brings in `@modelcontextprotocol/server`
+  and `zod-to-json-schema`;
+- `@modelcontextprotocol/client` as a development/test dependency;
 - `zod@3.25.76`;
-- `zod-to-json-schema@3.25.2`;
 - `better-auth@1.7.0-rc.4`;
 - `@better-auth/oauth-provider@1.7.0-rc.4`;
 - `@better-auth/cimd@1.7.0-rc.4`; and
 - `@codelitdev/oauth-server-kit@0.1.0-alpha.0`.
 
-`apps/api/package.json` permits compatible SDK 2 patch/minor updates with
-`^2.0.0`; the lockfile currently resolves the MCP packages to `2.0.0`. The
-Better Auth packages are pinned to the same exact release candidate.
+The Better Auth packages are pinned to the same exact release candidate.
 
 The API has no direct dependency on the v1 `@modelcontextprotocol/sdk` package.
 A transitive dependency may still install SDK v1 for another library; it is not

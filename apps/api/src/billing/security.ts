@@ -5,8 +5,10 @@ import type {
   BillingAction as EngineBillingAction,
 } from "@codelitdev/billing/workflows";
 import type { BillingGrantTarget } from "@codelitdev/platform/billing";
+import { billingActionSchema } from "@sendlit/api-contract";
 import { fromNodeHeaders } from "better-auth/node";
 import { and, eq, gt, like, lte } from "drizzle-orm";
+import type { z } from "zod";
 import { auth } from "../auth/better-auth";
 import { dashboardSessionBoundary } from "../auth/csrf";
 import { db } from "../db/client";
@@ -17,14 +19,7 @@ import {
   recentAuthMaxAgeMs,
 } from "./engine";
 
-export type BillingAction =
-  | "organization_checkout"
-  | "checkout"
-  | "portal"
-  | "plan_change"
-  | "cancellation"
-  | "organization_close"
-  | "pending_hide";
+export type BillingAction = z.infer<typeof billingActionSchema>;
 
 /** Actions the billing engine consumes through Platform grants. The other
  * two (`organization_close`, `pending_hide`) are SendLit-only and keep the
@@ -44,16 +39,6 @@ export type BillingSecurityFailure = {
   status: 401 | 403 | 503;
   body: { error: string };
 };
-
-export const billingActions: readonly BillingAction[] = [
-  "organization_checkout",
-  "checkout",
-  "portal",
-  "plan_change",
-  "cancellation",
-  "organization_close",
-  "pending_hide",
-] as const;
 
 function tokenHash(token: string): string {
   return createHash("sha256").update(token, "utf8").digest("hex");
@@ -172,7 +157,7 @@ export async function issueBillingActionToken(
 ): Promise<BillingSecurityFailure | { token: string; expiresAt: string }> {
   const boundary = dashboardSessionBoundary(req, res);
   if (boundary) return boundary;
-  if (!validTarget(target) || !billingActions.includes(action)) {
+  if (!validTarget(target) || !billingActionSchema.options.includes(action)) {
     return { status: 403, body: { error: "billing_action_invalid" } };
   }
   try {
@@ -382,9 +367,3 @@ export async function requireBillingAction(
     return { status: 503, body: { error: "billing_security_unavailable" } };
   }
 }
-
-export {
-  billingMutationOrigin,
-  dashboardSessionBoundary,
-  ensureCsrfCookie,
-} from "../auth/csrf";

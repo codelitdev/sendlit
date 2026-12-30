@@ -6,20 +6,15 @@ import crypto from "node:crypto";
  * dictionary/rainbow-table attacked back to real addresses. Versioned so the
  * key can rotate with dual lookup/write while existing rows are rewritten
  * (see `docs/bounces-and-complaints.md#8-suppression-model`). Only version 1
- * is wired today; a future rotation adds `SUPPRESSION_HASH_KEY_V2` and a
- * migration that rewrites `hashKeyVersion`.
+ * exists today; a future rotation adds a second key and a migration that
+ * rewrites `hashKeyVersion`.
  */
 const CURRENT_HASH_KEY_VERSION = 1;
 
-function envVarForVersion(version: number): string {
-  return version === 1 ? "SUPPRESSION_HASH_KEY" : `SUPPRESSION_HASH_KEY_V${version}`;
-}
-
-function getHashKey(version: number): Buffer {
-  const envVar = envVarForVersion(version);
-  const raw = process.env[envVar];
+function getHashKey(): Buffer {
+  const raw = process.env.SUPPRESSION_HASH_KEY;
   if (!raw) {
-    throw new Error(`${envVar} environment variable is not defined`);
+    throw new Error("SUPPRESSION_HASH_KEY environment variable is not defined");
   }
   return Buffer.from(raw, "utf8");
 }
@@ -27,7 +22,7 @@ function getHashKey(version: number): Buffer {
 /** Throws if the current key is missing/malformed — call at startup to fail
  * fast, matching `assertEspEncryptionKeyConfigured`. */
 export function assertSuppressionHashKeyConfigured(): void {
-  getHashKey(CURRENT_HASH_KEY_VERSION);
+  getHashKey();
 }
 
 export function currentHashKeyVersion(): number {
@@ -46,12 +41,9 @@ export function purgedRecipientMarker(normalizedRecipient: string): string {
 /** `normalizedRecipient` must already be normalized (see `utils/email.ts`) —
  * this function never normalizes on its own so callers can't accidentally
  * hash a raw, differently-cased address. */
-export function hashRecipient(
-  normalizedRecipient: string,
-  version: number = CURRENT_HASH_KEY_VERSION,
-): string {
+export function hashRecipient(normalizedRecipient: string): string {
   return crypto
-    .createHmac("sha256", getHashKey(version))
+    .createHmac("sha256", getHashKey())
     .update(normalizedRecipient)
     .digest("hex");
 }

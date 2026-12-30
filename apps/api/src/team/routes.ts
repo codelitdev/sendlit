@@ -3,7 +3,7 @@ import { createExpressEndpoints, initServer } from "@ts-rest/express";
 import { type NextFunction, type Request, type Response, Router } from "express";
 import { createApiKey, deleteApiKey, getApiKeysByTeamId } from "../apikey/queries";
 import { requireAuth } from "../auth/middleware";
-import { isPlanGateError } from "../billing/errors";
+import { planGateHttp } from "../billing/errors";
 import { getOrganizationMembership } from "../organization/queries";
 import { getUser } from "../user/queries";
 import { serializeDates } from "../utils/serialize";
@@ -24,7 +24,7 @@ router.use("/teams", requireAuth);
 
 /**
  * Team management is account-level (list/create/rename/delete which teams an
- * account belongs to), not team-scoped \u2014 so, unlike every other router, this
+ * account belongs to), not team-scoped. Unlike every other router, this
  * one does not run `requireTeam`. It's also restricted to user-authenticated
  * sessions: an API key is intentionally scoped to exactly one
  * team, so allowing it to enumerate or manage every team its owning account
@@ -42,13 +42,6 @@ router.use("/teams", (req: Request, res: Response, next: NextFunction) => {
 });
 
 const s = initServer();
-
-/** API keys are how CourseLit-style integrations (and MCP clients) actually
- * access a team. A team can hold several, independently named/revocable \u2014
- * e.g. one per integration \u2014 without any of them exposing another team. */
-async function requireMembership(teamId: string, userId: string) {
-  return getTeamMembership(teamId, userId);
-}
 
 /** `teams.teamId` is this row's *own* public identifier, not an internal
  * tenant-FK to another resource — so, unlike `omitInternal()`, only drop
@@ -77,7 +70,7 @@ function toPublicTeam(
 async function resolveTeamParam(teamId: string, userId: string) {
   const team = await getTeamByTeamId(teamId);
   if (!team) return null;
-  const membership = await requireMembership(team.id, userId);
+  const membership = await getTeamMembership(team.id, userId);
   if (!membership) return null;
   return { team, membership };
 }
@@ -122,12 +115,8 @@ const impl = s.router(contract.teams, {
       });
       return { status: 201, body: serializeDates(toPublicTeam(team)) };
     } catch (error) {
-      if (isPlanGateError(error)) {
-        return {
-          status: error.status,
-          body: { error: error.code, ...error.details },
-        } as any;
-      }
+      const gated = planGateHttp(error);
+      if (gated) return gated as any;
       throw error;
     }
   },

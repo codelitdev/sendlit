@@ -4,10 +4,12 @@ export function headerString(
   headers: Record<string, string | string[] | undefined>,
   name: string,
 ): string {
-  // Express lower-cases incoming header names; accept either case so unit
-  // tests can pass either form.
-  const value = headers[name] ?? headers[name.toLowerCase()];
+  const value = headers[name];
   return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
+}
+
+export function parsePayload(rawBody: Buffer): any {
+  return JSON.parse(rawBody.toString("utf8"));
 }
 
 /** Timing-safe string comparison — always compares equal-length buffers

@@ -263,17 +263,4 @@ describe("EmailEditorScreen", () => {
       ),
     ).toBe(false);
   });
-
-  it("does not expose template duplication from the editor", async () => {
-    render(
-      <EmailEditorScreen
-        exitFallbackHref="/templates"
-        purpose="transactional"
-        initialContent={initialContent}
-        onSave={mock()}
-      />,
-    );
-
-    expect(screen.queryByText(/Duplicate/)).toBeNull();
-  });
 });

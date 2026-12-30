@@ -75,3 +75,6 @@ export const feedbackRequirementSchema = z.object({
   /** Emails the organization has sent so far, across all its teams. */
   sentSoFar: z.number().int(),
 });
+
+export type FeedbackConnection = z.infer<typeof feedbackConnectionSchema>;
+export type FeedbackRequirement = z.infer<typeof feedbackRequirementSchema>;

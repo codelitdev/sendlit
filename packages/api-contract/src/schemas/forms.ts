@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { consentInputSchema } from "./consent";
+import { httpUrl } from "./web";
 
 /** A public signup form. `url` is its hosted page; embedded HTML forms post
  * to the same URL. */
@@ -42,10 +43,7 @@ export const createSignupFormBodySchema = z.object({
     .describe(
       "Send a confirmation email and subscribe only once it's clicked (default true)",
     ),
-  redirectUrl: z
-    .string()
-    .url()
-    .refine((value) => /^https?:\/\//i.test(value), "Must be an http(s) URL")
+  redirectUrl: httpUrl
     .nullable()
     .optional()
     .describe("Where to send people after they submit the hosted or embedded form"),
@@ -162,5 +160,4 @@ export const signupConfirmationSchema = z.object({
     .describe("The person is subscribed. Confirming again is harmless."),
 });
 
-export type ConfirmSignupInput = z.infer<typeof confirmSignupBodySchema>;
 export type SignupConfirmation = z.infer<typeof signupConfirmationSchema>;

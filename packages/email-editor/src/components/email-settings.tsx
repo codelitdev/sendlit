@@ -3,6 +3,7 @@ import { SettingsInput } from "@/components/settings/settings-input";
 import { SettingsSection } from "@/components/settings/settings-section";
 import { SettingsSelect } from "@/components/settings/settings-select";
 import { SettingsSlider } from "@/components/settings/settings-slider";
+import { pxToNumber } from "@/lib/utils";
 import type { Email, EmailStyle } from "../types/email-editor";
 
 interface EmailSettingsProps {
@@ -17,20 +18,7 @@ export function EmailSettings({
   updateEmailStyle,
 }: EmailSettingsProps) {
   const handleStyleChange = (path: string[], value: any) => {
-    // Create a nested update based on the path
-    const update: any = {};
-    let current = update;
-
-    // Build the nested structure
-    for (let i = 0; i < path.length - 1; i++) {
-      current[path[i]] = {};
-      current = current[path[i]];
-    }
-
-    // Set the final value
-    current[path[path.length - 1]] = value;
-
-    updateEmailStyle(update);
+    updateEmailStyle(path.reduceRight<any>((inner, key) => ({ [key]: inner }), value));
   };
 
   const handleMetaChange = (field: string, value: any) => {
@@ -43,14 +31,6 @@ export function EmailSettings({
     });
   };
 
-  // Helper function to convert px string to number
-  const pxToNumber = (value: string | undefined, defaultValue: number): number => {
-    if (!value) return defaultValue;
-    const match = value.match(/^(\d+)px$/);
-    return match ? Number.parseInt(match[1], 10) : defaultValue;
-  };
-
-  // Font family options
   const fontFamilyOptions = [
     { value: "Arial, sans-serif", label: "Arial" },
     { value: "Helvetica, sans-serif", label: "Helvetica" },
@@ -60,15 +40,12 @@ export function EmailSettings({
     { value: "monospace", label: "Monospace" },
   ];
 
-  // Ensure meta object exists with defaults
-  const meta = email.meta || {};
-
   return (
     <div className="space-y-4">
       <SettingsSection title="Email Meta">
         <SettingsInput
           label="Preview Text"
-          value={meta.previewText || ""}
+          value={email.meta.previewText || ""}
           onChange={(value) => handleMetaChange("previewText", value)}
           placeholder="Enter preview text that appears in email clients"
         />

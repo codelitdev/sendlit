@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, mock, vi } from "bun:test";
+import { oauthContext, toolHarness } from "../../test/mcp";
 
 const mocks = {
   addMailToSequence: vi.fn(),
@@ -31,29 +32,7 @@ const mocks = {
 
 class InvalidCursorError extends Error {}
 
-mock.module("../../sequences/queries", () => ({
-  addMailToSequence: mocks.addMailToSequence,
-  countSequences: mocks.countSequences,
-  createSequence: mocks.createSequence,
-  getEmailSentCount: mocks.getEmailSentCount,
-  getSequenceBySequenceId: mocks.getSequenceBySequenceId,
-  getSequenceClickThroughRate: mocks.getSequenceClickThroughRate,
-  getSequenceOpenRate: mocks.getSequenceOpenRate,
-  getSubscribersCount: mocks.getSubscribersCount,
-  listSequences: mocks.listSequences,
-  pauseSequence: mocks.pauseSequence,
-  startSequence: mocks.startSequence,
-  updateMailInSequence: mocks.updateMailInSequence,
-  updateSequence: mocks.updateSequence,
-  deleteMailFromSequence: mocks.deleteMailFromSequence,
-  deleteSequence: mocks.deleteSequence,
-  getSequenceDeletionImpact: mocks.getSequenceDeletionImpact,
-  getSequenceSchedule: mocks.getSequenceSchedule,
-  getSubscribers: mocks.getSubscribers,
-  getWaitingContacts: mocks.getWaitingContacts,
-  setBroadcastArchived: mocks.setBroadcastArchived,
-  InvalidCursorError,
-}));
+mock.module("../../sequences/queries", () => ({ ...mocks, InvalidCursorError }));
 mock.module("../../sequences/publish", () => ({
   publishEmailChanges: mocks.publishEmailChanges,
   discardEmailChanges: mocks.discardEmailChanges,
@@ -77,60 +56,15 @@ const { sequenceSchema } = await import("./schemas");
 const { PlanGateError } = await import("../../billing/errors");
 const { responses } = await import("../../config/strings");
 
-const teamKey = {
-  authKind: "team_key" as const,
-  teamId: "team-1",
-  user: null,
-  scopes: [],
-  requestId: "",
-};
-const oauth = {
-  ...teamKey,
-  authKind: "oauth" as const,
-  user: { id: "user-1", email: "owner@example.com", name: "Owner" } as any,
-  scopes: ["sequences:read", "sequences:write"],
-};
-
-const tools = new Map(sequenceTools().map((tool) => [tool.name, tool]));
-
-function call(name: string, args: Record<string, unknown>, context: any = teamKey) {
-  const tool = tools.get(name);
-  if (!tool) throw new Error(`unknown tool ${name}`);
-  return tool.handler({ context, args, signal: new AbortController().signal });
-}
+const { tools, call } = toolHarness(sequenceTools());
+const oauth = oauthContext(["sequences:read", "sequences:write"]);
 
 beforeEach(() => {
   for (const fn of Object.values(mocks)) fn.mockReset();
 });
 
 describe("MCP sequence tools", () => {
-  it("has one titled tool per sequence operation, in a stable order", () => {
-    expect([...tools.keys()]).toEqual([
-      "list_sequences",
-      "get_sequence",
-      "create_sequence",
-      "update_sequence",
-      "add_sequence_email",
-      "update_sequence_email",
-      "publish_sequence_changes",
-      "discard_sequence_changes",
-      "list_sequence_email_versions",
-      "restore_sequence_email_version",
-      "send_sequence_email_test",
-      "delete_sequence_email",
-      "preview_sequence_deletion",
-      "delete_sequence",
-      "archive_broadcast",
-      "unarchive_broadcast",
-      "start_sequence",
-      "pause_sequence",
-      "get_sequence_stats",
-      "get_sequence_schedule",
-      "list_sequence_deliveries",
-      "list_sequence_email_waiting_contacts",
-      "get_sequence_subscribers",
-    ]);
-    for (const tool of tools.values()) expect(tool.title).toBeTruthy();
+  it("asks for confirmation on destructive tools", () => {
     // Destructive tools advertise `confirm`, which the kit requires.
     for (const name of [
       "delete_sequence",

@@ -157,7 +157,8 @@ limit means no published product cap, not permission to exhaust storage.
   normalized verified email. Eligibility is reserved atomically when checkout
   starts and becomes permanently redeemed when the provider creates a
   `trialing` or `active` subscription. Changing the account email does not
-  restore eligibility.
+  restore eligibility. Starting the same checkout again, also after it expired,
+  keeps the trial for the same account and organization.
 - SendLit owns the upgrade, downgrade, and billing-interval-change experience.
   The provider remains responsible for charging the stored payment method,
   tax, invoices, and payment failures. SendLit calls the provider's
@@ -1077,7 +1078,6 @@ apps/api/src/billing/
   errors.ts
   organization-plan-queries.ts
   plan-usage.ts
-  provider.ts
   provider-registry.ts
   providers/dodo/*
   webhooks/*
@@ -1307,6 +1307,7 @@ source                          automatic | operator
 entered_at / evaluated_at
 minimum_hold_until              nullable
 operator_user_id / operator_reason / overridden_at   nullable
+released_at                     nullable; last operator release of an all-pause
 ```
 
 When a team uses a shared organization mailbox, a reputation stop suspends
@@ -1323,6 +1324,12 @@ Recovery uses hysteresis:
 - `all_paused`, including the ten-complaint rule, never auto-recovers; an
   operator must review the sending source/list, record a reason, and release
   it. A release starts at `warned`, not directly at an unobserved clean state.
+  Later evaluations count only messages accepted since the release, plus
+  earlier ones that bounced or drew a complaint since, so the reviewed evidence
+  can't pause the team again but new evidence does.
+- A `warned` or `marketing_paused` team is evaluated below 500 accepted
+  messages too. Rates aren't applied to such a small sample, so the day counts
+  as clean unless the ten-complaint rule is met.
 - A new threshold breach resets the recovery streak. An operator may impose a
   stricter state but cannot override an active payment stop.
 

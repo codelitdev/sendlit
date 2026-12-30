@@ -2,11 +2,10 @@ import { and, asc, count, eq, gt, inArray, sql } from "drizzle-orm";
 import { BOUNCED, COMPLAINED } from "../billing/reputation";
 import { db } from "../db/client";
 import { outboundMessages, teamPurges, teams } from "../db/schema";
-import { getTeamsQuotaUsage } from "../delivery/quota";
+import { getTeamsQuotaUsage, serializeQuotaWindow } from "../delivery/quota";
 import { getTeamsHealth } from "../delivery/team-health";
 
-export const MAIL_ACTIVITY_RANGE_DAYS = [1, 3, 7, 30] as const;
-export type MailActivityRangeDays = (typeof MAIL_ACTIVITY_RANGE_DAYS)[number];
+export type MailActivityRangeDays = 1 | 3 | 7 | 30;
 
 export type OrganizationMailCounts = {
   sent: number;
@@ -21,10 +20,6 @@ function emptyCounts(): OrganizationMailCounts {
 }
 
 const MAIL_COUNT_KEYS = ["sent", "queued", "failed", "bounced", "complained"] as const;
-
-function iso<T extends { resetsAt: Date }>(window: T) {
-  return { ...window, resetsAt: window.resetsAt.toISOString() };
-}
 
 /** Organization-wide mail counts over a window, from the outbound ledger, so
  * broadcasts and sequences count as well as transactional email. Each team
@@ -49,9 +44,6 @@ export async function getOrganizationMailActivity(
     .leftJoin(teamPurges, eq(teamPurges.teamId, teams.id))
     .where(eq(teams.organizationId, organizationId))
     .orderBy(asc(teams.name));
-
-  const mailByTeam = new Map<string, OrganizationMailCounts>();
-  for (const team of orgTeams) mailByTeam.set(team.id, emptyCounts());
 
   const teamIds = orgTeams.map((team) => team.id);
   const [mailRows, health, quota] = await Promise.all([
@@ -81,11 +73,9 @@ export async function getOrganizationMailActivity(
     getTeamsHealth(teamIds),
     getTeamsQuotaUsage(teamIds),
   ]);
-  for (const row of mailRows) {
-    const mail = mailByTeam.get(row.teamId);
-    if (!mail) continue;
-    for (const key of MAIL_COUNT_KEYS) mail[key] = Number(row[key]);
-  }
+  const mailByTeam = new Map<string, OrganizationMailCounts>(
+    mailRows.map(({ teamId, ...mail }) => [teamId, mail]),
+  );
 
   const totals = emptyCounts();
   for (const mail of mailByTeam.values()) {
@@ -103,7 +93,12 @@ export async function getOrganizationMailActivity(
     health: health.get(team.id)!,
     quota: (() => {
       const usage = quota.get(team.id);
-      return usage ? { day: iso(usage.day), month: iso(usage.month) } : null;
+      return usage
+        ? {
+            day: serializeQuotaWindow(usage.day),
+            month: serializeQuotaWindow(usage.month),
+          }
+        : null;
     })(),
   }));
 

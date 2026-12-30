@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import type { BounceClass, DeliveryEventType } from "../../config/constants";
-import { constantTimeEqual } from "./header-utils";
+import { constantTimeEqual, parsePayload } from "./header-utils";
 import type { NormalizedCanonicalEvent, SyncProviderAdapter } from "./types";
 
 /**
@@ -31,10 +31,6 @@ function computeSignature(signingKey: string, sig: MailgunSignature): string {
 function signatureValid(signingKey: string, sig: MailgunSignature): boolean {
   if (!signingKey) return false;
   return constantTimeEqual(computeSignature(signingKey, sig), sig.signature);
-}
-
-function parsePayload(rawBody: Buffer): any {
-  return JSON.parse(rawBody.toString("utf8"));
 }
 
 function extractSignature(parsed: any): MailgunSignature | null {
@@ -94,7 +90,7 @@ export const mailgunAdapter: SyncProviderAdapter = {
 
     const valid =
       signatureValid(credential, sig) ||
-      (Boolean(previousCredential) && signatureValid(previousCredential!, sig));
+      (previousCredential !== undefined && signatureValid(previousCredential, sig));
     // The one-time token dedups replays at the receipt layer.
     return { valid, providerRequestId: sig.token };
   },
@@ -151,7 +147,6 @@ export const mailgunAdapter: SyncProviderAdapter = {
         reason:
           event.reason ?? deliveryStatus.message ?? deliveryStatus.description ?? null,
         occurredAt,
-        metadata: {},
       },
     ];
   },

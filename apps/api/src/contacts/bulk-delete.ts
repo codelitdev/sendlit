@@ -5,7 +5,6 @@ import {
 } from "@sendlit/api-contract";
 import { and, asc, count, eq, inArray, lt, type SQL } from "drizzle-orm";
 import { db } from "../db/client";
-import { genId } from "../db/id";
 import { contacts } from "../db/schema";
 import {
   addOrStrengthenSuppression,
@@ -22,7 +21,7 @@ import { getSegment } from "./segments-queries";
 export const INLINE_DELETE_LIMIT = 1000;
 const BATCH_SIZE = 500;
 
-export const UNSUBSCRIBED_DELETED_EXPLANATION = "Unsubscribed contact was deleted";
+const UNSUBSCRIBED_DELETED_EXPLANATION = "Unsubscribed contact was deleted";
 
 export type SelectionError = "segment_not_found" | "invalid_segment_filter";
 
@@ -205,8 +204,3 @@ export type StartDeletionResult =
   | { status: 404; body: { error: string } }
   | { status: 400; body: { error: string } }
   | { status: 409; body: { error: string; count: number } };
-
-/** A fresh UUIDv7: every contact created before now sorts below it. */
-export function newCutoffId(): string {
-  return genId();
-}

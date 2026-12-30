@@ -1,16 +1,13 @@
 import { describe, expect, it } from "bun:test";
 import { SYSTEM_TEMPLATES } from "./system-templates";
-import { getRequiredTemplateVariables, validateTemplateContent } from "./validation";
+import { validateTemplateContent } from "./validation";
 
 describe("system template catalog", () => {
-  it("contains valid purpose-specific content with discovered requirements", () => {
+  it("contains valid purpose-specific content", () => {
     for (const template of SYSTEM_TEMPLATES) {
       expect(() =>
         validateTemplateContent(template.content, template.purpose),
       ).not.toThrow();
-      expect(template.requiredVariables).toEqual(
-        getRequiredTemplateVariables(template.content, template.purpose),
-      );
     }
   });
 

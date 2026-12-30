@@ -77,6 +77,8 @@ const FILE_STATUS_LABELS: Record<ContactImportStatus, string> = {
 
 const MIGRATION_GUIDES_URL = "https://docs.sendlit.app/migrate/overview";
 
+type ImportTotal = Omit<ImportContactsResult, "importId" | "contacts">;
+
 type Step = "pick" | "map" | "importing" | "done";
 
 /**
@@ -95,7 +97,7 @@ export function ImportContactsDialog({ onImported }: { onImported: () => void })
   const [consentConfirmed, setConsentConfirmed] = useState(false);
   const [fileStatus, setFileStatus] = useState<ContactImportStatus>("subscribed");
   const [progress, setProgress] = useState(0);
-  const [result, setResult] = useState<ImportContactsResult | null>(null);
+  const [result, setResult] = useState<ImportTotal | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   function reset() {
@@ -160,9 +162,7 @@ export function ImportContactsDialog({ onImported }: { onImported: () => void })
       .split(",")
       .map((tag) => tag.trim())
       .filter(Boolean);
-    const total: ImportContactsResult = {
-      importId: "",
-      contacts: [],
+    const total: ImportTotal = {
       created: 0,
       updated: 0,
       unchanged: 0,
@@ -185,7 +185,6 @@ export function ImportContactsDialog({ onImported }: { onImported: () => void })
         total.unchanged += chunk.unchanged;
         total.suppressed += chunk.suppressed;
         total.skipped.push(...chunk.skipped);
-        total.contacts.push(...chunk.contacts);
         setProgress(Math.round(((start + CHUNK_SIZE) / rows.length) * 100));
       }
     } catch (err) {

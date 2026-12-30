@@ -2,7 +2,6 @@
 
 import {
   type BlockComponent,
-  defaultEmail,
   type Email,
   normalizeEmail,
   renderEmailToHtml,
@@ -30,10 +29,6 @@ export interface EmailPreviewProps {
  * Renders a scaled-down, real (not a mock/screenshot) preview of an email's
  * content \u2014 the same `renderEmailToHtml` used for actual outgoing mail,
  * dropped into a sandboxed `<iframe srcDoc>` and scaled to fit its container.
- * Ported from CourseLit's `TemplateEmailPreview`
- * (`apps/web/app/.../mails/new/template-email-preview.tsx`); used by
- * `TemplateChooser` so picking a starting template shows what it actually
- * looks like, not just its title.
  */
 export function EmailPreview({
   content,
@@ -58,7 +53,7 @@ export function EmailPreview({
 
   useEffect(() => {
     if (content) {
-      const normalizedEmail = normalizeEmailForPreview(content);
+      const normalizedEmail = normalizeEmail(content);
 
       startTransition(() => {
         setRenderedHTML(null);
@@ -127,7 +122,7 @@ export function EmailPreview({
     );
   }
 
-  const normalizedEmail = normalizeEmailForPreview(content);
+  const normalizedEmail = normalizeEmail(content);
   const previewWidth = getPreviewWidth(normalizedEmail);
   const minHeightPx = toPixels(minHeight);
   const fixedPreviewHeight = previewHeight ? toPixels(previewHeight) : null;
@@ -136,8 +131,7 @@ export function EmailPreview({
   // exactly filled `minHeight`. Once known, scale that real height down to
   // match what's actually visible — using it unscaled would reserve space
   // for a 1:1 render, leaving a blank gap under the shrunk-down content.
-  const previewViewportHeight =
-    contentHeight ?? (scale > 0 ? minHeightPx / scale : minHeightPx);
+  const previewViewportHeight = contentHeight ?? minHeightPx / scale;
   const renderedPreviewHeight = contentHeight
     ? previewViewportHeight * scale
     : minHeightPx;
@@ -170,11 +164,7 @@ export function EmailPreview({
             contentResizeObserverRef.current?.disconnect();
             const measureContentHeight = () => {
               const measured = getPreviewDocumentHeight(iframe.contentDocument);
-              if (measured) {
-                setContentHeight((current) =>
-                  current === measured ? current : measured,
-                );
-              }
+              if (measured) setContentHeight(measured);
             };
 
             measureContentHeight();
@@ -213,9 +203,7 @@ function getPreviewDocumentHeight(doc: Document | null): number {
 }
 
 function getPreviewWidth(email: Email): number {
-  const width =
-    email.style?.structure?.page?.width || defaultEmail.style.structure.page.width;
-  const parsedWidth = Number.parseInt(width || "600px", 10);
+  const parsedWidth = Number.parseInt(email.style.structure.page.width ?? "", 10);
   return Number.isFinite(parsedWidth) ? parsedWidth : 600;
 }
 
@@ -223,5 +211,3 @@ function toPixels(value: string): number {
   const parsed = Number.parseInt(value, 10);
   return Number.isFinite(parsed) ? parsed : 420;
 }
-
-const normalizeEmailForPreview = normalizeEmail;

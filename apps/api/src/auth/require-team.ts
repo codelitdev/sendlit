@@ -1,13 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 import { getTeamByTeamId, getTeamMembership, listTeamsForUser } from "../team/queries";
 
-function getHeaderValue(value: unknown): string | undefined {
-  if (Array.isArray(value)) {
-    return typeof value[0] === "string" ? value[0] : undefined;
-  }
-  return typeof value === "string" ? value : undefined;
-}
-
 export type UserTeamResolution =
   | { ok: true; teamId: string }
   | {
@@ -25,9 +18,11 @@ export type UserTeamResolution =
  */
 export async function resolveUserTeam(
   userId: string,
-  headerTeamIdValue: unknown,
+  headerTeamIdValue: string | string[] | undefined,
 ): Promise<UserTeamResolution> {
-  const headerTeamId = getHeaderValue(headerTeamIdValue);
+  const headerTeamId = Array.isArray(headerTeamIdValue)
+    ? headerTeamIdValue[0]
+    : headerTeamIdValue;
   if (headerTeamId) {
     const invalid = {
       ok: false as const,

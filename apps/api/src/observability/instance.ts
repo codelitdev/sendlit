@@ -29,7 +29,6 @@ const PROPERTY_ALLOWLIST = new Set([
   "version_id",
   "ongoing_sequence_id",
   "template_id",
-  "segment_id",
   "email_id",
   "event_type",
   "action_type",
@@ -51,7 +50,6 @@ const PROPERTY_ALLOWLIST = new Set([
   "error_code",
   "response_code",
   "route",
-  "worker_name",
   "alert_code",
   "billing_alert",
   "age_ms",
@@ -79,7 +77,7 @@ const PROPERTY_ALLOWLIST = new Set([
   "sequences_enrolled",
   "event_source",
   "definition_origin",
-  // Transactional email: already sent, were missing from the allowlist.
+  // Transactional email.
   "txe_id",
   "delivery_source",
   // Organization deletion (organization/delete.ts): counts only.
@@ -113,7 +111,6 @@ const IDENTIFIER_KEYS = new Set([
   "sequence_id",
   "ongoing_sequence_id",
   "template_id",
-  "segment_id",
   "email_id",
   "job_id",
   "organization_id",

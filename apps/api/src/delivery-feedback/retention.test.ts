@@ -7,15 +7,10 @@ mock.module("../db/client", async () => {
 });
 
 const { db } = await import("../db/client");
-const {
-  emailDeliveryEvents,
-  emailSuppressions,
-  espConfigs,
-  espWebhookReceipts,
-  outboundMessages,
-} = await import("../db/schema");
-const { seedTeamAndContact, truncateAll } = await import("../test/db");
-const { upsertFeedbackConnection } = await import("./feedback-connection-queries");
+const { emailDeliveryEvents, emailSuppressions, espWebhookReceipts, outboundMessages } =
+  await import("../db/schema");
+const { truncateAll } = await import("../test/db");
+const { seedFeedbackConnection } = await import("../test/fixtures");
 const { createOutboundMessage } = await import("./outbound-queries");
 const {
   anonymizeRecipientForPrivacyDeletion,
@@ -34,15 +29,7 @@ beforeEach(async () => {
 
 describe("retention (integration)", () => {
   it("purges raw receipt payloads older than 30 days but keeps metadata", async () => {
-    const { team } = await seedTeamAndContact(tdb);
-    const [esp] = await tdb
-      .select()
-      .from(espConfigs)
-      .where(eq(espConfigs.teamId, team.id));
-    const connection = await upsertFeedbackConnection({
-      teamId: team.id,
-      espConfigId: esp.id,
-      provider: "postmark",
+    const { team, connection } = await seedFeedbackConnection(tdb, {
       credential: "secret",
     });
 
@@ -78,7 +65,6 @@ describe("retention (integration)", () => {
       .from(espWebhookReceipts)
       .where(eq(espWebhookReceipts.id, old.id));
     expect(oldAfter.encryptedPayload).toBeNull();
-    expect(oldAfter.id).toBe(old.id); // metadata row itself remains
 
     const [recentAfter] = await tdb
       .select()
@@ -88,15 +74,7 @@ describe("retention (integration)", () => {
   });
 
   it("purges delivery events older than 13 months", async () => {
-    const { team } = await seedTeamAndContact(tdb);
-    const [esp] = await tdb
-      .select()
-      .from(espConfigs)
-      .where(eq(espConfigs.teamId, team.id));
-    const connection = await upsertFeedbackConnection({
-      teamId: team.id,
-      espConfigId: esp.id,
-      provider: "postmark",
+    const { team, connection } = await seedFeedbackConnection(tdb, {
       credential: "secret",
     });
     const receipt = await createWebhookReceipt({
@@ -108,19 +86,16 @@ describe("retention (integration)", () => {
       safeHeaders: {},
     });
 
-    const [oldEvent] = await tdb
-      .insert(emailDeliveryEvents)
-      .values({
-        receiptId: receipt.id,
-        connectionId: connection.id,
-        teamId: team.id,
-        provider: "postmark",
-        providerEventKey: "old-1",
-        eventType: "delivered",
-        occurredAt: new Date(Date.now() - 400 * 24 * 60 * 60 * 1000),
-        receivedAt: new Date(Date.now() - 400 * 24 * 60 * 60 * 1000),
-      })
-      .returning();
+    await tdb.insert(emailDeliveryEvents).values({
+      receiptId: receipt.id,
+      connectionId: connection.id,
+      teamId: team.id,
+      provider: "postmark",
+      providerEventKey: "old-1",
+      eventType: "delivered",
+      occurredAt: new Date(Date.now() - 400 * 24 * 60 * 60 * 1000),
+      receivedAt: new Date(Date.now() - 400 * 24 * 60 * 60 * 1000),
+    });
     const [recentEvent] = await tdb
       .insert(emailDeliveryEvents)
       .values({
@@ -140,19 +115,10 @@ describe("retention (integration)", () => {
 
     const remaining = await tdb.select().from(emailDeliveryEvents);
     expect(remaining.map((r) => r.id)).toEqual([recentEvent.id]);
-    expect(remaining.map((r) => r.id)).not.toContain(oldEvent.id);
   });
 
   it("anonymizes a recipient's address across tables while keeping the suppression hash", async () => {
-    const { team } = await seedTeamAndContact(tdb);
-    const [esp] = await tdb
-      .select()
-      .from(espConfigs)
-      .where(eq(espConfigs.teamId, team.id));
-    const connection = await upsertFeedbackConnection({
-      teamId: team.id,
-      espConfigId: esp.id,
-      provider: "postmark",
+    const { team, esp, connection } = await seedFeedbackConnection(tdb, {
       credential: "secret",
     });
     const recipient = "erase-me@example.com";

@@ -1,6 +1,6 @@
 import { describe, expect, it, mock, vi } from "bun:test";
 import { Readable } from "node:stream";
-import express from "express";
+import { mockRequireAuth, mockRequireTeam } from "../test/auth";
 
 const mocks = {
   streamContactsCsv: vi.fn(),
@@ -12,15 +12,8 @@ const mocks = {
   listConsentEvents: vi.fn(),
 };
 
-mock.module("../auth/middleware", () => ({
-  requireAuth: (_req: any, _res: any, next: () => void) => next(),
-}));
-mock.module("../auth/require-team", () => ({
-  requireTeam: (req: any, _res: any, next: () => void) => {
-    req.teamId = "team-1";
-    next();
-  },
-}));
+mockRequireAuth();
+mockRequireTeam(() => ({ teamId: "team-1" }));
 class ContactExportError extends Error {
   detail = "Too many fields";
 }
@@ -52,7 +45,7 @@ mock.module("./queries", () => ({
   updateContact: vi.fn(),
 }));
 
-const { requestApp } = await import("../test/http");
+const { jsonApp, requestApp } = await import("../test/http");
 const { default: contactRoutes } = await import("./routes");
 
 describe("GET /contacts/export", () => {
@@ -60,10 +53,8 @@ describe("GET /contacts/export", () => {
     mocks.streamContactsCsv.mockResolvedValue(
       Readable.from(["email\r\n", "a@x.com\r\n"]),
     );
-    const app = express();
-    app.use(contactRoutes);
 
-    const response = await requestApp(app, "/contacts/export");
+    const response = await requestApp(appWithJson(), "/contacts/export");
 
     expect(response.status).toBe(200);
     expect(String(response.headers["content-type"])).toContain("text/csv");
@@ -76,10 +67,8 @@ describe("GET /contacts/export", () => {
     mocks.streamContactsCsv.mockRejectedValue(
       new ContactExportError("export_too_many_custom_fields"),
     );
-    const app = express();
-    app.use(contactRoutes);
 
-    const response = await requestApp(app, "/contacts/export");
+    const response = await requestApp(appWithJson(), "/contacts/export");
 
     expect(response.status).toBe(400);
     expect(response.json<unknown>()).toEqual({
@@ -89,12 +78,7 @@ describe("GET /contacts/export", () => {
   });
 });
 
-function appWithJson() {
-  const app = express();
-  app.use(express.json());
-  app.use(contactRoutes);
-  return app;
-}
+const appWithJson = () => jsonApp(contactRoutes);
 
 function post(path: string, body: unknown) {
   return requestApp(appWithJson(), path, {
@@ -189,13 +173,9 @@ describe("GET /contacts/:contactId/consent", () => {
     const queries = await import("./queries");
     (queries.createContact as any).mockResolvedValue(created);
 
-    await requestApp(appWithJson(), "/contacts", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        email: "a@example.com",
-        consent: { source: "checkout", wording: "News please", actor: "contact" },
-      }),
+    await post("/contacts", {
+      email: "a@example.com",
+      consent: { source: "checkout", wording: "News please", actor: "contact" },
     });
     expect(queries.createContact).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -211,19 +191,14 @@ describe("GET /contacts/:contactId/consent", () => {
       }),
     );
 
-    await requestApp(appWithJson(), "/contacts", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email: "b@example.com", subscribed: false }),
-    });
+    await post("/contacts", { email: "b@example.com", subscribed: false });
     expect(queries.createContact).toHaveBeenLastCalledWith(
       expect.objectContaining({ email: "b@example.com", subscribed: false }),
     );
 
-    const bad = await requestApp(appWithJson(), "/contacts", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email: "a@example.com", consent: { source: "Not OK!" } }),
+    const bad = await post("/contacts", {
+      email: "a@example.com",
+      consent: { source: "Not OK!" },
     });
     expect(bad.status).toBe(400);
   });

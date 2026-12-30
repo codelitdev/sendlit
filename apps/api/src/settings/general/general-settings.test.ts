@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
-import express from "express";
+import { mockRequireAuth, mockRequireTeam } from "../../test/auth";
 
 const requestContext = { teamId: "" };
 
@@ -7,37 +7,22 @@ mock.module("../../db/client", async () => {
   const { makeTestDb } = await import("../../test/db");
   return { db: await makeTestDb() };
 });
-mock.module("../../auth/middleware", () => ({
-  requireAuth: (req: any, _res: any, next: () => void) => {
-    req.authKind = "session";
-    next();
-  },
-}));
-mock.module("../../auth/require-team", () => ({
-  requireTeam: (req: any, _res: any, next: () => void) => {
-    req.teamId = requestContext.teamId;
-    next();
-  },
-}));
+mockRequireAuth(() => ({ authKind: "session" }));
+mockRequireTeam(() => requestContext);
 
 const { db } = await import("../../db/client");
 const { seedTeamAndContact, TEST_POSTAL_ADDRESS, truncateAll } = await import(
   "../../test/db"
 );
 type TestDb = import("../../test/db").TestDb;
-const { requestApp } = await import("../../test/http");
-const { assertMailingAddressConfigured, mailingAddressText, normalizePostalAddress } =
-  await import("./queries");
+const { jsonApp, requestApp } = await import("../../test/http");
+const { mailingAddressText, normalizePostalAddress } = await import("./address");
+const { assertMailingAddressConfigured } = await import("./queries");
 const { default: generalRoutes } = await import("./routes");
 
 const tdb = db as unknown as TestDb;
 
-function app() {
-  const instance = express();
-  instance.use(express.json());
-  instance.use(generalRoutes);
-  return instance;
-}
+const app = () => jsonApp(generalRoutes);
 
 const put = (body: unknown) =>
   requestApp(app(), "/settings/general", {

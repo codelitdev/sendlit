@@ -9,10 +9,7 @@ mock.module("../db/client", async () => {
 const { db } = await import("../db/client");
 const {
   billingCheckoutAttempts,
-  billingPlanStates,
   billingPriceEntries,
-  billingProviderCustomers,
-  billingSubscriptions,
   espConfigs,
   espConfigTeamGrants,
   organizationEspQuotaReservations,
@@ -22,7 +19,6 @@ const {
   teamApiKeys,
   sequences,
   teams,
-  user,
   organizationApiKeys,
 } = await import("../db/schema");
 const {
@@ -35,14 +31,17 @@ const {
   chargeOrganizationQuotaForTests,
   getOrganizationQuotaUsage,
   refundOrganizationQuotaForTests,
-  reserveOrganizationQuotaForOutbound,
+  reserveOrganizationQuota,
 } = await import("../delivery/quota");
 const { createOrganizationEspConfig } = await import("../settings/esp/queries");
 const { createTeam } = await import("../team/queries");
-const { truncateAll } = await import("../test/db");
-const { clearCloudFakeBillingEnv, useCloudFakeBillingEnv } = await import(
-  "../test/billing"
-);
+const { seedUser, truncateAll } = await import("../test/db");
+const {
+  activateFakeCatalog,
+  clearCloudFakeBillingEnv,
+  seedPaidSubscription,
+  useCloudFakeBillingEnv,
+} = await import("../test/billing");
 type TestDb = import("../test/db").TestDb;
 const { listOrganizationAuditEvents } = await import("./audit");
 const {
@@ -59,23 +58,35 @@ const { ensureTeamMembership, getTeamMembership } = await import("../team/querie
 
 const tdb = db as unknown as TestDb;
 
+async function seedOrganizationWithSharedEsp(memberId: string) {
+  const organization = await createOrganization(memberId, "Acme");
+  const team = await createTeam({
+    organizationId: organization.id,
+    creatorUserId: memberId,
+    name: "School A",
+  });
+  const esp = await createOrganizationEspConfig(organization.id, {
+    name: "Shared SMTP",
+    provider: "smtp",
+    host: "smtp.example.com",
+    port: 587,
+    secure: false,
+    fromEmail: "no-reply@example.com",
+  });
+  await tdb
+    .update(espConfigs)
+    .set({ status: "active", activatedAt: new Date() })
+    .where(eq(espConfigs.id, esp.id));
+  return { organization, team, esp };
+}
+
 beforeEach(async () => {
   await truncateAll(tdb);
 });
 
 describe("organizations", () => {
   it("names an automatically-created initial team from its organization", async () => {
-    const [owner] = await tdb
-      .insert(user)
-      .values({
-        id: crypto.randomUUID(),
-        name: "Owner",
-        email: `owner-${crypto.randomUUID()}@example.com`,
-        emailVerified: true,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      })
-      .returning();
+    const owner = await seedUser(tdb);
 
     const organization = await createOrganization(owner.id, "Acme", {
       createInitialTeam: true,
@@ -90,27 +101,8 @@ describe("organizations", () => {
   });
 
   it("rejects case-only duplicate organization names for the same owner", async () => {
-    const [owner, otherOwner] = await tdb
-      .insert(user)
-      .values([
-        {
-          id: crypto.randomUUID(),
-          name: "Owner",
-          email: `owner-${crypto.randomUUID()}@example.com`,
-          emailVerified: true,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        },
-        {
-          id: crypto.randomUUID(),
-          name: "Other Owner",
-          email: `other-owner-${crypto.randomUUID()}@example.com`,
-          emailVerified: true,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        },
-      ])
-      .returning();
+    const owner = await seedUser(tdb);
+    const otherOwner = await seedUser(tdb);
 
     await createOrganization(owner.id, "Acme");
     await expect(createOrganization(owner.id, " acME ")).rejects.toThrow(
@@ -120,17 +112,7 @@ describe("organizations", () => {
   });
 
   it("owns teams through a Better Auth user membership", async () => {
-    const [member] = await tdb
-      .insert(user)
-      .values({
-        id: crypto.randomUUID(),
-        name: "Owner",
-        email: `owner-${crypto.randomUUID()}@example.com`,
-        emailVerified: true,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      })
-      .returning();
+    const member = await seedUser(tdb);
     const organization = await createOrganization(member.id, "Acme");
     const team = await createTeam({
       organizationId: organization.id,
@@ -148,27 +130,8 @@ describe("organizations", () => {
   });
 
   it("adds an existing Better Auth user by normalized email", async () => {
-    const [owner, member] = await tdb
-      .insert(user)
-      .values([
-        {
-          id: crypto.randomUUID(),
-          name: "Owner",
-          email: `owner-${crypto.randomUUID()}@example.com`,
-          emailVerified: true,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        },
-        {
-          id: crypto.randomUUID(),
-          name: "Member",
-          email: `member-${crypto.randomUUID()}@example.com`,
-          emailVerified: true,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        },
-      ])
-      .returning();
+    const owner = await seedUser(tdb);
+    const member = await seedUser(tdb);
     const organization = await createOrganization(owner.id, "Acme");
 
     await expect(
@@ -184,35 +147,8 @@ describe("organizations", () => {
   });
 
   it("allows a team to pin an organization-owned ESP without exposing it as a team ESP", async () => {
-    const [member] = await tdb
-      .insert(user)
-      .values({
-        id: crypto.randomUUID(),
-        name: "Owner",
-        email: `owner-${crypto.randomUUID()}@example.com`,
-        emailVerified: true,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      })
-      .returning();
-    const organization = await createOrganization(member.id, "Acme");
-    const team = await createTeam({
-      organizationId: organization.id,
-      creatorUserId: member.id,
-      name: "School A",
-    });
-    const esp = await createOrganizationEspConfig(organization.id, {
-      name: "Shared SMTP",
-      provider: "smtp",
-      host: "smtp.example.com",
-      port: 587,
-      secure: false,
-      fromEmail: "no-reply@example.com",
-    });
-    await tdb
-      .update(espConfigs)
-      .set({ status: "active", activatedAt: new Date() })
-      .where(eq(espConfigs.id, esp.id));
+    const member = await seedUser(tdb);
+    const { organization, team, esp } = await seedOrganizationWithSharedEsp(member.id);
     await upsertEspGrant(
       organization.id,
       team.id,
@@ -247,10 +183,12 @@ describe("organizations", () => {
         rfcMessageId: `<${crypto.randomUUID()}@example.com>`,
       })
       .returning();
-    await reserveOrganizationQuotaForOutbound({
-      outboundMessageId: outbound.id,
-      grantId: grantBeforeCancel.id,
-    });
+    await db.transaction((tx) =>
+      reserveOrganizationQuota(tx, {
+        outboundMessageId: outbound.id,
+        grantId: grantBeforeCancel.id,
+      }),
+    );
     const [pausedSequence] = await tdb
       .insert(sequences)
       .values({
@@ -313,35 +251,8 @@ describe("organizations", () => {
   });
 
   it("charges test sends through a shared mailbox to the grant's quota", async () => {
-    const [member] = await tdb
-      .insert(user)
-      .values({
-        id: crypto.randomUUID(),
-        name: "Owner",
-        email: `owner-${crypto.randomUUID()}@example.com`,
-        emailVerified: true,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      })
-      .returning();
-    const organization = await createOrganization(member.id, "Acme");
-    const team = await createTeam({
-      organizationId: organization.id,
-      creatorUserId: member.id,
-      name: "School A",
-    });
-    const esp = await createOrganizationEspConfig(organization.id, {
-      name: "Shared SMTP",
-      provider: "smtp",
-      host: "smtp.example.com",
-      port: 587,
-      secure: false,
-      fromEmail: "no-reply@example.com",
-    });
-    await tdb
-      .update(espConfigs)
-      .set({ status: "active", activatedAt: new Date() })
-      .where(eq(espConfigs.id, esp.id));
+    const member = await seedUser(tdb);
+    const { organization, team, esp } = await seedOrganizationWithSharedEsp(member.id);
     await upsertEspGrant(
       organization.id,
       team.id,
@@ -372,35 +283,8 @@ describe("organizations", () => {
   });
 
   it("lets an organization grant select the shared ESP as the team default", async () => {
-    const [member] = await tdb
-      .insert(user)
-      .values({
-        id: crypto.randomUUID(),
-        name: "Owner",
-        email: `owner-${crypto.randomUUID()}@example.com`,
-        emailVerified: true,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      })
-      .returning();
-    const organization = await createOrganization(member.id, "Acme");
-    const team = await createTeam({
-      organizationId: organization.id,
-      creatorUserId: member.id,
-      name: "School A",
-    });
-    const esp = await createOrganizationEspConfig(organization.id, {
-      name: "Shared SMTP",
-      provider: "smtp",
-      host: "smtp.example.com",
-      port: 587,
-      secure: false,
-      fromEmail: "no-reply@example.com",
-    });
-    await tdb
-      .update(espConfigs)
-      .set({ status: "active", activatedAt: new Date() })
-      .where(eq(espConfigs.id, esp.id));
+    const member = await seedUser(tdb);
+    const { organization, team, esp } = await seedOrganizationWithSharedEsp(member.id);
 
     await upsertEspGrant(
       organization.id,
@@ -420,17 +304,7 @@ describe("organizations", () => {
   });
 
   it("blocks organization close while a live checkout attempt exists", async () => {
-    const [owner] = await tdb
-      .insert(user)
-      .values({
-        id: crypto.randomUUID(),
-        name: "Owner",
-        email: `owner-${crypto.randomUUID()}@example.com`,
-        emailVerified: true,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      })
-      .returning();
+    const owner = await seedUser(tdb);
     const organization = await createOrganization(owner.id, "Acme");
     const [price] = await tdb
       .insert(billingPriceEntries)
@@ -461,9 +335,9 @@ describe("organizations", () => {
       expiresAt: new Date(Date.now() + 60_000),
     });
 
-    await expect(closeOrganization(organization.id)).rejects.toThrow(
-      "billing_checkout_pending",
-    );
+    await expect(
+      closeOrganization(organization.id, { type: "system" }),
+    ).rejects.toThrow("billing_checkout_pending");
     const [row] = await tdb
       .select({ status: organizations.status })
       .from(organizations)
@@ -473,98 +347,20 @@ describe("organizations", () => {
 });
 
 describe("one owned Free organization", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     useCloudFakeBillingEnv();
+    await activateFakeCatalog();
   });
   afterEach(() => {
     clearCloudFakeBillingEnv();
   });
 
-  async function seedOwner() {
-    const [owner] = await tdb
-      .insert(user)
-      .values({
-        id: crypto.randomUUID(),
-        name: "Owner",
-        email: `owner-${crypto.randomUUID()}@example.com`,
-        emailVerified: true,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      })
-      .returning();
-    return owner;
-  }
-
-  async function attachSubscription(
-    organizationId: string,
-    ownerId: string,
-    input: {
-      status: "active" | "cancelled";
-      cancelAtPeriodEnd: boolean;
-      paidThroughAt: Date;
-    },
-  ) {
-    const [price] = await tdb
-      .insert(billingPriceEntries)
-      .values({
-        offerKey: "pro_month",
-        plan: "pro",
-        billingInterval: "month",
-        currency: "USD",
-        amountMinor: 4900,
-        provider: "dodo",
-        providerProductId: `pdt_${crypto.randomUUID()}`,
-      })
-      .returning();
-    const [customer] = await tdb
-      .insert(billingProviderCustomers)
-      .values({
-        provider: "dodo",
-        payerId: ownerId,
-        providerCustomerId: `cus_${crypto.randomUUID()}`,
-        idempotencyKey: `customer:dodo:${ownerId}`,
-        status: "active",
-      })
-      .returning();
-    const [subscription] = await tdb
-      .insert(billingSubscriptions)
-      .values({
-        billableEntityId: organizationId,
-        billingCustomerId: customer.id,
-        payerId: ownerId,
-        provider: "dodo",
-        providerSubscriptionId: `sub_${crypto.randomUUID()}`,
-        providerProductId: price.providerProductId,
-        billingPriceEntryId: price.id,
-        catalogRevision: 1,
-        offerKey: "pro_month",
-        plan: "pro",
-        billingInterval: "month",
-        status: input.status,
-        paidThroughAt: input.paidThroughAt,
-        cancelAtPeriodEnd: input.cancelAtPeriodEnd,
-        isEntitlementSource: true,
-      })
-      .returning();
-    // The engine creates the plan state on projection; this fixture stands in
-    // for that projection.
-    await tdb
-      .insert(billingPlanStates)
-      .values({
-        billableEntityId: organizationId,
-        activeSubscriptionId: subscription.id,
-      })
-      .onConflictDoUpdate({
-        target: billingPlanStates.billableEntityId,
-        set: { activeSubscriptionId: subscription.id },
-      });
-    return subscription;
-  }
-
   it("treats an elapsed scheduled cancellation as Free even if the plan projection is stale", async () => {
-    const owner = await seedOwner();
+    const owner = await seedUser(tdb);
     const paid = await createOrganization(owner.id, "Paid");
-    await attachSubscription(paid.id, owner.id, {
+    await seedPaidSubscription(tdb, {
+      organizationId: paid.id,
+      payerId: owner.id,
       status: "cancelled",
       cancelAtPeriodEnd: true,
       paidThroughAt: new Date(Date.now() - 60_000),
@@ -576,9 +372,11 @@ describe("one owned Free organization", () => {
   });
 
   it("treats an elapsed cancellation as Free even while the provider still says active", async () => {
-    const owner = await seedOwner();
+    const owner = await seedUser(tdb);
     const paid = await createOrganization(owner.id, "Paid");
-    await attachSubscription(paid.id, owner.id, {
+    await seedPaidSubscription(tdb, {
+      organizationId: paid.id,
+      payerId: owner.id,
       status: "active",
       cancelAtPeriodEnd: true,
       paidThroughAt: new Date(Date.now() - 60_000),
@@ -590,9 +388,11 @@ describe("one owned Free organization", () => {
   });
 
   it("allows another Free organization while scheduled cancellation still has paid access", async () => {
-    const owner = await seedOwner();
+    const owner = await seedUser(tdb);
     const paid = await createOrganization(owner.id, "Paid");
-    await attachSubscription(paid.id, owner.id, {
+    await seedPaidSubscription(tdb, {
+      organizationId: paid.id,
+      payerId: owner.id,
       status: "cancelled",
       cancelAtPeriodEnd: true,
       paidThroughAt: new Date(Date.now() + 60_000),
@@ -605,19 +405,8 @@ describe("one owned Free organization", () => {
 
   describe("losing access to the organization", () => {
     async function adminWithTeamAndKey() {
-      const [owner, admin] = await tdb
-        .insert(user)
-        .values(
-          ["Owner", "Admin"].map((name) => ({
-            id: crypto.randomUUID(),
-            name,
-            email: `${name}-${crypto.randomUUID()}@example.com`.toLowerCase(),
-            emailVerified: true,
-            createdAt: new Date(),
-            updatedAt: new Date(),
-          })),
-        )
-        .returning();
+      const owner = await seedUser(tdb);
+      const admin = await seedUser(tdb);
       const organization = await createOrganization(owner.id, "Acme");
       await addOrganizationMemberByEmail(organization.id, admin.email, "admin");
       const team = await createTeam({

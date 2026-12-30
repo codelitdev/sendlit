@@ -1,18 +1,8 @@
-import {
-  Columns,
-  Conditional,
-  HtmlSnippet,
-  Image,
-  Link,
-  Separator,
-  Social,
-  Spacer,
-  Text,
-} from "@/blocks";
 import type { BlockComponent, BlockRegistry } from "@/types/block-registry";
 import type { EditorTheme, EditorVariable } from "@/types/editor-ui";
 import type { Email } from "@/types/email-editor";
 import { EmailEditor as EmailEditorComponent } from "./components/email-editor";
+import { DEFAULT_BLOCKS } from "./lib/default-blocks";
 
 interface EmailEditorProps<TRenderContext = any> {
   email: Email;
@@ -29,18 +19,6 @@ interface EmailEditorProps<TRenderContext = any> {
   theme?: EditorTheme;
   defaultMode?: "write" | "style";
 }
-
-const DEFAULT_BLOCKS = [
-  Text,
-  Link,
-  Image,
-  Separator,
-  Spacer,
-  Columns,
-  Social,
-  HtmlSnippet,
-  Conditional,
-];
 
 function generateBlockRegistry<TRenderContext>(
   blocks?: BlockComponent<any, TRenderContext>[],

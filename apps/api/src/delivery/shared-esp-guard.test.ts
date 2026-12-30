@@ -9,7 +9,7 @@ const { db } = await import("../db/client");
 const schema = await import("../db/schema");
 const { and, eq } = await import("drizzle-orm");
 const notifications = await import("../billing/notifications");
-const { seedTeamAndContact, truncateAll } = await import("../test/db");
+const { seedSharedEsp, seedTeamAndContact, truncateAll } = await import("../test/db");
 const {
   assertSharedEspAllowsMarketing,
   evaluateAllSharedEsps,
@@ -43,17 +43,6 @@ afterEach(() => {
 /** An organization with one shared ESP and three teams granted to it. */
 async function setup() {
   const { organization, team, account } = await seedTeamAndContact(tdb);
-  const [esp] = await tdb
-    .insert(schema.espConfigs)
-    .values({
-      ownerScope: "organization",
-      organizationId: organization.id,
-      name: "District mailbox",
-      host: "smtp.example.net",
-      fromEmail: "news@district.example.org",
-      status: "active",
-    })
-    .returning();
   const others = await tdb
     .insert(schema.teams)
     .values([
@@ -62,20 +51,13 @@ async function setup() {
     ])
     .returning();
   const teams = [team, ...others];
-  const grants = new Map<string, string>();
-  for (const t of teams) {
-    const [grant] = await tdb
-      .insert(schema.espConfigTeamGrants)
-      .values({
-        organizationId: organization.id,
-        espConfigId: esp.id,
-        teamId: t.id,
-        createdByType: "user",
-      })
-      .returning();
-    grants.set(t.id, grant.id);
-  }
-  return { organization, esp, teams, grants, account };
+  const shared = await seedSharedEsp(
+    tdb,
+    organization.id,
+    teams.map((t) => t.id),
+  );
+  const grants = new Map(shared.grants.map((grant) => [grant.teamId, grant.id]));
+  return { organization, esp: shared.esp, teams, grants, account };
 }
 
 async function sent(

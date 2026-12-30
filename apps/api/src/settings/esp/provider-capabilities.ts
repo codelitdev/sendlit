@@ -5,11 +5,6 @@ export type SendLitTracking = { opens: boolean; clicks: boolean };
 
 export type ProviderCapabilities = {
   send: boolean;
-  testConnection: boolean;
-  returnsProviderMessageId: boolean;
-  feedbackAdapter: boolean;
-  supportsIdempotencyKey: boolean;
-  lookupSubmission: boolean;
   feedbackRequiredForOrganizationDelivery: boolean;
   /** SMTP headers that turn the provider's own open/click tracking off for
    * one message. SendLit tracks campaign mail itself; a provider tracking it
@@ -27,11 +22,6 @@ export type ProviderCapabilities = {
  */
 const testVerifiedOnly: ProviderCapabilities = {
   send: true,
-  testConnection: true,
-  returnsProviderMessageId: false,
-  feedbackAdapter: false,
-  supportsIdempotencyKey: false,
-  lookupSubmission: false,
   feedbackRequiredForOrganizationDelivery: false,
   ownTrackingOffHeaders: null,
 };
@@ -39,21 +29,11 @@ const testVerifiedOnly: ProviderCapabilities = {
 export const providerCapabilities: Record<EspProvider, ProviderCapabilities> = {
   resend: {
     send: true,
-    testConnection: true,
-    returnsProviderMessageId: true,
-    feedbackAdapter: true,
-    supportsIdempotencyKey: true,
-    lookupSubmission: false,
     feedbackRequiredForOrganizationDelivery: true,
     ownTrackingOffHeaders: null,
   },
   postmark: {
     send: true,
-    testConnection: true,
-    returnsProviderMessageId: true,
-    feedbackAdapter: true,
-    supportsIdempotencyKey: true,
-    lookupSubmission: false,
     feedbackRequiredForOrganizationDelivery: true,
     // Postmark SMTP headers (tracking is per message or per stream).
     ownTrackingOffHeaders: ({ opens, clicks }) => ({
@@ -63,15 +43,9 @@ export const providerCapabilities: Record<EspProvider, ProviderCapabilities> = {
   },
   // Feedback adapters exist for these, but organization delivery doesn't
   // yet require a verified connection before activation.
-  ses: {
-    ...testVerifiedOnly,
-    returnsProviderMessageId: true,
-    feedbackAdapter: true,
-  },
+  ses: testVerifiedOnly,
   sendgrid: {
     ...testVerifiedOnly,
-    returnsProviderMessageId: true,
-    feedbackAdapter: true,
     // SendGrid SMTP API filters; click tracking is on by default.
     ownTrackingOffHeaders: ({ opens, clicks }) => ({
       "X-SMTPAPI": JSON.stringify({
@@ -86,8 +60,6 @@ export const providerCapabilities: Record<EspProvider, ProviderCapabilities> = {
   },
   mailgun: {
     ...testVerifiedOnly,
-    returnsProviderMessageId: true,
-    feedbackAdapter: true,
     // Mailgun SMTP headers (override the domain's tracking setting).
     ownTrackingOffHeaders: ({ opens, clicks }) => ({
       ...(clicks && { "X-Mailgun-Track-Clicks": "no" }),

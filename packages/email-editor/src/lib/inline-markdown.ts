@@ -13,15 +13,9 @@ const TOKEN =
  * visible character, `end` the offset just after the whole piece. */
 export type PlacedSegment = Segment & { from: number; end: number };
 
-/** Splits inline markdown into bold, italic, link and merge-tag pieces. */
-export function segments(text: string): Segment[] {
-  return placedSegments(text).map(
-    ({ from: _from, end: _end, ...segment }) => segment as Segment,
-  );
-}
-
-/** `segments`, with where each piece sits in the markdown, so a click on the
- * formatted text can put the caret at the same place in the source. */
+/** Splits inline markdown into bold, italic, link and merge-tag pieces, with
+ * where each sits in the markdown, so a click on the formatted text can put the
+ * caret at the same place in the source. */
 export function placedSegments(text: string): PlacedSegment[] {
   let offset = 0;
   return text

@@ -21,22 +21,13 @@ export const organizationDeliveryPolicySchema = z.object({
   updatedAt: z.string(),
 });
 
-export const updateOrganizationDeliveryPolicyBodySchema = z
-  .object({
-    defaultEspId: z.string().nullable().optional(),
-    autoGrantDefaultEsp: z.boolean().optional(),
-    defaultDailyLimit: nullableLimit.optional(),
-    defaultMonthlyLimit: nullableLimit.optional(),
-    aggregateDailyLimit: nullableLimit.optional(),
-    aggregateMonthlyLimit: nullableLimit.optional(),
-    teamEspEnabledByDefault: z.boolean().optional(),
-    teamCanChangeDefault: z.boolean().optional(),
-    requireTeamSendingDomain: z.enum(["off", "marketing", "all"]).optional(),
-    sharedDomainMonthlyLimit: nullableLimit.optional(),
-  })
-  .refine((value) => Object.keys(value).length > 0, {
-    message: "At least one field is required",
-  });
+export const updateOrganizationDeliveryPolicyBodySchema =
+  organizationDeliveryPolicySchema
+    .omit({ updatedAt: true })
+    .partial()
+    .refine((value) => Object.keys(value).length > 0, {
+      message: "At least one field is required",
+    });
 
 export const espGrantSchema = z.object({
   grantId: z.string(),
@@ -165,3 +156,11 @@ export const setTeamSendingDomainBodySchema = z.object({
   /** The team's From address; its domain is registered with the shared ESP. */
   fromEmail: z.string().email().max(MAX_EMAIL_LENGTH),
 });
+
+export type OrganizationDeliveryPolicy = z.infer<
+  typeof organizationDeliveryPolicySchema
+>;
+export type OrganizationEspGrant = z.infer<typeof espGrantSchema>;
+export type DeliverySourceSelection = z.infer<typeof deliverySourceSelectionSchema>;
+export type SendingOption = z.infer<typeof sendingOptionSchema>;
+export type TeamSendingDomain = z.infer<typeof teamSendingDomainSchema>;

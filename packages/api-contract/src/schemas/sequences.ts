@@ -41,7 +41,7 @@ export const sequenceEmailSchema = z.object({
   delayInMillis: z.number(),
   published: z.boolean(),
   templateId: z.string().nullable().optional(),
-  // Plain string (see `contactSchema.lead`'s comment) — validated on write.
+  // Plain string: validated on write.
   actionType: z.string().nullable().optional(),
   actionData: z.record(z.any()).nullable().optional(),
   /** When a test of this email was last sent; `null` if never. */
@@ -139,25 +139,9 @@ export const contactFilterSchema = z.object({
   filters: z.array(contactFilterConditionSchema),
 });
 
-export const sequenceReportSchema = z.object({
-  broadcast: z
-    .object({
-      sentAt: z.number().nullable(),
-      lockedAt: z.number().nullable(),
-    })
-    .optional(),
-  sequence: z
-    .object({
-      subscribers: z.array(z.string()).optional(),
-      unsubscribers: z.array(z.string()).optional(),
-      failed: z.array(z.string()).optional(),
-    })
-    .optional(),
-});
-
 export const sequenceSchema = z.object({
   sequenceId: z.string(),
-  // Plain strings (see `contactSchema.lead`'s comment) — validated on write.
+  // Plain strings: validated on write.
   type: z.string(),
   title: z.string(),
   status: z.string(),
@@ -469,7 +453,6 @@ export const sequenceDeletionPreviewSchema = z.object({
 
 export type SequenceDeletionPreview = z.infer<typeof sequenceDeletionPreviewSchema>;
 export type SequenceSchedule = z.infer<typeof sequenceScheduleSchema>;
-export type WaitingContact = z.infer<typeof waitingContactSchema>;
 export type WaitingContactsPage = z.infer<typeof waitingContactsPageSchema>;
 export type SequenceDelivery = z.infer<typeof sequenceDeliverySchema>;
 export type SequenceDeliveriesPage = z.infer<typeof sequenceDeliveriesPageSchema>;

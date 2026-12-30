@@ -5,6 +5,7 @@ import { SettingsSection } from "@/components/settings/settings-section";
 import { SettingsSelect } from "@/components/settings/settings-select";
 import { SettingsSlider } from "@/components/settings/settings-slider";
 import { Button } from "@/components/ui/button";
+import { pxToNumber } from "@/lib/utils";
 import type { EmailBlock, EmailStyle } from "@/types/email-editor";
 import type { ImageBlockSettings, UploadedImage, Uploader } from "./types";
 
@@ -39,25 +40,15 @@ export function ImageSettings({
     });
   };
 
-  // Helper function to convert px string to number
-  const pxToNumber = (value: string | undefined, defaultValue: number): number => {
-    if (!value) return defaultValue;
-    const match = value.match(/^(\d+)px$/);
-    return match ? Number.parseInt(match[1], 10) : defaultValue;
-  };
-
-  // Get numeric values from settings
   const borderRadius = pxToNumber(block.settings.borderRadius, 0);
   const borderWidth = pxToNumber(block.settings.borderWidth, 0);
 
-  // Sample images
   const sampleImages = [
     "https://images.unsplash.com/photo-1557804506-669a67965ba0?w=400&h=300&fit=crop",
     "https://images.unsplash.com/photo-1522202176988-66273c2fd55f?w=400&h=300&fit=crop",
     "https://images.unsplash.com/photo-1542744173-8e7e53415bb0?w=400&h=300&fit=crop",
   ];
 
-  // Width options
   const widthOptions = [
     { value: "auto", label: "Auto" },
     { value: "100px", label: "100px" },
@@ -68,7 +59,6 @@ export function ImageSettings({
     { value: "100%", label: "100%" },
   ];
 
-  // Height options
   const heightOptions = [
     { value: "auto", label: "Auto" },
     { value: "100px", label: "100px" },
@@ -78,7 +68,6 @@ export function ImageSettings({
     { value: "300px", label: "300px" },
   ];
 
-  // Max width options
   const maxWidthOptions = [
     { value: "100%", label: "100%" },
     { value: "75%", label: "75%" },
@@ -87,14 +76,12 @@ export function ImageSettings({
     { value: "none", label: "None" },
   ];
 
-  // Alignment options
   const alignmentOptions = [
     { value: "left", label: "Left" },
     { value: "center", label: "Center" },
     { value: "right", label: "Right" },
   ];
 
-  // Border style options
   const borderStyleOptions = [
     { value: "solid", label: "Solid" },
     { value: "dashed", label: "Dashed" },
@@ -103,7 +90,6 @@ export function ImageSettings({
 
   return (
     <div className="space-y-4">
-      {/* Image Source */}
       <div>
         <div className="flex gap-2 mt-1">
           <SettingsInput
@@ -134,7 +120,6 @@ export function ImageSettings({
         </div>
       </div>
 
-      {/* Sample Images */}
       <div>
         {/* biome-ignore lint/a11y/noLabelWithoutControl: caption for a group of sample-image buttons, not a form field */}
         <label className="text-sm font-medium">Sample Images</label>
@@ -150,7 +135,7 @@ export function ImageSettings({
               className="aspect-square rounded border-2 border-transparent hover:border-primary overflow-hidden transition-colors"
             >
               <img
-                src={url || "/placeholder.svg"}
+                src={url}
                 alt={`Sample ${index + 1}`}
                 className="w-full h-full object-cover"
               />
@@ -159,16 +144,13 @@ export function ImageSettings({
         </div>
       </div>
 
-      {/* Alt Text */}
       <SettingsInput
         label="Alt Text"
         value={block.settings.alt || ""}
         onChange={(value) => handleSettingChange("alt", value)}
         placeholder="Describe the image"
-        defaultValue=""
       />
 
-      {/* Alignment */}
       <SettingsSelect
         label="Alignment"
         value={block.settings.alignment || "left"}
@@ -177,7 +159,6 @@ export function ImageSettings({
         defaultValue="left"
       />
 
-      {/* Dimensions */}
       <SettingsSection title="Dimensions">
         <SettingsSelect
           label="Width"
@@ -204,7 +185,6 @@ export function ImageSettings({
         />
       </SettingsSection>
 
-      {/* Border */}
       <SettingsSection title="Border">
         <SettingsSlider
           label="Border Radius"
@@ -240,7 +220,6 @@ export function ImageSettings({
         />
       </SettingsSection>
 
-      {/* Common Block Settings */}
       <SettingsSection title="Block Settings">
         <SettingsColorPicker
           label="Background Color"

@@ -67,7 +67,6 @@ function variablePath(expression: string): VariablePath | null {
     ),
     (segment) => segment[1] ?? segment[2] ?? segment[3] ?? segment[0],
   );
-  if (parts.length === 0) return null;
   return { display: parts.join("."), parts };
 }
 
@@ -159,7 +158,6 @@ export function findMissingTemplateVariables(
     }
 
     const tag = body;
-    if (!tag) continue;
     // `\S` marks where the condition starts.
     const ifMatch = tag.match(/^(?:if|elsif)\s+(\S.*)$/);
     if (ifMatch) {

@@ -1,7 +1,7 @@
 import type { CanonicalSubscription } from "@codelitdev/billing/core";
 import type { DrizzleDb } from "@codelitdev/billing/drizzle";
 import type { PlanStateRow } from "@codelitdev/billing/workflows";
-import { eq } from "drizzle-orm";
+import { and, eq, or } from "drizzle-orm";
 import { db } from "../db/client";
 import {
   organizationPlanPolicies,
@@ -101,14 +101,28 @@ export async function applySendLitProjectionEffects(
       });
     }
     if (active && input.next.originCheckoutAttemptId) {
+      // A subscription with a trial also uses up a claim that a later checkout
+      // attempt of the same person and organization has reserved.
       await client
         .update(trialClaims)
         .set({
           status: "redeemed",
+          checkoutAttemptId: input.next.originCheckoutAttemptId,
           redeemedAt: new Date(),
           updatedAt: new Date(),
         })
-        .where(eq(trialClaims.checkoutAttemptId, input.next.originCheckoutAttemptId));
+        .where(
+          or(
+            eq(trialClaims.checkoutAttemptId, input.next.originCheckoutAttemptId),
+            input.next.trialEndsAt
+              ? and(
+                  eq(trialClaims.organizationId, organizationId),
+                  eq(trialClaims.userId, input.next.payerId),
+                  eq(trialClaims.status, "reserved"),
+                )
+              : undefined,
+          ),
+        );
       if (activatable) {
         const [existingTeam] = await client
           .select({ id: teams.id })

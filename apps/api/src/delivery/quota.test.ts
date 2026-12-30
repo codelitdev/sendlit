@@ -16,13 +16,13 @@ mock.module("../db/client", async () => {
 const { db } = await import("../db/client");
 const schema = await import("../db/schema");
 const { eq } = await import("drizzle-orm");
-const { seedTeamAndContact, truncateAll } = await import("../test/db");
+const { seedSharedEsp, seedTeamAndContact, truncateAll } = await import("../test/db");
 const {
   commitQuotaForOutbound,
   getOrganizationQuotaUsage,
   getTeamQuotaUsage,
   releaseQuotaForOutbound,
-  reserveOrganizationQuotaForOutbound,
+  reserveOrganizationQuota,
 } = await import("./quota");
 type TestDb = import("../test/db").TestDb;
 
@@ -38,26 +38,10 @@ afterEach(() => {
 
 async function setup() {
   const { organization, team } = await seedTeamAndContact(tdb);
-  const [esp] = await tdb
-    .insert(schema.espConfigs)
-    .values({
-      ownerScope: "organization",
-      organizationId: organization.id,
-      name: "District mailbox",
-      host: "smtp.example.net",
-      fromEmail: "news@district.example.org",
-      status: "active",
-    })
-    .returning();
-  const [grant] = await tdb
-    .insert(schema.espConfigTeamGrants)
-    .values({
-      organizationId: organization.id,
-      espConfigId: esp.id,
-      teamId: team.id,
-      createdByType: "user",
-    })
-    .returning();
+  const {
+    esp,
+    grants: [grant],
+  } = await seedSharedEsp(tdb, organization.id, [team.id]);
   return { organization, team, esp, grant };
 }
 
@@ -77,10 +61,12 @@ async function reserveOne(ctx: Awaited<ReturnType<typeof setup>>) {
       rfcMessageId: `<${crypto.randomUUID()}@example.com>`,
     })
     .returning();
-  await reserveOrganizationQuotaForOutbound({
-    outboundMessageId: outbound.id,
-    grantId: ctx.grant.id,
-  });
+  await db.transaction((tx) =>
+    reserveOrganizationQuota(tx, {
+      outboundMessageId: outbound.id,
+      grantId: ctx.grant.id,
+    }),
+  );
   return outbound;
 }
 

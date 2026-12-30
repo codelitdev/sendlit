@@ -10,6 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../components/ui/select";
+import { DEFAULT_FOOTER_SETTINGS } from "./defaults";
 import type { FooterLabels, FooterSettings } from "./types";
 
 function updateSettings(
@@ -31,7 +32,7 @@ export function FooterSettingsPanel(
       <div className="space-y-2">
         <Label>{labels.alignment}</Label>
         <Select
-          value={block.settings.alignment ?? "center"}
+          value={block.settings.alignment ?? DEFAULT_FOOTER_SETTINGS.alignment}
           onValueChange={(alignment) =>
             updateSettings(props, {
               alignment: alignment as FooterSettings["alignment"],
@@ -54,7 +55,9 @@ export function FooterSettingsPanel(
           <Label>{labels.foregroundColor}</Label>
           <Input
             type="color"
-            value={block.settings.foregroundColor ?? "#64748b"}
+            value={
+              block.settings.foregroundColor ?? DEFAULT_FOOTER_SETTINGS.foregroundColor
+            }
             onChange={(event) =>
               updateSettings(props, {
                 foregroundColor: event.target.value as `#${string}`,
@@ -83,19 +86,22 @@ export function FooterSettingsPanel(
 
       {(
         [
-          ["fontSize", labels.fontSize, "12"],
-          ["paddingTop", labels.paddingTop, "16"],
-          ["paddingBottom", labels.paddingBottom, "16"],
-          ["paddingX", labels.paddingX, "24"],
+          ["fontSize", labels.fontSize],
+          ["paddingTop", labels.paddingTop],
+          ["paddingBottom", labels.paddingBottom],
+          ["paddingX", labels.paddingX],
         ] as const
-      ).map(([key, label, fallback]) => (
+      ).map(([key, label]) => (
         <div className="space-y-2" key={key}>
           <Label htmlFor={`footer-${key}`}>{label}</Label>
           <Input
             id={`footer-${key}`}
             type="number"
             min="0"
-            value={Number.parseInt(block.settings[key] ?? fallback, 10)}
+            value={Number.parseInt(
+              block.settings[key] ?? DEFAULT_FOOTER_SETTINGS[key],
+              10,
+            )}
             onChange={(event) =>
               updateSettings(props, {
                 [key]: `${Math.max(0, Number(event.target.value) || 0)}px`,

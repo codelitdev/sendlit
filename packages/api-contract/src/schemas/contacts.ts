@@ -289,5 +289,6 @@ export const contactDeletionSchema = z.object({
 });
 
 export type ContactSelection = z.infer<typeof contactSelectionSchema>;
-export type DeleteContactsBody = z.infer<typeof deleteContactsBodySchema>;
 export type ContactDeletion = z.infer<typeof contactDeletionSchema>;
+
+export type ContactDelivery = z.infer<typeof contactDeliverySchema>;

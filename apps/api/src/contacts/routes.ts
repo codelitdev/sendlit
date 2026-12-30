@@ -8,7 +8,7 @@ import { createExpressEndpoints, initServer } from "@ts-rest/express";
 import { Router } from "express";
 import { requireAuth } from "../auth/middleware";
 import { requireTeam } from "../auth/require-team";
-import { isPlanGateError } from "../billing/errors";
+import { planGateHttp } from "../billing/errors";
 import { listContactEvents } from "../events/queries";
 import { captureError } from "../observability";
 import { omitInternal } from "../utils/public";
@@ -38,13 +38,6 @@ router.use("/contacts", requireAuth, requireTeam);
 
 const s = initServer();
 
-/**
- * Thin ts-rest adapter: every handler just extracts `params`/`query`/`body`
- * (already validated against `@sendlit/api-contract`), delegates to the
- * unchanged, framework-agnostic `./queries.ts` functions, and maps the result
- * to `{ status, body }`. No business logic lives here \u2014 if Express is ever
- * swapped for something else, only this file (and its siblings) would change.
- */
 /** The saved segment's and inline filters of a list/export query, ANDed. */
 async function resolveContactFilters(
   teamId: string,
@@ -86,12 +79,8 @@ const impl = s.router(contract.contacts, {
       });
       return { status: 201, body: serializeDates(omitInternal(contact)) };
     } catch (error) {
-      if (isPlanGateError(error)) {
-        return {
-          status: error.status,
-          body: { error: error.code, ...error.details },
-        } as any;
-      }
+      const gated = planGateHttp(error);
+      if (gated) return gated as any;
       throw error;
     }
   },
@@ -210,12 +199,8 @@ const impl = s.router(contract.contacts, {
         requestConsentContext(req, consent),
       );
     } catch (error) {
-      if (isPlanGateError(error)) {
-        return {
-          status: error.status,
-          body: { error: error.code, ...error.details },
-        } as any;
-      }
+      const gated = planGateHttp(error);
+      if (gated) return gated as any;
       throw error;
     }
     if (!contact) return { status: 404, body: { error: "Contact not found" } };

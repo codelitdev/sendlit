@@ -117,14 +117,11 @@ export function TeamSendingDomainDialog({
     }).finally(() => setLoaded(true));
   }, [team?.teamId]);
 
-  const passed = domain
-    ? [domain.dkim === "verified", domain.dmarc === "pass"].filter(Boolean).length
-    : 0;
-  const summary = !domain
-    ? "This team sends from the shared mailbox's domain."
-    : domain.status === "failing"
+  const checks = [domain?.dkim === "verified", domain?.dmarc === "pass"];
+  const summary =
+    domain?.status === "failing"
       ? `Stopped authenticating. Broadcasts pause ${domain.graceEndsAt ? relativeTime(domain.graceEndsAt, now) : "soon"} unless it's fixed.`
-      : domain.inUse
+      : domain?.inUse
         ? `Mail from this team goes out as ${domain.fromEmail}.`
         : "Add the records below. The team switches to its own domain once both pass.";
 
@@ -161,7 +158,7 @@ export function TeamSendingDomainDialog({
           {domain && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-2 text-sm">
               <div className="flex gap-1" aria-hidden>
-                {[domain.dkim === "verified", domain.dmarc === "pass"].map((ok, i) => (
+                {checks.map((ok, i) => (
                   <span
                     // biome-ignore lint/suspicious/noArrayIndexKey: fixed two-step progress bar
                     key={i}
@@ -172,7 +169,9 @@ export function TeamSendingDomainDialog({
                   />
                 ))}
               </div>
-              <span className="font-medium">{passed} of 2 done</span>
+              <span className="font-medium">
+                {checks.filter(Boolean).length} of 2 done
+              </span>
               <span className="text-muted-foreground">{summary}</span>
             </div>
           )}

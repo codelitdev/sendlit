@@ -20,6 +20,12 @@ mock.module("posthog-js", () => ({
 
 stubGlobal("fetch", mocks.fetch);
 
+const config = {
+  apiKey: "phc_test",
+  host: "https://us.i.posthog.com",
+  environment: "test",
+};
+
 const loadModule = async () => {
   resetAppModules();
   return await import("./posthog-browser");
@@ -52,23 +58,17 @@ describe("posthog browser wrapper", () => {
     });
 
     expect(mocks.init).not.toHaveBeenCalled();
-    expect(browser.isPosthogBrowserInitialized()).toBe(false);
+
+    await browser.identifyPosthogUserFromSession();
+    expect(mocks.fetch).not.toHaveBeenCalled();
   });
 
   it("does not init twice and registers service properties", async () => {
     const browser = await loadModule();
 
     await Promise.all([
-      browser.initPosthogBrowser({
-        apiKey: "phc_test",
-        host: "https://us.i.posthog.com",
-        environment: "test",
-      }),
-      browser.initPosthogBrowser({
-        apiKey: "phc_test",
-        host: "https://us.i.posthog.com",
-        environment: "test",
-      }),
+      browser.initPosthogBrowser(config),
+      browser.initPosthogBrowser(config),
     ]);
 
     expect(mocks.init).toHaveBeenCalledTimes(1);
@@ -82,16 +82,11 @@ describe("posthog browser wrapper", () => {
       service: "sendlit:web",
       environment: "test",
     });
-    expect(browser.isPosthogBrowserInitialized()).toBe(true);
   });
 
   it("identifies with a stable user id and person properties", async () => {
     const browser = await loadModule();
-    await browser.initPosthogBrowser({
-      apiKey: "phc_test",
-      host: "https://us.i.posthog.com",
-      environment: "test",
-    });
+    await browser.initPosthogBrowser(config);
 
     browser.identifyPosthogUser({
       id: "user_123",
@@ -107,11 +102,7 @@ describe("posthog browser wrapper", () => {
 
   it("does not identify without a user id", async () => {
     const browser = await loadModule();
-    await browser.initPosthogBrowser({
-      apiKey: "phc_test",
-      host: "https://us.i.posthog.com",
-      environment: "test",
-    });
+    await browser.initPosthogBrowser(config);
 
     browser.identifyPosthogUser({ email: "ada@example.com" });
     browser.identifyPosthogUser(null);
@@ -132,11 +123,7 @@ describe("posthog browser wrapper", () => {
       ),
     );
     const browser = await loadModule();
-    await browser.initPosthogBrowser({
-      apiKey: "phc_test",
-      host: "https://us.i.posthog.com",
-      environment: "test",
-    });
+    await browser.initPosthogBrowser(config);
 
     await browser.identifyPosthogUserFromSession();
 
@@ -153,11 +140,7 @@ describe("posthog browser wrapper", () => {
     browser.resetPosthogUser();
     expect(mocks.reset).not.toHaveBeenCalled();
 
-    await browser.initPosthogBrowser({
-      apiKey: "phc_test",
-      host: "https://us.i.posthog.com",
-      environment: "test",
-    });
+    await browser.initPosthogBrowser(config);
     browser.resetPosthogUser();
     expect(mocks.reset).toHaveBeenCalledTimes(1);
   });

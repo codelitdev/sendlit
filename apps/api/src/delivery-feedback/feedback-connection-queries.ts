@@ -1,7 +1,7 @@
 import { and, eq, ne } from "drizzle-orm";
 import type { FeedbackCapableProvider } from "../config/constants";
 import { db } from "../db/client";
-import { espConfigs, espFeedbackConnections } from "../db/schema";
+import { espFeedbackConnections } from "../db/schema";
 import { decryptSecret, encryptSecret } from "../utils/secret-crypto";
 import type { ControlMessageOutcome } from "./adapters/types";
 
@@ -256,8 +256,9 @@ export async function recordFeedbackControlOutcome(
  * function). */
 export async function retireActiveFeedbackConnection(
   espConfigId: string,
+  executor: Pick<typeof db, "update"> = db,
 ): Promise<void> {
-  await db
+  await executor
     .update(espFeedbackConnections)
     .set({ status: "retiring", updatedAt: new Date() })
     .where(
@@ -395,16 +396,4 @@ export function decryptFeedbackCredentials(
       ? decryptSecret(connection.previousEncryptedCredentials!)
       : undefined,
   };
-}
-
-/** Used by `settings/esp/routes.ts` to confirm an ESP belongs to the team
- * before any feedback operation touches it (feedback routes don't have
- * their own team-scoped ESP lookup otherwise). */
-export async function getTeamEspConfigById(teamId: string, espConfigId: string) {
-  const [row] = await db
-    .select()
-    .from(espConfigs)
-    .where(and(eq(espConfigs.id, espConfigId), eq(espConfigs.teamId, teamId)))
-    .limit(1);
-  return row ?? null;
 }

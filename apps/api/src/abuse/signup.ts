@@ -5,7 +5,7 @@ import {
 } from "@codelitdev/platform/email-domains";
 import { eq } from "drizzle-orm";
 import { db } from "../db/client";
-import { organizationPlanPolicies, teams, user } from "../db/schema";
+import { organizationPlanPolicies, teams } from "../db/schema";
 import { captureError } from "../observability";
 import { sharedRedis } from "../services/redis-client";
 import { abuseControlsEnabled, readAbuseConfig } from "./config";
@@ -76,15 +76,6 @@ export async function assertSignupAllowed(input: {
       "Too many accounts were created from your network today. Try again tomorrow or contact support.",
     );
   }
-}
-
-export async function isExistingUser(email: string): Promise<boolean> {
-  const [row] = await db
-    .select({ id: user.id })
-    .from(user)
-    .where(eq(user.email, email.trim().toLowerCase()))
-    .limit(1);
-  return Boolean(row);
 }
 
 /**

@@ -1,24 +1,14 @@
-import { X } from "lucide-react";
 import type React from "react";
 import { useEffect, useState } from "react";
+import { SettingsFieldHeader } from "@/components/settings/settings-field-header";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
 interface SettingsInputProps {
   label: string;
   value: string;
   onChange: (value: string) => void;
-  type?: string;
   placeholder?: string;
-  defaultValue?: string;
-  tooltip?: string;
   className?: string;
 }
 
@@ -26,10 +16,7 @@ export function SettingsInput({
   label,
   value,
   onChange,
-  type = "text",
   placeholder = "",
-  defaultValue = "",
-  tooltip,
   className = "",
 }: SettingsInputProps) {
   const [localValue, setLocalValue] = useState<string>(value);
@@ -46,47 +33,18 @@ export function SettingsInput({
   };
 
   const handleReset = () => {
-    setLocalValue(defaultValue);
-    onChange(defaultValue);
+    setLocalValue("");
+    onChange("");
   };
+
+  const id = `input-${label.replace(/\s+/g, "-").toLowerCase()}`;
 
   return (
     <div className={cn("space-y-2", className)}>
-      <div className="flex justify-between items-center">
-        <div className="flex items-center gap-1">
-          <Label
-            htmlFor={`input-${label.replace(/\s+/g, "-").toLowerCase()}`}
-            className="text-sm font-medium"
-          >
-            {label}
-          </Label>
-          {tooltip && (
-            <TooltipProvider>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="rounded-full bg-muted text-muted-foreground w-4 h-4 flex items-center justify-center text-xs cursor-help">
-                    ?
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent>
-                  <p className="text-xs">{tooltip}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
-          )}
-        </div>
-        <button
-          type="button"
-          onClick={handleReset}
-          className="text-muted-foreground hover:text-foreground transition-colors"
-          aria-label={`Reset ${label}`}
-        >
-          <X className="h-3 w-3" />
-        </button>
-      </div>
+      <SettingsFieldHeader id={id} label={label} onReset={handleReset} />
       <Input
-        id={`input-${label.replace(/\s+/g, "-").toLowerCase()}`}
-        type={type}
+        id={id}
+        type="text"
         value={localValue}
         onChange={handleChange}
         placeholder={placeholder}

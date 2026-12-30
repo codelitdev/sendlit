@@ -2,7 +2,7 @@ import { createFooterEmailBlock } from "@sendlit/email-blocks/footer";
 import { defaultEmail } from "@sendlit/email-editor";
 import { eq } from "drizzle-orm";
 import * as schema from "../db/schema";
-import type { makeTestDb } from "./db";
+import { type makeTestDb, seedTeamAndContact, type TestDb } from "./db";
 
 /**
  * A renderable marketing email body: a text block carrying subscriber data, a
@@ -12,18 +12,19 @@ import type { makeTestDb } from "./db";
  */
 export function emailContent({
   text = "Hello {{ subscriber.name }}!",
-  linkUrl = "https://example.com/offer",
   includeFooter = true,
 }: {
   text?: string;
-  linkUrl?: string;
   includeFooter?: boolean;
 } = {}) {
   return {
     ...defaultEmail,
     content: [
       { blockType: "text", settings: { content: text } },
-      { blockType: "link", settings: { text: "Click me", url: linkUrl } },
+      {
+        blockType: "link",
+        settings: { text: "Click me", url: "https://example.com/offer" },
+      },
       ...(includeFooter ? [createFooterEmailBlock()] : []),
     ],
   };
@@ -105,6 +106,25 @@ export async function seedSequence(
   return { sequenceRow, emailRows };
 }
 
+/** Inserts a contact on a real domain: `example.com` addresses are reserved
+ * test addresses, which never reach the ESP. */
+export async function seedContact(
+  db: Awaited<ReturnType<typeof makeTestDb>>,
+  teamId: string,
+  values: Partial<typeof schema.contacts.$inferInsert> = {},
+) {
+  const [row] = await db
+    .insert(schema.contacts)
+    .values({
+      teamId,
+      email: `reader-${crypto.randomUUID()}@inbox.sendlit.app`,
+      unsubscribeToken: crypto.randomUUID(),
+      ...values,
+    })
+    .returning();
+  return row;
+}
+
 /** Inserts one ongoing_sequences row (due now unless overridden). */
 export async function seedOngoingSequence(
   db: Awaited<ReturnType<typeof makeTestDb>>,
@@ -133,3 +153,26 @@ export const testConsent: import("../contacts/consent-context").ConsentContext =
   channel: "api",
   actorType: "system",
 };
+
+type FeedbackConnectionInput = Parameters<
+  typeof import("../delivery-feedback/feedback-connection-queries").upsertFeedbackConnection
+>[0];
+
+/** Seeds a team and connects its default ESP to provider feedback. */
+export async function seedFeedbackConnection(
+  db: TestDb,
+  input: Partial<FeedbackConnectionInput>,
+) {
+  // Loaded here because it imports `db/client`, which tests mock first.
+  const { upsertFeedbackConnection } = await import(
+    "../delivery-feedback/feedback-connection-queries"
+  );
+  const { team, esp } = await seedTeamAndContact(db);
+  const connection = await upsertFeedbackConnection({
+    teamId: team.id,
+    espConfigId: esp.id,
+    provider: "postmark",
+    ...input,
+  });
+  return { team, esp, connection };
+}

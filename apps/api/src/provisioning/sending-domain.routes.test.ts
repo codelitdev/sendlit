@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
-import express from "express";
+import { mockRequireAuth } from "../test/auth";
 
 const authState = {
   authKind: "organization_key",
@@ -28,12 +28,7 @@ mock.module("../db/client", async () => {
   const { makeTestDb } = await import("../test/db");
   return { db: await makeTestDb() };
 });
-mock.module("../auth/middleware", () => ({
-  requireAuth: (req: any, _res: any, next: () => void) => {
-    Object.assign(req, authState);
-    next();
-  },
-}));
+mockRequireAuth(() => authState);
 mock.module("../utils/dns", () => ({
   DNS_ATTEMPT_TIMEOUT_MS: 6_000,
   freshDnsLookups: () => ({
@@ -43,25 +38,19 @@ mock.module("../utils/dns", () => ({
     resolveMx: async () => [],
     resolveCname: async () => [],
   }),
-  resolveTxtWithTimeout: async () => [],
 }));
 
 const { db } = await import("../db/client");
 const schema = await import("../db/schema");
 const { seedTeamAndContact, truncateAll } = await import("../test/db");
 const providers = await import("../delivery/domain-providers");
-const { requestApp } = await import("../test/http");
+const { jsonApp, requestApp } = await import("../test/http");
 const { default: provisioningRoutes } = await import("./routes");
 type TestDb = import("../test/db").TestDb;
 
 const tdb = db as unknown as TestDb;
 
-function app() {
-  const instance = express();
-  instance.use(express.json());
-  instance.use(provisioningRoutes);
-  return instance;
-}
+const app = () => jsonApp(provisioningRoutes);
 
 const send = (method: string, path: string, body?: unknown) =>
   requestApp(app(), path, {

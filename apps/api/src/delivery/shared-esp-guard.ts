@@ -408,19 +408,18 @@ export async function assertSharedEspAllowsMarketing(
 }
 
 /** Audited operator release. The guard won't pause the row again for
- * `graceHours`, so the team can send while its old bounces age out. */
+ * seven days, so the team can send while its old bounces age out. */
 export async function releaseSharedEspControl(input: {
   espConfigId: string;
   teamId: string | null;
   operatorUserId: string;
   operatorReason: string;
-  graceHours?: number;
   now?: Date;
 }): Promise<boolean> {
   const reason = input.operatorReason.trim();
   if (!reason || reason.length > 500) throw new Error("operator_reason_invalid");
   const now = input.now ?? new Date();
-  const graceHours = input.graceHours ?? 7 * 24;
+  const graceHours = 7 * 24;
   const [esp] = await db
     .select({ espId: espConfigs.espId, name: espConfigs.name })
     .from(espConfigs)

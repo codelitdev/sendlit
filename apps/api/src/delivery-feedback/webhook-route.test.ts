@@ -1,6 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
-import { IncomingMessage, ServerResponse } from "node:http";
-import { Socket } from "node:net";
 import path from "node:path";
 import { resetModules, stubGlobal, unstubAllGlobals } from "@sendlit/test-utils";
 import { eq } from "drizzle-orm";
@@ -19,10 +17,10 @@ mock.module("./feedback-queue", () => ({
 }));
 
 const { db } = await import("../db/client");
-const { espConfigs, espFeedbackConnections, espWebhookReceipts } = await import(
-  "../db/schema"
-);
-const { seedTeamAndContact, truncateAll } = await import("../test/db");
+const { espFeedbackConnections, espWebhookReceipts } = await import("../db/schema");
+const { truncateAll } = await import("../test/db");
+const { seedFeedbackConnection } = await import("../test/fixtures");
+const { requestApp } = await import("../test/http");
 const {
   signSnsMessage,
   snsNotification,
@@ -30,7 +28,6 @@ const {
   TEST_SNS_PUBLIC_KEY_PEM,
   TEST_TOPIC_ARN,
 } = await import("../test/sns");
-const { upsertFeedbackConnection } = await import("./feedback-connection-queries");
 const { decryptReceiptPayload } = await import("./webhook-receipt-queries");
 type TestDb = import("../test/db").TestDb;
 
@@ -64,46 +61,15 @@ describe("POST /webhooks/esp/:provider/:connectionId (integration)", () => {
     app.use(webhookRoutes);
   });
 
-  async function post(
+  function post(
     path: string,
     { headers, body }: { headers?: Record<string, string>; body: Buffer },
   ) {
-    const req = new IncomingMessage(new Socket());
-    req.method = "POST";
-    req.url = path;
-    req.headers = {
-      host: "localhost:5000",
-      "content-type": "application/json",
-      "content-length": String(body.length),
-      ...headers,
-    };
-
-    const res = new ServerResponse(req);
-    const chunks: Buffer[] = [];
-    const done = new Promise<{ status: number; body: string }>((resolve) => {
-      res.write = ((chunk: any, ...args: any[]) => {
-        if (chunk) chunks.push(Buffer.from(chunk));
-        const cb = args.find((a) => typeof a === "function");
-        cb?.();
-        return true;
-      }) as typeof res.write;
-      res.end = ((chunk: any, ...args: any[]) => {
-        if (chunk) chunks.push(Buffer.from(chunk));
-        const cb = args.find((a) => typeof a === "function");
-        cb?.();
-        resolve({
-          status: res.statusCode,
-          body: Buffer.concat(chunks).toString("utf8"),
-        });
-        return res;
-      }) as typeof res.end;
+    return requestApp(app, path, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body,
     });
-
-    (app as any).handle(req, res);
-    // `express.raw()` consumes the request as a readable stream.
-    req.push(body);
-    req.push(null);
-    return done;
   }
 
   it("returns 404 for an unknown provider or connection id", async () => {
@@ -119,15 +85,7 @@ describe("POST /webhooks/esp/:provider/:connectionId (integration)", () => {
   });
 
   it("rejects an unauthenticated request and commits nothing", async () => {
-    const { team } = await seedTeamAndContact(tdb);
-    const [esp] = await tdb
-      .select()
-      .from(espConfigs)
-      .where(eq(espConfigs.teamId, team.id));
-    const connection = await upsertFeedbackConnection({
-      teamId: team.id,
-      espConfigId: esp.id,
-      provider: "postmark",
+    const { connection } = await seedFeedbackConnection(tdb, {
       credential: "correct-secret",
     });
 
@@ -144,16 +102,8 @@ describe("POST /webhooks/esp/:provider/:connectionId (integration)", () => {
     expect(receipts).toHaveLength(0);
   });
 
-  it("accepts an authenticated request, commits a receipt, and dedupes retries", async () => {
-    const { team } = await seedTeamAndContact(tdb);
-    const [esp] = await tdb
-      .select()
-      .from(espConfigs)
-      .where(eq(espConfigs.teamId, team.id));
-    const connection = await upsertFeedbackConnection({
-      teamId: team.id,
-      espConfigId: esp.id,
-      provider: "postmark",
+  it("commits a receipt for an authenticated request, and a second one when Postmark resends it", async () => {
+    const { connection } = await seedFeedbackConnection(tdb, {
       credential: "correct-secret",
     });
     const body = Buffer.from(
@@ -177,30 +127,23 @@ describe("POST /webhooks/esp/:provider/:connectionId (integration)", () => {
     expect(receipts).toHaveLength(1);
     expect(receipts[0].encryptedPayload).toBeTruthy();
 
-    // A provider retry with the same body (no stable request id for
-    // Postmark, so this exercises "authenticated, no side effect on
-    // resubmission" via the receipt count staying at 1 only when a
-    // provider request id *is* present — Postmark has none, so this
-    // duplicate legitimately creates a second receipt, which is the
-    // documented behavior when a provider offers no stable id and
-    // idempotency instead falls to the event-level key).
+    // Postmark sends no request id, so a resend can't be recognised here;
+    // the event-level key dedupes it later.
     const second = await post(`/webhooks/esp/postmark/${connection.connectionId}`, {
       headers: { "x-sendlit-webhook-secret": "correct-secret" },
       body,
     });
     expect(second.status).toBe(200);
+    expect(
+      await tdb
+        .select()
+        .from(espWebhookReceipts)
+        .where(eq(espWebhookReceipts.connectionId, connection.id)),
+    ).toHaveLength(2);
   });
 
   it("rejects a malformed authenticated payload with 400", async () => {
-    const { team } = await seedTeamAndContact(tdb);
-    const [esp] = await tdb
-      .select()
-      .from(espConfigs)
-      .where(eq(espConfigs.teamId, team.id));
-    const connection = await upsertFeedbackConnection({
-      teamId: team.id,
-      espConfigId: esp.id,
-      provider: "postmark",
+    const { connection } = await seedFeedbackConnection(tdb, {
       credential: "correct-secret",
     });
 
@@ -234,19 +177,11 @@ describe("POST /webhooks/esp/:provider/:connectionId (integration)", () => {
       unstubAllGlobals();
     });
 
-    async function seedSesConnection() {
-      const { team } = await seedTeamAndContact(tdb);
-      const [esp] = await tdb
-        .select()
-        .from(espConfigs)
-        .where(eq(espConfigs.teamId, team.id));
-      return upsertFeedbackConnection({
-        teamId: team.id,
-        espConfigId: esp.id,
+    const seedSesConnection = () =>
+      seedFeedbackConnection(tdb, {
         provider: "ses",
         expectedTopicArn: TEST_TOPIC_ARN,
       });
-    }
 
     async function receipts(connectionId: string) {
       return tdb
@@ -268,7 +203,7 @@ describe("POST /webhooks/esp/:provider/:connectionId (integration)", () => {
     };
 
     it("stores a signed notification without mail headers and dedupes redelivery", async () => {
-      const connection = await seedSesConnection();
+      const { connection } = await seedSesConnection();
       const body = Buffer.from(JSON.stringify(signSnsMessage(snsNotification(bounce))));
       const path = `/webhooks/esp/ses/${connection.connectionId}`;
 
@@ -285,7 +220,7 @@ describe("POST /webhooks/esp/:provider/:connectionId (integration)", () => {
     });
 
     it("rejects another topic before fetching anything", async () => {
-      const connection = await seedSesConnection();
+      const { connection } = await seedSesConnection();
       const res = await post(`/webhooks/esp/ses/${connection.connectionId}`, {
         body: Buffer.from(
           JSON.stringify(
@@ -303,7 +238,7 @@ describe("POST /webhooks/esp/:provider/:connectionId (integration)", () => {
     });
 
     it("answers 503 when the signing certificate can't be fetched", async () => {
-      const connection = await seedSesConnection();
+      const { connection } = await seedSesConnection();
       fetchMock.mockRejectedValue(new Error("network down"));
       const res = await post(`/webhooks/esp/ses/${connection.connectionId}`, {
         body: Buffer.from(JSON.stringify(signSnsMessage(snsNotification(bounce)))),
@@ -313,7 +248,7 @@ describe("POST /webhooks/esp/:provider/:connectionId (integration)", () => {
     });
 
     it("rejects a body over 512 KB", async () => {
-      const connection = await seedSesConnection();
+      const { connection } = await seedSesConnection();
       const res = await post(`/webhooks/esp/ses/${connection.connectionId}`, {
         body: Buffer.alloc(512 * 1024 + 1, "a"),
       });
@@ -321,7 +256,7 @@ describe("POST /webhooks/esp/:provider/:connectionId (integration)", () => {
     });
 
     it("confirms a signed subscription once and stores no receipt", async () => {
-      const connection = await seedSesConnection();
+      const { connection } = await seedSesConnection();
       const res = await post(`/webhooks/esp/ses/${connection.connectionId}`, {
         body: Buffer.from(
           JSON.stringify(
@@ -352,7 +287,7 @@ describe("POST /webhooks/esp/:provider/:connectionId (integration)", () => {
     });
 
     it("never confirms a subscription whose signature doesn't verify", async () => {
-      const connection = await seedSesConnection();
+      const { connection } = await seedSesConnection();
       const signed = signSnsMessage({
         Type: "SubscriptionConfirmation",
         MessageId: "sns-sub-1",

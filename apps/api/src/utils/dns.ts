@@ -60,11 +60,3 @@ export function freshDnsLookups(timeoutMs = DNS_ATTEMPT_TIMEOUT_MS) {
       lookup((resolver) => resolver.resolveCname(absolute(name))),
   };
 }
-
-/** A fresh, bounded TXT lookup; see `freshDnsLookups`. */
-export function resolveTxtWithTimeout(
-  name: string,
-  timeoutMs = DNS_ATTEMPT_TIMEOUT_MS,
-): Promise<string[][]> {
-  return freshDnsLookups(timeoutMs).resolveTxt(name);
-}

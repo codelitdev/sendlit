@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, mock, vi } from "bun:test";
-import express from "express";
+import { mockRequireAuth, mockRequireTeam } from "../test/auth";
 
 const mocks = {
   createSequence: vi.fn(),
@@ -13,16 +13,8 @@ const mocks = {
   countSequences: vi.fn(),
 };
 
-mock.module("../auth/middleware", () => ({
-  requireAuth: (_req: any, _res: any, next: () => void) => next(),
-}));
-mock.module("../auth/require-team", () => ({
-  requireTeam: (req: any, _res: any, next: () => void) => {
-    req.teamId = "team-1";
-    req.user = { email: "owner@example.com" };
-    next();
-  },
-}));
+mockRequireAuth();
+mockRequireTeam(() => ({ teamId: "team-1", user: { email: "owner@example.com" } }));
 mock.module("../abuse/pacing-status", () => ({ broadcastPacing: async () => null }));
 mock.module("../automation/sending-health", () => ({
   sequenceDeliveryRates: async () => ({ bounceRate: 0, complaintRate: 0 }),
@@ -68,15 +60,11 @@ mock.module("./queries", () => ({
   updateSequence: vi.fn(),
 }));
 
-const { requestApp } = await import("../test/http");
+const { responses } = await import("../config/strings");
+const { jsonApp, requestApp } = await import("../test/http");
 const { default: sequenceRoutes } = await import("./routes");
 
-function app() {
-  const instance = express();
-  instance.use(express.json());
-  instance.use(sequenceRoutes);
-  return instance;
-}
+const app = () => jsonApp(sequenceRoutes);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -123,6 +111,23 @@ describe("marketing template route boundary", () => {
 
     expect(response.status).toBe(422);
     expect(response.json<unknown>()).toEqual({ error: "template_not_marketing" });
+  });
+});
+
+describe("PATCH /sequences/:sequenceId/emails/:emailId", () => {
+  it("answers 400 when a broadcast's send time can no longer change", async () => {
+    mocks.updateMailInSequence.mockRejectedValue(
+      new Error(responses.mail_already_sent),
+    );
+
+    const response = await requestApp(app(), "/sequences/seq_1/emails/eml_1", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ delayInMillis: 1_800_000_000_000 }),
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.json<unknown>()).toEqual({ error: responses.mail_already_sent });
   });
 });
 
@@ -175,13 +180,13 @@ describe("POST /sequences/:sequenceId/emails/:emailId/test", () => {
 });
 
 describe("sequence delete route", () => {
-  it("answers 409 sequence_active for an active sequence", async () => {
-    mocks.deleteSequence.mockRejectedValue(new Error("sequence_active"));
+  it.each(["sequence_active", "broadcast_sent"])("answers 409 %s", async (code) => {
+    mocks.deleteSequence.mockRejectedValue(new Error(code));
 
     const response = await requestApp(app(), "/sequences/seq_1", { method: "DELETE" });
 
     expect(response.status).toBe(409);
-    expect(response.json<unknown>()).toEqual({ error: "sequence_active" });
+    expect(response.json<unknown>()).toEqual({ error: code });
   });
 
   it("answers 204 once deleted and 404 when missing", async () => {
@@ -217,15 +222,6 @@ describe("sequence delete route", () => {
 });
 
 describe("broadcast archive routes", () => {
-  it("answers 409 broadcast_sent when deleting a sent broadcast", async () => {
-    mocks.deleteSequence.mockRejectedValue(new Error("broadcast_sent"));
-
-    const response = await requestApp(app(), "/sequences/seq_1", { method: "DELETE" });
-
-    expect(response.status).toBe(409);
-    expect(response.json<unknown>()).toEqual({ error: "broadcast_sent" });
-  });
-
   it("archives and restores, and refuses unsent broadcasts with 409", async () => {
     mocks.setBroadcastArchived
       .mockResolvedValueOnce({

@@ -29,7 +29,6 @@ export function normalizeEmail(content: Email): Email {
   );
 
   return {
-    ...defaultEmail,
     ...email,
     meta: {
       ...defaultEmail.meta,
@@ -47,13 +46,11 @@ export function normalizeEmail(content: Email): Email {
         : {}),
     },
     style: {
-      ...defaultEmail.style,
       colors: {
         ...defaultEmail.style.colors,
         ...object(style.colors),
       },
       typography: {
-        ...defaultEmail.style.typography,
         header: {
           ...defaultEmail.style.typography.header,
           ...object(typography.header),
@@ -68,7 +65,6 @@ export function normalizeEmail(content: Email): Email {
         },
       },
       interactives: {
-        ...defaultEmail.style.interactives,
         button: {
           ...defaultEmail.style.interactives.button,
           ...button,
@@ -91,7 +87,6 @@ export function normalizeEmail(content: Email): Email {
         },
       },
       structure: {
-        ...defaultEmail.style.structure,
         page: {
           ...defaultEmail.style.structure.page,
           ...object(structure.page),

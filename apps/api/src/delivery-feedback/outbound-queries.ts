@@ -1,17 +1,13 @@
 import { and, eq, inArray } from "drizzle-orm";
 import type { OutboundSourceType } from "../config/constants";
-import { db } from "../db/client";
+import { db, type Transaction } from "../db/client";
 import { outboundMessages } from "../db/schema";
-
-type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 export type OutboundMessage = typeof outboundMessages.$inferSelect;
 
 /**
  * Inserts the common outbound-message ledger row *before* transport
  * submission, per `docs/bounces-and-complaints.md#1-outbound-message-ledger`.
- * Exactly one of `campaignDeliveryId`/`transactionalEmailId` must be passed,
- * matching `sourceType`.
  */
 export async function createOutboundMessage(input: {
   teamId: string;
@@ -21,8 +17,6 @@ export async function createOutboundMessage(input: {
   feedbackConnectionId: string | null;
   sourceType: OutboundSourceType;
   submissionKey?: string | null;
-  campaignDeliveryId?: string | null;
-  transactionalEmailId?: string | null;
   recipientEmail: string;
   normalizedRecipient: string;
   provider: string | null;
@@ -40,8 +34,6 @@ export async function createOutboundMessage(input: {
       feedbackConnectionId: input.feedbackConnectionId,
       sourceType: input.sourceType,
       submissionKey: input.submissionKey ?? null,
-      campaignDeliveryId: input.campaignDeliveryId ?? null,
-      transactionalEmailId: input.transactionalEmailId ?? null,
       recipientEmail: input.recipientEmail,
       normalizedRecipient: input.normalizedRecipient,
       provider: input.provider,
@@ -162,17 +154,6 @@ export async function getOutboundMessagesByIds(
   return new Map(rows.map((row) => [row.id, row]));
 }
 
-export async function getOutboundMessageByMessageId(
-  messageId: string,
-): Promise<OutboundMessage | null> {
-  const [row] = await db
-    .select()
-    .from(outboundMessages)
-    .where(eq(outboundMessages.messageId, messageId))
-    .limit(1);
-  return row ?? null;
-}
-
 /** Used by the transactional worker to load the ledger row created at
  * enqueue time, so it can submit the same `rfcMessageId` and record the
  * transport result. */
@@ -183,19 +164,6 @@ export async function getOutboundMessageByTransactionalEmailId(
     .select()
     .from(outboundMessages)
     .where(eq(outboundMessages.transactionalEmailId, transactionalEmailId))
-    .limit(1);
-  return row ?? null;
-}
-
-/** Used by the campaign send path to load the ledger row created just
- * before transport, so it can record the transport result. */
-export async function getOutboundMessageByCampaignDeliveryId(
-  campaignDeliveryId: string,
-): Promise<OutboundMessage | null> {
-  const [row] = await db
-    .select()
-    .from(outboundMessages)
-    .where(eq(outboundMessages.campaignDeliveryId, campaignDeliveryId))
     .limit(1);
   return row ?? null;
 }

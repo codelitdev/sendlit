@@ -1,20 +1,10 @@
 import { Body, Container, Head, Html, Preview } from "@react-email/components";
 import { pretty, render } from "@react-email/render";
 import React from "react";
-import {
-  Columns,
-  Conditional,
-  HtmlSnippet,
-  Image,
-  Link as LinkBlock,
-  Separator,
-  Social,
-  Spacer,
-  Text,
-} from "@/blocks";
 import type { LinkBlockSettings } from "@/blocks/link/types";
 import type { BlockComponent, BlockRegistry } from "../types/block-registry";
 import type { Email, EmailBlock } from "../types/email-editor";
+import { DEFAULT_BLOCKS } from "./default-blocks";
 
 export interface UtmParams {
   source: string;
@@ -51,7 +41,6 @@ function appendUtmParams(url: string, utm: UtmParams): string {
   }
 }
 
-// Create the email template component
 export function EmailTemplate({
   email,
   utmParams,
@@ -65,7 +54,6 @@ export function EmailTemplate({
   renderContext?: unknown;
   showConditionals?: boolean;
 }) {
-  // Function to render a block based on its type
   const renderBlock = (block: EmailBlock) => {
     const blockComponent = blockRegistry[block.blockType];
     if (!blockComponent) {
@@ -88,7 +76,6 @@ export function EmailTemplate({
       };
     }
 
-    // Use the block component directly
     const BlockComponent = blockComponent.block;
     return (
       <BlockComponent
@@ -153,22 +140,8 @@ export async function renderEmailToHtml({
   showConditionals?: boolean;
 }): Promise<string> {
   try {
-    // Create block registry from blocks or use defaults
     const blockRegistry: BlockRegistry = {};
-    const defaultBlocks = [
-      Text,
-      LinkBlock,
-      Separator,
-      Image,
-      Spacer,
-      Columns,
-      Social,
-      HtmlSnippet,
-      Conditional,
-      ...(blocks ?? []),
-    ];
-
-    for (const block of defaultBlocks) {
+    for (const block of [...DEFAULT_BLOCKS, ...(blocks ?? [])]) {
       blockRegistry[block.metadata.name] = block;
     }
 

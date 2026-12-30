@@ -1,3 +1,4 @@
+import { isTestAddress } from "@sendlit/api-contract";
 import { eq, sql } from "drizzle-orm";
 import { ParseError, RenderError, TokenizationError } from "liquidjs";
 import { recordPacedSend } from "../abuse/telemetry";
@@ -42,7 +43,7 @@ import { trackingOriginForTeam } from "../settings/tracking-domain/queries";
 import { getTeam } from "../team/queries";
 import { TemplateValidationError } from "../templates/validation";
 import { normalizeEmail } from "../utils/email";
-import { getEmailFrom, getListUnsubscribeHeaders, isTestAddress } from "../utils/mail";
+import { getEmailFrom, getListUnsubscribeHeaders } from "../utils/mail";
 import {
   claimOngoingSequence,
   deleteOngoingSequence,
@@ -121,10 +122,10 @@ function sendingPausedDeferral(error: unknown): SendDeferredError | null {
   );
 }
 
-async function deferOngoingSequence(id: string, deferral: SendDeferredError) {
+async function deferOngoingSequence(id: string, delayMs: number) {
   await db
     .update(ongoingSequences)
-    .set({ nextEmailScheduledTime: Date.now() + deferral.retryAfterMs })
+    .set({ nextEmailScheduledTime: Date.now() + delayMs })
     .where(eq(ongoingSequences.id, id));
 }
 
@@ -132,7 +133,6 @@ type OngoingSequenceRow = typeof ongoingSequences.$inferSelect;
 type SequenceEmailRow = typeof sequenceEmails.$inferSelect;
 
 /**
- * Ported from `courselit/apps/queue/src/domain/process-ongoing-sequences/process-ongoing-sequence.ts`.
  * This is the actual send loop for both broadcasts and sequences: it figures
  * out the next unpublished/undelivered email, renders it (liquid merge tags +
  * open pixel + click-tracked links), sends it, records the delivery, and
@@ -171,12 +171,7 @@ export async function processOngoingSequence(ongoingSequenceId: string) {
       ongoingSequence,
     );
     if (!nextEmail) {
-      return cleanUpResources(
-        ongoingSequence,
-        true,
-        sequenceRow.type,
-        sequenceRow.sequenceId,
-      );
+      return cleanUpResources(ongoingSequence, sequenceRow);
     }
 
     await attemptMailSending({
@@ -203,16 +198,7 @@ export async function processOngoingSequence(ongoingSequenceId: string) {
         .update(ongoingSequences)
         .set({ sentEmailIds, processingStartedAt: null })
         .where(eq(ongoingSequences.id, ongoingSequence.id));
-      return cleanUpResources(
-        {
-          id: ongoingSequence.id,
-          sequenceId: ongoingSequence.sequenceId,
-          teamId: ongoingSequence.teamId,
-        },
-        true,
-        sequenceRow.type,
-        sequenceRow.sequenceId,
-      );
+      return cleanUpResources(ongoingSequence, sequenceRow);
     }
 
     await db
@@ -234,7 +220,7 @@ export async function processOngoingSequence(ongoingSequenceId: string) {
     // outside attemptMailSending's rescheduling, so defer it here.
     const pausedDeferral = sendingPausedDeferral(err);
     if (pausedDeferral) {
-      await deferOngoingSequence(ongoingSequenceId, pausedDeferral);
+      await deferOngoingSequence(ongoingSequenceId, pausedDeferral.retryAfterMs);
       logger.info(
         {
           ongoing_sequence_id: ongoingSequenceId,
@@ -270,10 +256,7 @@ export async function processOngoingSequence(ongoingSequenceId: string) {
             beforeSend: true,
           });
         } else {
-          await db
-            .update(ongoingSequences)
-            .set({ nextEmailScheduledTime: Date.now() + failedAttemptBackoffMs(1) })
-            .where(eq(ongoingSequences.id, ongoingSequence.id));
+          await deferOngoingSequence(ongoingSequence.id, failedAttemptBackoffMs(1));
         }
       } catch (pauseErr) {
         if (pauseErr instanceof SequencePausedError) return;
@@ -285,12 +268,8 @@ export async function processOngoingSequence(ongoingSequenceId: string) {
 }
 
 async function cleanUpResources(
-  ongoingSequence: Pick<OngoingSequenceRow, "id" | "sequenceId"> &
-    Partial<Pick<OngoingSequenceRow, "teamId">>,
-  completed?: boolean,
-  sequenceType?: string,
-  /** Public `sequences.sequenceId`, required whenever `completed` is true. */
-  publicSequenceId?: string,
+  ongoingSequence: OngoingSequenceRow,
+  completedSequence?: SequenceRow,
 ) {
   await deleteOngoingSequence(ongoingSequence.id);
   // Only broadcasts (one-off, single audience snapshot) get marked "completed"
@@ -299,14 +278,14 @@ async function cleanUpResources(
   // enrolled by their trigger (see `automation/fire-event.ts`).
   // Zero-recipient broadcasts never create ongoing rows; they complete in
   // `processRule` instead (see automation/process-rules.ts).
-  if (completed && sequenceType === "broadcast" && publicSequenceId) {
+  if (completedSequence?.type === "broadcast") {
     if (!(await hasOngoingSequences(ongoingSequence.sequenceId))) {
-      await markBroadcastSent(publicSequenceId);
+      await markBroadcastSent(completedSequence.sequenceId);
       captureEvent({
         event: "broadcast_sent",
         source: "automation.process_ongoing_sequence",
         teamId: ongoingSequence.teamId,
-        properties: { sequence_id: publicSequenceId },
+        properties: { sequence_id: completedSequence.sequenceId },
       });
     }
   }
@@ -355,8 +334,6 @@ async function attemptMailSending({
   });
   const to = contact.email;
   const subject = email.subject;
-
-  if (!email.content) return;
 
   // Recheck immediately before rendering/transport — closes the race
   // between scheduling and a bounce/complaint received in the meantime.
@@ -583,7 +560,7 @@ async function attemptMailSending({
       // Try again once the ESP has capacity (rate limit, daily warm-up cap
       // or quota). Not a failed attempt, so the retry count (which
       // eventually marks the contact failed) stays put.
-      await deferOngoingSequence(ongoingSequence.id, deferral);
+      await deferOngoingSequence(ongoingSequence.id, deferral.retryAfterMs);
       throw deferral;
     }
     await recordFailedAttempt({
@@ -650,10 +627,7 @@ async function recordFailedAttempt({
     throw new SequencePausedError();
   }
   if (beforeSend) {
-    await db
-      .update(ongoingSequences)
-      .set({ nextEmailScheduledTime: Date.now() + failedAttemptBackoffMs(1) })
-      .where(eq(ongoingSequences.id, ongoingSequence.id));
+    await deferOngoingSequence(ongoingSequence.id, failedAttemptBackoffMs(1));
     return;
   }
   const retryCount = ongoingSequence.retryCount + 1;

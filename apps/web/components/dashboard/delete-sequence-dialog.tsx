@@ -8,6 +8,7 @@ import { Loading } from "@/components/dashboard/loading";
 import { Button } from "@/components/ui/codelit/button";
 import { deleteSequence, getSequenceDeletionPreview } from "@/lib/api";
 import { ApiError } from "@/lib/api-client";
+import { plural } from "@/lib/utils";
 
 type Blocker = NonNullable<SequenceDeletionPreview["blocker"]>;
 
@@ -23,10 +24,6 @@ const BLOCKER_MESSAGES: Record<"sequence" | "broadcast", Record<Blocker, string>
       "This broadcast has been sent, so it can't be deleted: its report would be lost. Archive it instead. It leaves the list and the web archive, and its report is kept.",
   },
 };
-
-function plural(count: number, one: string, many: string) {
-  return `${count.toLocaleString()} ${count === 1 ? one : many}`;
-}
 
 /**
  * Confirms deleting a sequence or broadcast. For a sequence it shows how many

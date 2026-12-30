@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, mock, vi } from "bun:test";
 import { defaultEmail } from "@sendlit/email-editor";
-import express from "express";
+import { mockRequireAuth, mockRequireTeam } from "../test/auth";
 
 const requestTeam = { id: "" };
 
@@ -8,15 +8,8 @@ mock.module("../db/client", async () => {
   const { makeTestDb } = await import("../test/db");
   return { db: await makeTestDb() };
 });
-mock.module("../auth/middleware", () => ({
-  requireAuth: (_req: any, _res: any, next: () => void) => next(),
-}));
-mock.module("../auth/require-team", () => ({
-  requireTeam: (req: any, _res: any, next: () => void) => {
-    req.teamId = requestTeam.id;
-    next();
-  },
-}));
+mockRequireAuth();
+mockRequireTeam(() => ({ teamId: requestTeam.id }));
 mock.module("../observability", () => ({
   captureEvent: vi.fn(),
   captureError: vi.fn(),
@@ -27,18 +20,13 @@ const { emailTemplates } = await import("../db/schema");
 const { defaultEmailContent } = await import("../sequences/helpers");
 const { seedTeamAndContact, truncateAll } = await import("../test/db");
 type TestDb = import("../test/db").TestDb;
-const { requestApp } = await import("../test/http");
+const { jsonApp, requestApp } = await import("../test/http");
 const { createTemplate } = await import("./queries");
 const { default: templateRoutes } = await import("./routes");
 
 const tdb = db as unknown as TestDb;
 
-function app() {
-  const instance = express();
-  instance.use(express.json());
-  instance.use(templateRoutes);
-  return instance;
-}
+const app = () => jsonApp(templateRoutes);
 
 beforeEach(async () => {
   await truncateAll(tdb);

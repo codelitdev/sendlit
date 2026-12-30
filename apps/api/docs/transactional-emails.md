@@ -385,8 +385,8 @@ POST /emails
   worker (mail/worker.ts)
   └─ load row → apply tracking rewrites (if opted in) → sendMail()
        ├─ success → status='sent', sent_at=now()
-       ├─ permanent SMTP rejection (5xx) → status='bounced' (no retry)
-       └─ transient failure → retry w/ backoff; attempts exhausted →
+       ├─ recipient rejected (5xx) → status='bounced', suppressed (no retry)
+       └─ transient or ESP account failure → retry w/ backoff; attempts exhausted →
           status='failed', error=<message>
 ```
 
@@ -416,10 +416,10 @@ Details:
     payload) since the transactional worker needs them too.
 
 2. **Reuse the `mail` BullMQ queue and transport** (`mail/queue.ts`,
-   `mail/transport.ts`, `mail/send.ts`) — but transactional jobs are added
-   under a distinct job name (`"transactional"` vs the campaign path's
-   `"mail"`) with options the campaign path doesn't use today:
-    - `priority: 1` so they jump ahead of broadcast fan-out sharing the queue;
+   `mail/transport.ts`, `mail/send.ts`). Only transactional jobs use this
+   queue; campaign mail is sent directly by the sequence worker. Jobs are
+   named `"transactional"` and added with:
+    - `priority: 1`;
     - `attempts: 3` with exponential `backoff` (e.g. base 30s);
     - `jobId: <transactional_emails.id>` as dedupe belt-and-braces on top of
       the idempotency key.
@@ -429,11 +429,11 @@ Details:
     payloads), applies the tracking rewrites when `track_opens`/`track_clicks`
     are set (the snapshot stays pre-rewrite), and sends.
 
-    Failure handling in the worker, branched by job name: campaign jobs keep
-    the current catch-and-swallow (the sequence layer owns their retries).
-    Transactional jobs classify the error — a permanent SMTP rejection
-    (`err.responseCode` 5xx from nodemailer) marks the row `bounced` and
-    throws BullMQ's `UnrecoverableError` so no retry burns on a dead address;
+    On failure the worker classifies the error — a permanent SMTP rejection
+    of the recipient (`err.responseCode` 5xx from nodemailer) marks the row
+    `bounced` and throws BullMQ's `UnrecoverableError` so no retry burns on a
+    dead address. A 5xx about the ESP account or sender (failed login, suspended
+    account, unverified sender) isn't the recipient's fault and never suppresses;
     anything else rethrows so retry/backoff applies, and the final attempt
     (`job.attemptsMade + 1 >= job.opts.attempts`) marks the row `failed`.
 
@@ -442,10 +442,9 @@ Details:
    enforcement; its provider configuration is deployment-level, not stored in
    `esp_configs`.
 
-4. **Dev behavior**: `sendMail` validates the pinned ESP in every environment,
-   then only performs real delivery when `NODE_ENV === "production"` (it logs
-   otherwise). `sendTestMail` remains the "really send it" escape hatch for
-   ESP verification.
+4. **Dev behavior**: `sendMail` validates the pinned ESP and delivers for real in
+   every environment, including local development. `sendTestMail` is for ESP
+   verification: it skips the rate limit and the mailing-address check.
 
 5. **Sender identity**: same fallback chain as `attemptMailSending` — the
    team's `esp_configs.fromName/fromEmail` → team name / owner account

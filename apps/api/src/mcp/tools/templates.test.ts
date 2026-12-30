@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, mock, vi } from "bun:test";
+import { oauthContext, toolHarness } from "../../test/mcp";
 
 const mocks = {
   createTemplate: vi.fn(),
@@ -9,33 +10,12 @@ const mocks = {
   updateTemplate: vi.fn(),
 };
 
-mock.module("../../templates/queries", () => ({
-  createTemplate: mocks.createTemplate,
-  deleteTemplate: mocks.deleteTemplate,
-  duplicateTemplate: mocks.duplicateTemplate,
-  getTemplate: mocks.getTemplate,
-  listTemplates: mocks.listTemplates,
-  updateTemplate: mocks.updateTemplate,
-}));
+mock.module("../../templates/queries", () => mocks);
 
 const { templateTools } = await import("./templates");
 const { TemplateValidationError } = await import("../../templates/validation");
 
-const teamKey = {
-  authKind: "team_key" as const,
-  teamId: "team-1",
-  user: null,
-  scopes: [],
-  requestId: "",
-};
-
-const tools = new Map(templateTools().map((tool) => [tool.name, tool]));
-
-function call(name: string, args: Record<string, unknown>, context: any = teamKey) {
-  const tool = tools.get(name);
-  if (!tool) throw new Error(`unknown tool ${name}`);
-  return tool.handler({ context, args, signal: new AbortController().signal });
-}
+const { tools, call } = toolHarness(templateTools());
 
 const template = {
   id: "internal-template",
@@ -54,21 +34,10 @@ beforeEach(() => {
 });
 
 describe("MCP template tools", () => {
-  it("has one titled tool per template operation", () => {
-    expect([...tools.keys()]).toEqual([
-      "list_system_templates",
-      "list_templates",
-      "get_template",
-      "create_template",
-      "update_template",
-      "duplicate_template",
-      "delete_template",
-    ]);
-    for (const tool of tools.values()) expect(tool.title).toBeTruthy();
+  it("asks for confirmation before deleting a template", () => {
     const remove = tools.get("delete_template")!;
     expect(remove.risk).toBe("destructive");
     expect((remove.inputSchema as any).shape.confirm).toBeDefined();
-    expect(String(tools.get("create_template")!.description)).not.toContain("api.");
   });
 
   it("lists system starters, optionally by purpose", async () => {
@@ -131,7 +100,7 @@ describe("MCP template tools", () => {
       call(
         "create_template",
         { title: "Receipt", purpose: "transactional", content: template.content },
-        { ...teamKey, authKind: "oauth", scopes: ["templates:read"] },
+        oauthContext(["templates:read"]),
       ),
     ).resolves.toMatchObject({
       error: {

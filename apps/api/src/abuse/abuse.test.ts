@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, mock } from "bun:test";
 import { eq } from "drizzle-orm";
+import { redisAvailable } from "../test/redis";
 
 mock.module("../db/client", async () => {
   const { makeTestDb } = await import("../test/db.js");
@@ -35,6 +36,7 @@ const { closeSharedRedis } = await import("../services/redis-client");
 const { recordPacedSend } = await import("./telemetry");
 
 const tdb = db as unknown as TestDb;
+const hasRedis = await redisAvailable();
 
 beforeEach(async () => {
   useCloudFakeBillingEnv();
@@ -76,6 +78,51 @@ describe("heuristicScan", () => {
     expect(result.verdict).toBe("blocked");
   });
 
+  it.each([
+    "Built with [Node.js](https://nodejs.org)",
+    "[Read README.md](https://github.com/a/b)",
+    "[Download report.pdf](https://acme.com/r)",
+    "[blog.acme.com](https://acme.com/blog)",
+    "[acme.co.uk](https://www.acme.co.uk/)",
+    "[apple.js](https://cdn.example/x)",
+    "[amazon-report.csv](https://files.example/x)",
+  ])("accepts link text that matches or names no domain: %s", (content) => {
+    expect(heuristicScan("News", textEmail(content))).toEqual({
+      verdict: "clean",
+      reasons: [],
+    });
+  });
+
+  it("only reviews a mismatch without a known brand or a lure", () => {
+    const link = "[acme.com](https://click.example/x)";
+    expect(heuristicScan("News", textEmail(link)).verdict).toBe("review");
+    expect(heuristicScan("Verify your account", textEmail(link)).verdict).toBe(
+      "blocked",
+    );
+    // Neighbours under one public suffix have different owners.
+    expect(
+      heuristicScan("News", textEmail("[acme.co.uk](https://evil.co.uk)")).verdict,
+    ).toBe("review");
+    expect(
+      heuristicScan("News", textEmail("[https://maib.md](https://evil.example)"))
+        .verdict,
+    ).toBe("review");
+  });
+
+  it.each([
+    "[paypal.com](https://evil.example)",
+    "[paypal.com](https://evilpaypal.com)",
+    "[www.paypal.com](https://paypal.com.evil.example)",
+    "[README.md on paypal.com](https://evil.example)",
+    "[login.microsoftonline.com](https://evil.example)",
+    "[https://login.live.com/](https://evil.example)",
+    "[paypal.com.md](https://evil.example)",
+    "[www-login.paypal.com.html](https://evil.example)",
+    "[login.microsoftonline.com.pdf](https://evil.example)",
+  ])("blocks a spoofed brand domain: %s", (content) => {
+    expect(heuristicScan("Hi", textEmail(content)).verdict).toBe("blocked");
+  });
+
   it("still finds a mismatched link in awkward markdown", () => {
     for (const content of [
       "[Go to www.paypal.com now](https://evil.example)",
@@ -99,6 +146,11 @@ describe("heuristicScan", () => {
       "[a](https://".repeat(80_000),
       `[${"a".repeat(1_000_000)}](https://a.example)`,
       `[${"a.".repeat(500_000)}](https://a.example)`,
+      `[${"aa.".repeat(300_000)}](https://a.example)`,
+      `[${"a.js ".repeat(200_000)}](https://a.example)`,
+      `[${"paypal.com".repeat(100_000)}.js](https://a.example)`,
+      `[${"paypal.".repeat(150_000)}js](https://a.example)`,
+      "[aa.bb](https://a.example)".repeat(40_000),
     ]) {
       heuristicScan("Hi", textEmail(content));
     }
@@ -186,6 +238,25 @@ describe("content scan enforcement", () => {
     expect(released.status).toBe("warned");
   });
 
+  it("holds an unbranded mismatch for review without pausing the team", async () => {
+    const { team } = await seedTeamAndContact(tdb);
+    const { emailRows } = await seedSequence(tdb, {
+      teamId: team.id,
+      type: "broadcast",
+      status: "draft",
+      emails: [{ emailId: "email_e1", subject: "News" }],
+    });
+
+    await expect(
+      assertEmailContentAllowed({
+        teamId: team.id,
+        email: emailRows[0],
+        content: textEmail("[acme.com](https://click.example/x)"),
+      }),
+    ).rejects.toThrow("content_held_for_review");
+    expect(await tdb.select().from(schema.teamSendingControls)).toHaveLength(0);
+  });
+
   it("does nothing on self-hosted installs", async () => {
     clearCloudFakeBillingEnv();
     const { team } = await seedTeamAndContact(tdb);
@@ -234,15 +305,7 @@ describe("signup guards", () => {
     ]);
   });
 
-  it("allows three signups per IP per day", async () => {
-    const { sharedRedis } = await import("../services/redis-client");
-    const reachable = await sharedRedis()
-      .ping()
-      .then(
-        () => true,
-        () => false,
-      );
-    if (!reachable) return; // Needs Redis (CI runs one).
+  it.skipIf(!hasRedis)("allows three signups per IP per day", async () => {
     const ip = `test-${crypto.randomUUID()}`;
     for (let i = 0; i < 3; i++) {
       await assertSignupAllowed({ email: `p${i}@acme.example`, ip });
@@ -519,6 +582,16 @@ describe("first large broadcast through the team's own ESP", () => {
       .update(schema.organizations)
       .set({ createdAt: new Date() })
       .where(eq(schema.organizations.id, organization.id));
+    await tdb
+      .update(schema.organizationPlanPolicies)
+      .set({ pacingExempt: true })
+      .where(eq(schema.organizationPlanPolicies.organizationId, organization.id));
+    await expect(start()).resolves.toBeUndefined();
+
+    await tdb
+      .update(schema.organizationPlanPolicies)
+      .set({ pacingExempt: false })
+      .where(eq(schema.organizationPlanPolicies.organizationId, organization.id));
     process.env.SENDLIT_DEPLOYMENT_MODE = "oss";
     await expect(start()).resolves.toBeUndefined();
     expect(await listAbuseFlags()).toHaveLength(0);
@@ -621,15 +694,7 @@ describe("PostHog events", () => {
     });
   });
 
-  it("records a paced campaign once per hour", async () => {
-    const { sharedRedis } = await import("../services/redis-client");
-    const reachable = await sharedRedis()
-      .ping()
-      .then(
-        () => true,
-        () => false,
-      );
-    if (!reachable) return; // Needs Redis (CI runs one).
+  it.skipIf(!hasRedis)("records a paced campaign once per hour", async () => {
     const input = {
       teamId: "team-1",
       organizationId: "org-1",

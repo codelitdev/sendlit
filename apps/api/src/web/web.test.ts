@@ -1,23 +1,13 @@
-import { beforeEach, describe, expect, it, mock, vi } from "bun:test";
+import { beforeEach, describe, expect, it, mock, type vi } from "bun:test";
 import express from "express";
+import { mockMediaService } from "../test/media";
 
 mock.module("../db/client", async () => {
   const { makeTestDb } = await import("../test/db.js");
   return { db: await makeTestDb() };
 });
 
-mock.module("../media/service", () => ({
-  getMediaGroup: vi.fn(async () => {
-    const { db } = await import("../db/client");
-    const { firstTeamId } = await import("../test/db");
-    return firstTeamId(db as never);
-  }),
-  sealMedia: vi.fn((mediaId: string) =>
-    Promise.resolve({ mediaId, file: `https://cdn.test/p/${mediaId}/main.webp` }),
-  ),
-  deleteMedia: vi.fn(),
-}));
-mock.module("../media/deletion-queue", () => ({ queueMediaLitDeletion: vi.fn() }));
+mockMediaService();
 
 const { eq } = await import("drizzle-orm");
 const { db } = await import("../db/client");
@@ -432,7 +422,7 @@ describe("public web pages", () => {
   it("404s unpublished issues, and everything once hosting is off", async () => {
     const { team } = await setup();
     const issue = await seedBroadcast(team.id, "Gone");
-    const published = await updateWebPublishing(issue, { published: true });
+    await updateWebPublishing(issue, { published: true });
     expect((await requestApp(app(), "/w/acme-weekly/p/gone")).status).toBe(200);
 
     const [row] = await tdb.select().from(sequences).where(eq(sequences.id, issue.id));
@@ -444,11 +434,11 @@ describe("public web pages", () => {
     expect((await requestApp(app(), "/w/acme-weekly/sitemap.xml")).body).not.toContain(
       "/p/gone",
     );
-    expect(published.slug).toBe("gone");
 
+    await updateWebPublishing(row, { published: true });
     await updateWebSettings(team.id, { enabled: false });
     expect((await requestApp(app(), "/w/acme-weekly")).status).toBe(404);
     // Platforms still get the issues through the API.
-    expect((await listIssues(team.id)).total).toBe(0);
+    expect((await listIssues(team.id)).total).toBe(1);
   });
 });

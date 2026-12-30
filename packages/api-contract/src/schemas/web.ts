@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-const httpUrl = z
+export const httpUrl = z
   .string()
   .url()
   .refine((value) => /^https?:\/\//i.test(value), "Must be an http(s) URL");

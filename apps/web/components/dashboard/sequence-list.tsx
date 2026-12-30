@@ -60,7 +60,10 @@ import { broadcastDeleteActions, presentBroadcastStatus } from "@/lib/broadcast"
 import { presentSendError } from "@/lib/delivery-source";
 import { ITEMS_PER_PAGE } from "@/lib/pagination";
 
-const STATUS_VARIANT: Record<Sequence["status"], "success" | "neutral" | "outline"> = {
+export const STATUS_VARIANT: Record<
+  Sequence["status"],
+  "success" | "neutral" | "outline"
+> = {
   active: "success",
   draft: "neutral",
   paused: "outline",
@@ -171,7 +174,7 @@ export function SequenceListPage({
 
       <DeleteSequenceDialog
         sequence={sequencePendingDelete}
-        type={type === "broadcast" ? "broadcast" : "sequence"}
+        type={type}
         onOpenChange={(open) => {
           if (!open) setSequencePendingDelete(null);
         }}

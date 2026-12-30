@@ -9,7 +9,6 @@ mock.module("../db/client", async () => {
 const { db } = await import("../db/client");
 const {
   emailDeliveryEvents,
-  espConfigs,
   espFeedbackConnections,
   espWebhookReceipts,
   outboundMessages,
@@ -37,6 +36,31 @@ beforeEach(async () => {
   await truncateAll(tdb);
 });
 
+function queueOutbound({
+  teamId,
+  espConfigId,
+  connectionId,
+  recipient,
+}: {
+  teamId: string;
+  espConfigId: string;
+  connectionId: string;
+  recipient: string;
+}) {
+  return createOutboundMessage({
+    teamId,
+    deliverySourceType: "team",
+    espGrantId: null,
+    espConfigId,
+    feedbackConnectionId: connectionId,
+    sourceType: "transactional",
+    recipientEmail: recipient,
+    normalizedRecipient: recipient.toLowerCase(),
+    provider: "postmark",
+    rfcMessageId: `${crypto.randomUUID()}@sendlit.test`,
+  });
+}
+
 async function seedConnectionAndOutbound(
   overrides: {
     providerMessageId?: string | null;
@@ -44,11 +68,7 @@ async function seedConnectionAndOutbound(
     deliveryStatus?: string;
   } = {},
 ) {
-  const { team } = await seedTeamAndContact(tdb);
-  const [esp] = await tdb
-    .select()
-    .from(espConfigs)
-    .where(eq(espConfigs.teamId, team.id));
+  const { team, esp } = await seedTeamAndContact(tdb);
 
   const [connection] = await tdb
     .insert(espFeedbackConnections)
@@ -62,18 +82,11 @@ async function seedConnectionAndOutbound(
     })
     .returning();
 
-  const recipient = overrides.recipient ?? "ada@example.com";
-  let outbound = await createOutboundMessage({
+  let outbound = await queueOutbound({
     teamId: team.id,
-    deliverySourceType: "team",
-    espGrantId: null,
     espConfigId: esp.id,
-    feedbackConnectionId: connection.id,
-    sourceType: "transactional",
-    recipientEmail: recipient,
-    normalizedRecipient: recipient.toLowerCase(),
-    provider: "postmark",
-    rfcMessageId: `${crypto.randomUUID()}@sendlit.test`,
+    connectionId: connection.id,
+    recipient: overrides.recipient ?? "ada@example.com",
   });
 
   if (overrides.providerMessageId) {
@@ -213,17 +226,11 @@ describe("outbound ledger + delivery projection (integration)", () => {
     });
     // Same connection as `a` for recipient-window tier: create another
     // outbound under a's connection.
-    const sibling = await createOutboundMessage({
+    const sibling = await queueOutbound({
       teamId: a.team.id,
-      deliverySourceType: "team",
-      espGrantId: null,
       espConfigId: a.esp.id,
-      feedbackConnectionId: a.connection.id,
-      sourceType: "transactional",
-      recipientEmail: "ada@example.com",
-      normalizedRecipient: "ada@example.com",
-      provider: "postmark",
-      rfcMessageId: `${crypto.randomUUID()}@sendlit.test`,
+      connectionId: a.connection.id,
+      recipient: "ada@example.com",
     });
 
     const byProviderId = await correlateOutboundMessage({
@@ -258,17 +265,11 @@ describe("outbound ledger + delivery projection (integration)", () => {
     const messages = [outbound];
     for (let i = 0; i < 2; i++) {
       messages.push(
-        await createOutboundMessage({
+        await queueOutbound({
           teamId: team.id,
-          deliverySourceType: "team",
-          espGrantId: null,
           espConfigId: outbound.espConfigId!,
-          feedbackConnectionId: connection.id,
-          sourceType: "transactional",
-          recipientEmail: recipient,
-          normalizedRecipient: recipient,
-          provider: "postmark",
-          rfcMessageId: `${crypto.randomUUID()}@sendlit.test`,
+          connectionId: connection.id,
+          recipient,
         }),
       );
     }
@@ -288,17 +289,11 @@ describe("outbound ledger + delivery projection (integration)", () => {
     expect(await computeFinalSoftBounceStreak(team.id, recipient)).toBe(3);
 
     // A newer delivered on a fourth message resets the streak.
-    const deliveredMsg = await createOutboundMessage({
+    const deliveredMsg = await queueOutbound({
       teamId: team.id,
-      deliverySourceType: "team",
-      espGrantId: null,
       espConfigId: outbound.espConfigId!,
-      feedbackConnectionId: connection.id,
-      sourceType: "transactional",
-      recipientEmail: recipient,
-      normalizedRecipient: recipient,
-      provider: "postmark",
-      rfcMessageId: `${crypto.randomUUID()}@sendlit.test`,
+      connectionId: connection.id,
+      recipient,
     });
     await seedEvent({
       teamId: team.id,

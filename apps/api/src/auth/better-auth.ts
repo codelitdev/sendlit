@@ -18,11 +18,9 @@ import { APIError, createAuthMiddleware } from "better-auth/api";
 import { captcha } from "better-auth/plugins";
 import { emailOTP } from "better-auth/plugins/email-otp";
 import { jwt } from "better-auth/plugins/jwt";
-import { createTransport } from "nodemailer";
 import {
   assertSignupAllowed,
   CLIENT_IP_HEADER,
-  isExistingUser,
   recordSignup,
   SignupBlockedError,
 } from "../abuse/signup";
@@ -30,8 +28,10 @@ import { db } from "../db/client";
 import * as schema from "../db/schema";
 import { MCP_SCOPES_SUPPORTED } from "../mcp/policy";
 import { captureError } from "../observability";
+import { platformTransport } from "../operations/platform-mail";
 import { ensureDefaultOrganization } from "../organization/queries";
 import logger from "../services/log";
+import { findUserByEmail } from "../user/queries";
 import { fetchClientMetadataResource } from "./cimd-fetch";
 import {
   createSendLitOAuthTeamSelectionHooks,
@@ -91,10 +91,6 @@ export const authIssuer = `${authBaseUrl}${authBasePath}`;
  * token scoped to this exact `resource`/`aud` value. */
 export const mcpResourceUrl = `${authBaseUrl}/mcp`;
 
-/** Every `resource`/`aud` value the oauth-provider plugin will accept and
- * therefore every value `resolve-auth.ts` must accept back when verifying —
- * single source of truth shared between `oauthProvider({ validAudiences })`
- * below and `resolve-auth.ts`'s bearer verification. */
 /** Product-specific Better Auth cookie prefix (Platform AGENTS.md), so SendLit
  * and other CodeLit products on one hostname keep separate sessions. */
 export const AUTH_COOKIE_PREFIX = "sendlit";
@@ -114,6 +110,8 @@ const advancedCookieOptions = secureCookieOptions({
 });
 /** The exact session cookie name Better Auth sets with the options above. */
 export const SESSION_COOKIE_NAME = sessionCookieName(advancedCookieOptions);
+/** Every `resource`/`aud` value `oauthProvider` accepts; `resolve-auth.ts`
+ * verifies bearer tokens against the same list. */
 export const validOAuthAudiences = [authBaseUrl, mcpResourceUrl];
 export const OAUTH_CLIENT_DEFAULT_SCOPES = ["openid", "profile", "email"] as const;
 export const OAUTH_CLIENT_REQUESTABLE_SCOPES = [
@@ -176,19 +174,8 @@ async function sendOtpEmail(email: string, otp: string, type = "sign-in") {
     return;
   }
 
-  const transporter = createTransport({
-    host: process.env.EMAIL_HOST,
-    port: Number(process.env.EMAIL_PORT) || 587,
-    auth: process.env.EMAIL_USER
-      ? {
-          user: process.env.EMAIL_USER,
-          pass: process.env.EMAIL_PASS || "",
-        }
-      : undefined,
-  });
-
   const copy = otpEmailCopy(type);
-  await transporter.sendMail({
+  await platformTransport().sendMail({
     from: process.env.EMAIL_FROM,
     to: email,
     subject: copy.subject,
@@ -196,8 +183,6 @@ async function sendOtpEmail(email: string, otp: string, type = "sign-in") {
     html: `<p>${copy.intro}</p><h2>${otp}</h2>`,
   });
 }
-
-export { oauthTeamSelectionAdapter };
 
 export const hostedLoginMethods: HostedLoginMethod[] = [
   { type: "email-otp" },
@@ -288,7 +273,7 @@ export const auth = betterAuth({
         context.path === "/sign-in/email-otp"
       ) {
         const email = (context.body as { email?: unknown } | undefined)?.email;
-        if (typeof email === "string" && !(await isExistingUser(email))) {
+        if (typeof email === "string" && !(await findUserByEmail(email.trim()))) {
           await guardSignup(email, clientIp(context));
         }
         return;

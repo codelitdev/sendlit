@@ -97,9 +97,6 @@ export function EspConfigurationDialog({
   onOpenChange,
   onSubmit,
   createTitle = "New ESP",
-  editTitle,
-  createLabel = "Create ESP",
-  saveLabel = "Save ESP",
   namePlaceholder = "e.g. Marketing SMTP",
   feedbackRequirement,
 }: {
@@ -108,9 +105,6 @@ export function EspConfigurationDialog({
   onOpenChange: (open: boolean) => void;
   onSubmit: (input: EspConnectionInput & { name: string }) => Promise<void>;
   createTitle?: string;
-  editTitle?: (esp: EspConfig) => string;
-  createLabel?: string;
-  saveLabel?: string;
   namePlaceholder?: string;
   /** Explains, while creating an ESP, when it will need delivery feedback. */
   feedbackRequirement?: FeedbackRequirement | null;
@@ -227,9 +221,7 @@ export function EspConfigurationDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>
-            {esp ? (editTitle?.(esp) ?? `Edit ${esp.name}`) : createTitle}
-          </DialogTitle>
+          <DialogTitle>{esp ? `Edit ${esp.name}` : createTitle}</DialogTitle>
         </DialogHeader>
         {!esp && <FeedbackRequirementNotice requirement={feedbackRequirement} newEsp />}
         {error && <Banner>{error}</Banner>}
@@ -503,7 +495,7 @@ export function EspConfigurationDialog({
               saving || !form.name.trim() || !form.host.trim() || !form.fromEmail.trim()
             }
           >
-            {saving ? "Saving…" : esp ? saveLabel : createLabel}
+            {saving ? "Saving…" : esp ? "Save ESP" : "Create ESP"}
           </Button>
         </DialogFooter>
       </DialogContent>

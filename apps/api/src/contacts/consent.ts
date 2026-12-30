@@ -4,9 +4,6 @@ import { db } from "../db/client";
 import { contactConsentEvents } from "../db/schema";
 import type { ConsentContext } from "./consent-context";
 
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-type Executor = Pick<typeof db, "insert" | "select">;
-
 const MAX_TEXT = { wording: 2_000, userAgent: 512, ip: 64, source: 64, actor: 200 };
 
 const clip = (value: string | null | undefined, max: number) =>
@@ -14,7 +11,7 @@ const clip = (value: string | null | undefined, max: number) =>
 
 /** Appends consent events inside the caller's transaction. */
 export async function recordConsentEvents(
-  tx: Tx | Executor,
+  tx: Pick<typeof db, "insert">,
   events: {
     teamId: string;
     contactId: string;

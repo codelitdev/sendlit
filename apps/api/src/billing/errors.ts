@@ -32,12 +32,7 @@ export class PlanGateError extends Error {
 }
 
 export function isPlanGateError(error: unknown): error is PlanGateError {
-  return (
-    error instanceof PlanGateError ||
-    Boolean(
-      error && typeof error === "object" && (error as any).name === "PlanGateError",
-    )
-  );
+  return error instanceof PlanGateError;
 }
 
 export function planGateHttp(error: unknown): {

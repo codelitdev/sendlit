@@ -2,7 +2,7 @@ import type { BillingEngine } from "@codelitdev/billing/workflows";
 import { and, count, eq, gt, gte, inArray, lt, sql } from "drizzle-orm";
 import { abuseControlsEnabled } from "../abuse/config";
 import { pacingBudget } from "../abuse/pacing";
-import { db } from "../db/client";
+import { db, type Transaction } from "../db/client";
 import {
   contacts,
   organizationPlanPolicies,
@@ -25,10 +25,7 @@ import {
   resolveEntitlements,
 } from "./policies";
 import { readReputationConfig } from "./reputation-config";
-
-export { PlanGateError } from "./errors";
-
-type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+import { utcDayStart } from "./reputation-policy";
 
 function deploymentMode(): "oss" | "cloud" {
   const mode = process.env.SENDLIT_DEPLOYMENT_MODE;
@@ -39,8 +36,6 @@ function deploymentMode(): "oss" | "cloud" {
 
 type PlanPolicyRow = typeof organizationPlanPolicies.$inferSelect;
 
-/** Creates the organization's plan policy row if it is missing (organization
- * creation and first use) and returns it, locked until the transaction ends. */
 /** An organization's campaign sends from `start` until now: accepted plus
  * still-live reservations. */
 async function campaignSendsSince(
@@ -89,6 +84,8 @@ async function campaignSendsSince(
   return Number(accepted?.value ?? 0) + Number(reserved?.value ?? 0);
 }
 
+/** Creates the organization's plan policy row if it is missing (organization
+ * creation and first use) and returns it, locked until the transaction ends. */
 export async function ensureOrganizationPlanPolicy(
   tx: Transaction,
   organizationId: string,
@@ -244,14 +241,7 @@ export async function reserveSubscribedContactSlot(
     organizationId,
   );
   if (entitlements.subscribedContactsLimit === null) return entitlements;
-  const [{ value }] = await tx
-    .select({ value: count() })
-    .from(contacts)
-    .innerJoin(teams, eq(teams.id, contacts.teamId))
-    .where(
-      and(eq(teams.organizationId, organizationId), eq(contacts.subscribed, true)),
-    );
-  const usage = Number(value);
+  const usage = await countSubscribedContacts(tx, organizationId);
   if (usage >= entitlements.subscribedContactsLimit) {
     throw new PlanGateError("plan_limit_reached", {
       organizationId,
@@ -266,7 +256,7 @@ export async function reserveSubscribedContactSlot(
 }
 
 export async function countSubscribedContacts(
-  tx: Transaction,
+  tx: Pick<typeof db, "select">,
   organizationId: string,
 ): Promise<number> {
   const [{ value }] = await tx
@@ -301,28 +291,23 @@ export async function assertMarketingAllowedForContactUsage(
   }
 }
 
+const capabilityEntitlements = {
+  shared_organization_mailbox: "sharedOrganizationMailbox",
+  provisioning: "provisioning",
+  organization_api_keys: "organizationApiKeys",
+} as const;
+
 export function assertCapability(
   entitlements: OrganizationEntitlements,
-  capability: "shared_organization_mailbox" | "provisioning" | "organization_api_keys",
+  capability: keyof typeof capabilityEntitlements,
 ): void {
-  const enabled =
-    capability === "shared_organization_mailbox"
-      ? entitlements.sharedOrganizationMailbox
-      : capability === "provisioning"
-        ? entitlements.provisioning
-        : entitlements.organizationApiKeys;
-  if (!enabled) {
+  const entitlement = capabilityEntitlements[capability];
+  if (!entitlements[entitlement]) {
     throw new PlanGateError("plan_feature_unavailable", {
       organizationId: entitlements.organizationId,
       capability,
       plan: entitlements.plan,
-      requiredPlan: cheapestPlanWith(
-        capability === "shared_organization_mailbox"
-          ? "sharedOrganizationMailbox"
-          : capability === "provisioning"
-            ? "provisioning"
-            : "organizationApiKeys",
-      ),
+      requiredPlan: cheapestPlanWith(entitlement),
     });
   }
 }
@@ -336,17 +321,9 @@ async function advanceMarketingRamp(
   organizationId: string,
   now: Date,
 ): Promise<number> {
-  const day = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
-  );
+  const day = utcDayStart(now);
   const evaluatedDay = state.marketingRampEvaluatedAt
-    ? new Date(
-        Date.UTC(
-          state.marketingRampEvaluatedAt.getUTCFullYear(),
-          state.marketingRampEvaluatedAt.getUTCMonth(),
-          state.marketingRampEvaluatedAt.getUTCDate(),
-        ),
-      )
+    ? utcDayStart(state.marketingRampEvaluatedAt)
     : null;
   if (evaluatedDay?.getTime() === day.getTime()) return state.marketingRampStage;
   const [breach] = await tx
@@ -387,13 +364,9 @@ export async function reserveSend(
     organizationId: string;
     outboundMessageId: string;
     purpose: "marketing" | "transactional";
-    amount?: number;
   },
 ): Promise<void> {
-  const amount = input.amount ?? 1;
-  if (!Number.isSafeInteger(amount) || amount <= 0) {
-    throw new Error("send_reservation_amount_invalid");
-  }
+  const amount = 1;
   const [outbound] = await tx
     .select({
       teamId: outboundMessages.teamId,
@@ -519,10 +492,12 @@ export async function reserveSend(
     const dailyLimit = rampState.pacingExempt ? null : marketingRampDailyLimit(stage);
     const now = new Date();
     if (dailyLimit !== null) {
-      const dayStart = new Date(
-        Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+      const usage = await campaignSendsSince(
+        tx,
+        input.organizationId,
+        utcDayStart(now),
+        now,
       );
-      const usage = await campaignSendsSince(tx, input.organizationId, dayStart, now);
       if (usage + amount > dailyLimit) {
         throw new PlanGateError("plan_limit_reached", {
           organizationId: entitlements.organizationId,

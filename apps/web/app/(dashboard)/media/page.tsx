@@ -1,7 +1,7 @@
 "use client";
 
 import { Save, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Banner } from "@/components/dashboard/banner";
 import { useSetBreadcrumb } from "@/components/dashboard/breadcrumb-context";
 import { DeleteConfirmationDialog } from "@/components/dashboard/delete-confirmation-dialog";
@@ -76,57 +76,41 @@ export default function MediaPage() {
     };
   }
 
-  async function load(search = query) {
+  async function load(
+    search: string,
+    pageCount: number,
+    failureMessage = "Failed to load media",
+  ) {
     setError(null);
     try {
-      const result = await loadRange(search, 1);
+      const result = await loadRange(search, pageCount);
       setItems(result.items);
       setTotal(result.total);
-      setPage(1);
+      setPage(pageCount);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load media");
+      setError(err instanceof ApiError ? err.message : failureMessage);
     }
   }
 
   // Re-fetches the currently loaded pages (used after save/delete), so the
   // gallery doesn't collapse back to page 1.
-  async function refresh() {
-    setError(null);
-    try {
-      const result = await loadRange(query, page);
-      setItems(result.items);
-      setTotal(result.total);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load media");
-    }
+  function refresh() {
+    return load(query, page);
   }
 
   async function loadMore() {
     if (loadingMore) return;
     setLoadingMore(true);
-    setError(null);
-    try {
-      const nextPage = page + 1;
-      const result = await loadRange(query, nextPage);
-      setItems(result.items);
-      setTotal(result.total);
-      setPage(nextPage);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load more media");
-    } finally {
-      setLoadingMore(false);
-    }
+    await load(query, page + 1, "Failed to load more media");
+    setLoadingMore(false);
   }
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: initial load on mount only; load is recreated every render
   useEffect(() => {
-    void load("");
+    void load("", 1);
   }, []);
 
-  const selectedItem = useMemo(
-    () => items?.find((item) => item.mediaId === selectedId) || null,
-    [items, selectedId],
-  );
+  const selectedItem = items?.find((item) => item.mediaId === selectedId) || null;
 
   return (
     <ScrollablePage>
@@ -138,7 +122,7 @@ export default function MediaPage() {
             className="flex gap-2"
             onSubmit={(event) => {
               event.preventDefault();
-              void load(query);
+              void load(query, 1);
             }}
           >
             <Input
@@ -289,12 +273,9 @@ function MediaDetailsDialog({
     setCaption(item?.caption || "");
   }, [item]);
 
-  const inUse = (item?.references.length || 0) > 0;
-  const usageLabel = useMemo(() => {
-    if (!item) return "";
-    if (!inUse) return "Unused";
-    return `${item.references.length} use${item.references.length === 1 ? "" : "s"}`;
-  }, [inUse, item]);
+  const useCount = item?.references.length || 0;
+  const inUse = useCount > 0;
+  const usageLabel = inUse ? `${useCount} use${useCount === 1 ? "" : "s"}` : "Unused";
 
   return (
     <Dialog open={item !== null} onOpenChange={onOpenChange}>

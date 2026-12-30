@@ -25,7 +25,6 @@ import {
   updateGeneralSettings,
 } from "@/lib/api";
 import { ApiError } from "@/lib/api-client";
-import { presentDeliverySourceError } from "@/lib/delivery-source";
 import {
   type PostalAddressForm,
   postalAddressFromForm,
@@ -33,7 +32,7 @@ import {
 } from "@/lib/postal-address";
 import { cn } from "@/lib/utils";
 
-export const MAX_TEST_RECIPIENTS = 5;
+const MAX_TEST_RECIPIENTS = 5;
 
 const TEST_LIMIT_MESSAGES: Record<string, string> = {
   test_send_limit_reached:
@@ -44,23 +43,16 @@ const TEST_LIMIT_MESSAGES: Record<string, string> = {
 
 /** Splits typed or pasted text into addresses (commas, semicolons, spaces). */
 export function parseRecipients(value: string) {
-  return value
-    .split(/[\s,;]+/)
-    .map((email) => email.trim())
-    .filter(Boolean);
+  return value.split(/[\s,;]+/).filter(Boolean);
 }
 
 /** Adds `incoming` to `current`, skipping duplicates (case-insensitive) and
- * stopping at `max` addresses. */
-export function addRecipients(
-  current: string[],
-  incoming: string[],
-  max = MAX_TEST_RECIPIENTS,
-) {
+ * stopping at `MAX_TEST_RECIPIENTS` addresses. */
+export function addRecipients(current: string[], incoming: string[]) {
   const seen = new Set(current.map((email) => email.toLowerCase()));
   const next = [...current];
   for (const email of incoming) {
-    if (next.length >= max) break;
+    if (next.length >= MAX_TEST_RECIPIENTS) break;
     if (seen.has(email.toLowerCase())) continue;
     seen.add(email.toLowerCase());
     next.push(email);
@@ -176,7 +168,7 @@ export function SendTestDialog({
         err instanceof ApiError
           ? (TEST_LIMIT_MESSAGES[err.message] ?? err.message)
           : "Failed to send the test";
-      if (presentDeliverySourceError(message) === MAILING_ADDRESS_REQUIRED_ERROR) {
+      if (message === MAILING_ADDRESS_REQUIRED_ERROR) {
         setAddressMissing(true);
       } else {
         setError(message);

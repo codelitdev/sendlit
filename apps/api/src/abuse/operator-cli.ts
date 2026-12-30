@@ -8,6 +8,7 @@ import {
   user,
 } from "../db/schema";
 import { recordOrganizationAuditEvent } from "../organization/audit";
+import { getOrganizationByPublicId } from "../organization/queries";
 import {
   getAbuseFlag,
   listAbuseFlags,
@@ -56,11 +57,7 @@ async function operatorId(args: string[]): Promise<string> {
 }
 
 async function organizationByPublicId(publicId: string) {
-  const [row] = await db
-    .select()
-    .from(organizations)
-    .where(eq(organizations.organizationId, publicId))
-    .limit(1);
+  const row = await getOrganizationByPublicId(publicId);
   if (!row) throw new Error("organization_not_found");
   return row;
 }

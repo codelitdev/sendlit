@@ -2,6 +2,7 @@ import type { WebIssue, WebPublishing, WebSettings } from "@sendlit/api-contract
 import { and, count, desc, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { TEST_UNSUBSCRIBE_TOKEN } from "../config/constants";
 import { db } from "../db/client";
+import { isUniqueViolation } from "../db/errors";
 import { sequenceEmails, sequences, settings, signupForms, teams } from "../db/schema";
 import { createForm } from "../forms/queries";
 import { renderCampaignHtml } from "../mail/campaign";
@@ -15,7 +16,7 @@ type Sequence = typeof sequences.$inferSelect;
 
 export class WebPublishingError extends Error {
   constructor(
-    readonly status: 400 | 404 | 409,
+    readonly status: 400 | 409,
     code: string,
   ) {
     super(code);
@@ -63,7 +64,7 @@ const sentAt = (sequence: Sequence): Date | null => {
 
 // ---------------------------------------------------------------- settings
 
-async function publicFormId(id: string | null): Promise<string | null> {
+export async function publicFormId(id: string | null): Promise<string | null> {
   if (!id) return null;
   const [form] = await db
     .select({ formId: signupForms.formId })
@@ -175,9 +176,9 @@ export async function updateWebSettings(
           .insert(settings)
           .values({ teamId, ...values })
           .returning();
-  } catch (error: any) {
+  } catch (error) {
     // Another team claimed the handle at the same moment.
-    if (error?.code === "23505" || error?.cause?.code === "23505") {
+    if (isUniqueViolation(error)) {
       throw new WebPublishingError(409, "handle_taken");
     }
     throw error;
@@ -187,12 +188,8 @@ export async function updateWebSettings(
 
 // --------------------------------------------------------------- publishing
 
-export async function toWebPublishing(
-  sequence: Sequence,
-  settingsRow?: TeamSettings | null,
-): Promise<WebPublishing> {
-  const row =
-    settingsRow === undefined ? await getTeamSettingsRow(sequence.teamId) : settingsRow;
+export async function toWebPublishing(sequence: Sequence): Promise<WebPublishing> {
+  const row = await getTeamSettingsRow(sequence.teamId);
   const sent = sentAt(sequence);
   return {
     published: sequence.webPublished,
@@ -286,8 +283,8 @@ export async function updateWebPublishing(
       });
     }
     return toWebPublishing(row);
-  } catch (error: any) {
-    if (error?.code === "23505" || error?.cause?.code === "23505") {
+  } catch (error) {
+    if (isUniqueViolation(error)) {
       throw new WebPublishingError(409, "slug_taken");
     }
     throw error;
@@ -363,10 +360,8 @@ export type IssueSummary = Omit<WebIssue, "html">;
 async function toSummary(
   sequence: Sequence,
   row: TeamSettings | null,
-  email?: Awaited<ReturnType<typeof broadcastEmail>>,
 ): Promise<IssueSummary> {
-  const content = (email === undefined ? await broadcastEmail(sequence) : email)
-    ?.content;
+  const content = (await broadcastEmail(sequence))?.content;
   return {
     slug: sequence.webSlug ?? "",
     title: sequence.title,

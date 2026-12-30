@@ -128,7 +128,6 @@ export class HttpClient {
 }
 
 async function readBody(response: Response): Promise<unknown> {
-  if (response.status === 204) return undefined;
   const text = await response.text();
   if (!text) return undefined;
   if (response.headers.get("content-type")?.includes("json")) {

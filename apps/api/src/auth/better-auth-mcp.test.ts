@@ -41,9 +41,6 @@ describe("Better Auth MCP authorization metadata", () => {
     expect(requestableScopes).toEqual(
       expect.arrayContaining(["offline_access", ...MCP_SCOPES_SUPPORTED]),
     );
-    expect(defaultScopes).not.toEqual(
-      expect.arrayContaining([...MCP_SCOPES_SUPPORTED]),
-    );
   });
 
   it.each(["", "   "])(

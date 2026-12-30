@@ -10,7 +10,6 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
-import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import * as schema from "../db/schema";
@@ -19,14 +18,12 @@ const migrationsFolder = path.resolve(import.meta.dir, "../../drizzle");
 const lockfile = path.resolve(import.meta.dir, "../../../../bun.lock");
 const cacheFolder = path.resolve(import.meta.dir, "../../node_modules/.cache/test-db");
 
-/** The postal address every seeded team has; its footer text is
- * `TEST_MAILING_ADDRESS`. */
+/** The postal address every seeded team has. */
 export const TEST_POSTAL_ADDRESS = {
   line1: "1 Test St",
   city: "Testville",
   country: "US",
 };
-export const TEST_MAILING_ADDRESS = "1 Test St\nTestville\nUnited States";
 
 /**
  * An in-memory Postgres (PGlite) with the real drizzle migrations applied, so
@@ -150,6 +147,26 @@ export async function truncateAll(db: Awaited<ReturnType<typeof makeTestDb>>) {
   await db.delete(schema.user);
 }
 
+/** Inserts a Better Auth user with a unique id and email. */
+export async function seedUser(
+  db: TestDb,
+  values: Partial<typeof schema.user.$inferInsert> = {},
+) {
+  const [row] = await db
+    .insert(schema.user)
+    .values({
+      id: crypto.randomUUID(),
+      name: "Test owner",
+      email: `user-${crypto.randomUUID()}@example.com`,
+      emailVerified: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      ...values,
+    })
+    .returning();
+  return row;
+}
+
 /**
  * Seeds the minimal object graph most automation tests need: a Better Auth
  * user, organization, team (with a team-owned default ESP), and one contact.
@@ -160,29 +177,17 @@ export async function seedTeamAndContact(
   db: Awaited<ReturnType<typeof makeTestDb>>,
   overrides: {
     account?: Partial<typeof schema.user.$inferInsert>;
-    organization?: Partial<typeof schema.organizations.$inferInsert>;
     team?: Partial<typeof schema.teams.$inferInsert>;
     contact?: Partial<typeof schema.contacts.$inferInsert>;
     espConfig?: Partial<typeof schema.espConfigs.$inferInsert>;
     settings?: Partial<typeof schema.settings.$inferInsert>;
   } = {},
 ) {
-  const [account] = await db
-    .insert(schema.user)
-    .values({
-      id: crypto.randomUUID(),
-      name: "Test owner",
-      email: `owner-${crypto.randomUUID()}@example.com`,
-      emailVerified: true,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      ...overrides.account,
-    })
-    .returning();
+  const account = await seedUser(db, overrides.account);
 
   const [organization] = await db
     .insert(schema.organizations)
-    .values({ name: "Test organization", ...overrides.organization })
+    .values({ name: "Test organization" })
     .returning();
   await db.insert(schema.organizationMembers).values({
     organizationId: organization.id,
@@ -208,21 +213,19 @@ export async function seedTeamAndContact(
     })
     .returning();
 
-  await db.insert(schema.espConfigs).values({
-    ownerScope: "team",
-    teamId: team.id,
-    name: "Default ESP",
-    host: "smtp.example.com",
-    fromName: "Test Sender",
-    fromEmail: "sender@example.com",
-    status: "active",
-    ...overrides.espConfig,
-  });
-
   const [esp] = await db
-    .select({ id: schema.espConfigs.id })
-    .from(schema.espConfigs)
-    .where(eq(schema.espConfigs.teamId, team.id));
+    .insert(schema.espConfigs)
+    .values({
+      ownerScope: "team",
+      teamId: team.id,
+      name: "Default ESP",
+      host: "smtp.example.com",
+      fromName: "Test Sender",
+      fromEmail: "sender@example.com",
+      status: "active",
+      ...overrides.espConfig,
+    })
+    .returning();
   await db.insert(schema.teamDeliverySettings).values({
     teamId: team.id,
     defaultSource: "team",
@@ -254,7 +257,38 @@ export async function seedTeamAndContact(
     })
     .returning();
 
-  return { account, organization, team, contact };
+  return { account, organization, team, contact, esp };
+}
+
+/** Seeds an organization-owned ESP and grants it to each of `teamIds`; the
+ * grants come back in the same order. */
+export async function seedSharedEsp(
+  db: TestDb,
+  organizationId: string,
+  teamIds: string[],
+  overrides: Partial<typeof schema.espConfigs.$inferInsert> = {},
+) {
+  const [esp] = await db
+    .insert(schema.espConfigs)
+    .values({
+      ownerScope: "organization",
+      organizationId,
+      name: "District mailbox",
+      host: "smtp.example.net",
+      fromEmail: "news@district.example.org",
+      status: "active",
+      ...overrides,
+    })
+    .returning();
+  const grants = [];
+  for (const teamId of teamIds) {
+    const [grant] = await db
+      .insert(schema.espConfigTeamGrants)
+      .values({ organizationId, espConfigId: esp.id, teamId, createdByType: "user" })
+      .returning();
+    grants.push(grant);
+  }
+  return { esp, grants };
 }
 
 /** For mocks of MediaLit's `getMediaGroup`: files belong to the first team. */

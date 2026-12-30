@@ -4,15 +4,8 @@ import { espConfigs, sendingDomains, teamApiKeys, teams } from "../db/schema";
 import { deleteTeamMediaFiles } from "../media/queries";
 import { captureEvent } from "../observability";
 import { transitionEspConfig } from "../settings/esp/queries";
+import type { OrganizationAuditActor } from "./audit";
 import { closeOrganization } from "./queries";
-
-type Actor = Parameters<typeof closeOrganization>[1];
-
-export interface OrganizationDeletionResult {
-  teamCount: number;
-  mediaDeleted: number;
-  mediaFailed: number;
-}
 
 /**
  * Deletes an organization for its owner (dashboard danger zone, and later
@@ -38,8 +31,8 @@ export interface OrganizationDeletionResult {
  */
 export async function deleteOrganization(
   organizationId: string,
-  actor: Actor,
-): Promise<OrganizationDeletionResult> {
+  actor: OrganizationAuditActor,
+): Promise<{ mediaDeleted: number; mediaFailed: number }> {
   await closeOrganization(organizationId, actor);
 
   const teamRows = await db
@@ -118,5 +111,5 @@ export async function deleteOrganization(
     },
   });
 
-  return { teamCount: teamIds.length, mediaDeleted, mediaFailed };
+  return { mediaDeleted, mediaFailed };
 }

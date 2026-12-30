@@ -1,9 +1,11 @@
 "use client";
 
+import { eventPropertyTypes } from "@sendlit/api-contract";
 import type { EventDefinition, EventPropertyType } from "@sendlit/email-blocks";
-import { Check, ChevronDown, Copy, Plus, Save, X } from "lucide-react";
+import { ChevronDown, Plus, Save, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Banner } from "@/components/dashboard/banner";
+import { CopyButton } from "@/components/dashboard/dns-records-table";
 import { Loading } from "@/components/dashboard/loading";
 import { Button } from "@/components/ui/codelit/button";
 import {
@@ -41,32 +43,7 @@ import { relativeTime } from "@/lib/time";
 
 export const EVENTS_DOCS_URL = "https://docs.sendlit.app/developers/events";
 
-const TYPES: EventPropertyType[] = [
-  "string",
-  "number",
-  "boolean",
-  "date",
-  "object",
-  "array",
-];
-
 type Row = { key: string; type: EventPropertyType; declared: boolean };
-
-export function CopyButton({ value, label }: { value: string; label: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <IconButton
-      aria-label={label}
-      onClick={() => {
-        void navigator.clipboard.writeText(value);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1500);
-      }}
-    >
-      {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
-    </IconButton>
-  );
-}
 
 function trackSnippet(name: string, rows: Row[]) {
   const properties = rows.length
@@ -255,7 +232,7 @@ export function EventDefinitionDialog({
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        {TYPES.map((type) => (
+                        {eventPropertyTypes.map((type) => (
                           <SelectItem key={type} value={type}>
                             {type}
                           </SelectItem>

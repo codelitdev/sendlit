@@ -1,5 +1,6 @@
 "use client";
 
+import { isTestAddress } from "@sendlit/api-contract";
 import { ChevronDown, ExternalLink, FlaskConical, Zap } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -34,17 +35,6 @@ const SAMPLE_BY_TYPE: Record<string, unknown> = {
   object: {},
   array: [],
 };
-
-/** Reserved test domains run the sequence but never send (API
- * `isTestAddress`). */
-export function isTestEmail(email: string) {
-  const domain = email.trim().toLowerCase().split("@").pop() ?? "";
-  const tld = domain.split(".").pop() ?? "";
-  return (
-    ["example.com", "example.net", "example.org", "test.com"].includes(domain) ||
-    ["test", "example", "invalid", "localhost"].includes(tld)
-  );
-}
 
 /**
  * Sends a real event (`POST /events`) for a contact, so a marketer can check
@@ -117,7 +107,7 @@ export function SendTestEventDialog({
     }
   }
 
-  const testAddress = isTestEmail(email);
+  const testAddress = isTestAddress(email);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

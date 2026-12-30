@@ -81,11 +81,7 @@ export function TeamSelectionPage() {
                 delivery configuration will live here.
               </p>
               <div className="mt-6">
-                <CreateTeamDialog
-                  onCreated={load}
-                  label="Create your first team"
-                  size="lg"
-                />
+                <CreateTeamDialog />
               </div>
               <p className="mt-4 text-xs text-muted-foreground">
                 You can create and switch between additional teams later.
@@ -108,15 +104,7 @@ export function TeamSelectionPage() {
   );
 }
 
-function CreateTeamDialog({
-  onCreated,
-  label = "New team",
-  size = "md",
-}: {
-  onCreated: () => void;
-  label?: string;
-  size?: "sm" | "md" | "lg";
-}) {
+function CreateTeamDialog() {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -130,7 +118,6 @@ function CreateTeamDialog({
       const team = await createTeam(name.trim());
       setOpen(false);
       setName("");
-      onCreated();
       submitTeamSwitch({
         teamId: team.teamId,
         organizationId: team.organizationId,
@@ -144,9 +131,9 @@ function CreateTeamDialog({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button size={size}>
+        <Button size="lg">
           <Plus className="size-4" />
-          {label}
+          Create your first team
         </Button>
       </DialogTrigger>
       <DialogContent>

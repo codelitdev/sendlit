@@ -19,7 +19,6 @@ function commercial(overrides: Partial<CommercialStateLike> = {}): CommercialSta
     paidThroughAt: new Date("2026-09-29T00:00:00.000Z"),
     cancelAtPeriodEnd: false,
     pendingCheckout: false,
-    pendingPlanChange: false,
     ...overrides,
   };
 }

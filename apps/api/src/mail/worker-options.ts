@@ -14,7 +14,7 @@ export function registerWorkerEvents(worker: Pick<Worker, "on">, queueName: stri
     captureError({
       error: err,
       source: `worker.${queueName}.failed`,
-      teamId: getJobTeamId(job),
+      teamId: job?.data?.teamId,
       context: {
         queue_name: queueName,
         job_id: job?.id ? String(job.id) : undefined,
@@ -45,9 +45,4 @@ export function registerWorkerEvents(worker: Pick<Worker, "on">, queueName: stri
       },
     });
   });
-}
-
-function getJobTeamId(job: Job | undefined) {
-  const data = job?.data as Record<string, unknown> | undefined;
-  return data?.teamId ?? data?.team_id;
 }

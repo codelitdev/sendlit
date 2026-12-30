@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, mock, vi } from "bun:test";
 
 const mocks = {
+  claimDueRule: vi.fn(),
   completeBroadcasts: vi.fn(),
   deleteRule: vi.fn(),
   enrollContacts: vi.fn(),
@@ -15,6 +16,7 @@ const mocks = {
 };
 
 mock.module("./queries", () => ({
+  claimDueRule: mocks.claimDueRule,
   completeBroadcastsWithoutRecipients: mocks.completeBroadcasts,
   deleteRule: mocks.deleteRule,
   enrollContactsInOngoingSequence: mocks.enrollContacts,
@@ -45,6 +47,7 @@ const rule = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.claimDueRule.mockResolvedValue(true);
   mocks.deleteRule.mockResolvedValue(undefined);
   mocks.enrollContacts.mockResolvedValue(undefined);
   mocks.getInternalIds.mockResolvedValue(["contact-internal"]);
@@ -68,6 +71,16 @@ describe("scheduled broadcast rule processing", () => {
     expect(mocks.deleteRule).toHaveBeenCalledWith("rule_1");
     expect(mocks.enrollContacts).not.toHaveBeenCalled();
     expect(mocks.lockBroadcast).not.toHaveBeenCalled();
+  });
+
+  it("leaves a rule alone that was rescheduled or removed meanwhile", async () => {
+    mocks.claimDueRule.mockResolvedValue(false);
+
+    await processRule(rule);
+
+    expect(mocks.enrollContacts).not.toHaveBeenCalled();
+    expect(mocks.lockBroadcast).not.toHaveBeenCalled();
+    expect(mocks.deleteRule).not.toHaveBeenCalled();
   });
 
   it("enrolls the internal audience, snapshots public ids, locks, then deletes", async () => {

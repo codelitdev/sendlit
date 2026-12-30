@@ -1,8 +1,6 @@
-import { eq } from "drizzle-orm";
 import { auth, authIssuer, validOAuthAudiences } from "../src/auth/better-auth";
-import { db, pool } from "../src/db/client";
-import * as schema from "../src/db/schema";
-import { getTeamByTeamId, listTeamsForUser } from "../src/team/queries";
+import { pool } from "../src/db/client";
+import { listTeamsForUser } from "../src/team/queries";
 import { findUserByEmail } from "../src/user/queries";
 
 const DEFAULT_SCOPES = [
@@ -42,21 +40,11 @@ function parseArgs(argv: string[]) {
   return { email: email.toLowerCase(), teamId };
 }
 
-async function findAuthUserByEmail(email: string) {
-  const [user] = await db
-    .select()
-    .from(schema.user)
-    .where(eq(schema.user.email, email))
-    .limit(1);
-  return user ?? null;
-}
-
 async function validateTeam(userId: string, teamId?: string) {
   const teams = await listTeamsForUser(userId);
 
   if (teamId) {
-    const team = await getTeamByTeamId(teamId);
-    if (!team || !teams.some((candidate) => candidate.id === team.id)) {
+    if (!teams.some((team) => team.teamId === teamId)) {
       throw new Error(`Account is not a member of team ${teamId}.`);
     }
     return;
@@ -77,19 +65,9 @@ async function validateTeam(userId: string, teamId?: string) {
 async function main() {
   const { email, teamId } = parseArgs(process.argv.slice(2));
 
-  const [user, authUser] = await Promise.all([
-    findUserByEmail(email),
-    findAuthUserByEmail(email),
-  ]);
-
+  const user = await findUserByEmail(email);
   if (!user) {
     throw new Error(`No SendLit user exists for ${email}.`);
-  }
-
-  if (!authUser) {
-    throw new Error(
-      `No Better Auth user exists for ${email}. Sign in once before requesting an OAuth token.`,
-    );
   }
 
   await validateTeam(user.id, teamId);
@@ -98,7 +76,7 @@ async function main() {
   const response = await auth.api.signJWT({
     body: {
       payload: {
-        sub: authUser.id,
+        sub: user.id,
         aud: validOAuthAudiences[0],
         azp: "sendlit-local-token",
         scope: DEFAULT_SCOPES.join(" "),

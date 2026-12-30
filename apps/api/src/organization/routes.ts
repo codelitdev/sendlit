@@ -17,7 +17,7 @@ import {
   verifySendingDomain,
 } from "../billing/domains";
 import { assertCapability, getOrganizationEntitlements } from "../billing/entitlements";
-import { isPlanGateError, planGateHttp } from "../billing/errors";
+import { planGateHttp } from "../billing/errors";
 import { requireBillingAction } from "../billing/security";
 import { feedbackCapableProviders } from "../config/constants";
 import { db } from "../db/client";
@@ -28,7 +28,7 @@ import {
   updateOrganizationDeliveryPolicy,
   upsertEspGrant,
 } from "../delivery/queries";
-import { getOrganizationQuotaUsage } from "../delivery/quota";
+import { getOrganizationQuotaUsage, serializeQuotaWindow } from "../delivery/quota";
 import {
   refreshTeamSendingDomain,
   removeEspManagementCredentials,
@@ -80,7 +80,10 @@ import {
 } from "../team/queries";
 import { listOrganizationAuditEvents, recordOrganizationAuditEvent } from "./audit";
 import { deleteOrganization } from "./delete";
-import { getOrganizationMailActivity } from "./mail-activity";
+import {
+  getOrganizationMailActivity,
+  type MailActivityRangeDays,
+} from "./mail-activity";
 import {
   abandonPendingOrganization,
   addOrganizationMemberByEmail,
@@ -92,6 +95,7 @@ import {
   type Organization,
   type OrganizationMember,
   removeOrganizationMember,
+  serializeOrganization,
   updateOrganizationMemberRole,
   updateOrganizationName,
   userOwnsFreeOrganization,
@@ -101,19 +105,15 @@ const router = Router();
 router.use("/organizations", requireAuth);
 const s = initServer();
 
-function serializeOrganization(organization: Organization) {
-  return {
-    organizationId: organization.organizationId,
-    name: organization.name,
-    status: organization.status as
-      | "pending_payment"
-      | "active"
-      | "suspended"
-      | "abandoned"
-      | "closed",
-    createdAt: organization.createdAt.toISOString(),
-    updatedAt: organization.updatedAt.toISOString(),
-  };
+/** The response for an expected error, from its message to a status, or null. */
+function errorHttp<S extends number>(
+  error: unknown,
+  statuses: Record<string, S>,
+): { status: S; body: { error: string } } | null {
+  const message = (error as Error | undefined)?.message;
+  return message !== undefined && Object.hasOwn(statuses, message)
+    ? { status: statuses[message], body: { error: message } }
+    : null;
 }
 
 function serializeMember(
@@ -308,12 +308,8 @@ async function sharedMailboxGate(organizationId: string) {
     );
     return null;
   } catch (error) {
-    if (isPlanGateError(error)) {
-      return {
-        status: error.status,
-        body: { error: error.code, ...error.details },
-      } as any;
-    }
+    const gated = planGateHttp(error);
+    if (gated) return gated as any;
     throw error;
   }
 }
@@ -439,18 +435,11 @@ const impl = s.router(contract.organizations, {
       });
       return { status: 201, body: serializeOrganization(organization) };
     } catch (error: any) {
-      if (error?.message === "organization_name_already_exists") {
-        return {
-          status: 409,
-          body: { error: "organization_name_already_exists" },
-        };
-      }
-      if (error?.message === "free_organization_already_owned") {
-        return {
-          status: 409,
-          body: { error: "free_organization_already_owned" },
-        };
-      }
+      const mapped = errorHttp(error, {
+        organization_name_already_exists: 409,
+        free_organization_already_owned: 409,
+      });
+      if (mapped) return mapped;
       throw error;
     }
   },
@@ -492,21 +481,11 @@ const impl = s.router(contract.organizations, {
         (req as any).userId,
       );
     } catch (error) {
-      if (
-        error instanceof Error &&
-        error.message === "organization_name_already_exists"
-      ) {
-        return {
-          status: 409,
-          body: { error: "organization_name_already_exists" },
-        };
-      }
-      if (error instanceof Error && error.message === "organization_name_required") {
-        return {
-          status: 400,
-          body: { error: "organization_name_required" },
-        };
-      }
+      const mapped = errorHttp(error, {
+        organization_name_already_exists: 409,
+        organization_name_required: 400,
+      });
+      if (mapped) return mapped;
       throw error;
     }
     if (!updated) {
@@ -544,18 +523,11 @@ const impl = s.router(contract.organizations, {
         id: (req as any).userId,
       });
     } catch (error: any) {
-      if (error?.message === "active_subscription_exists") {
-        return {
-          status: 409,
-          body: { error: "active_subscription_exists" },
-        };
-      }
-      if (error?.message === "billing_checkout_pending") {
-        return {
-          status: 409,
-          body: { error: "billing_checkout_pending" },
-        };
-      }
+      const mapped = errorHttp(error, {
+        active_subscription_exists: 409,
+        billing_checkout_pending: 409,
+      });
+      if (mapped) return mapped;
       throw error;
     }
     return { status: 204, body: undefined };
@@ -584,12 +556,8 @@ const impl = s.router(contract.organizations, {
         (req as any).userId,
       );
     } catch (error: any) {
-      if (error?.message === "organization_not_pending_payment") {
-        return {
-          status: 409,
-          body: { error: "organization_not_pending_payment" },
-        };
-      }
+      const mapped = errorHttp(error, { organization_not_pending_payment: 409 });
+      if (mapped) return mapped;
       throw error;
     }
     return { status: 204, body: undefined };
@@ -647,12 +615,8 @@ const impl = s.router(contract.organizations, {
       if (error?.code === "23505") {
         return { status: 409, body: { error: "member_exists" } };
       }
-      if (error?.message === "free_organization_already_owned") {
-        return {
-          status: 409,
-          body: { error: "free_organization_already_owned" },
-        };
-      }
+      const mapped = errorHttp(error, { free_organization_already_owned: 409 });
+      if (mapped) return mapped;
       throw error;
     }
   },
@@ -694,24 +658,12 @@ const impl = s.router(contract.organizations, {
       );
       return { status: 200, body: serializeMember(member!) };
     } catch (error: any) {
-      if (error?.message === "last_organization_owner") {
-        return {
-          status: 409,
-          body: { error: "last_organization_owner" },
-        };
-      }
-      if (error?.message === "free_organization_already_owned") {
-        return {
-          status: 409,
-          body: { error: "free_organization_already_owned" },
-        };
-      }
-      if (error?.message === "billing_manager_required") {
-        return {
-          status: 409,
-          body: { error: "billing_manager_required" },
-        };
-      }
+      const mapped = errorHttp(error, {
+        last_organization_owner: 409,
+        free_organization_already_owned: 409,
+        billing_manager_required: 409,
+      });
+      if (mapped) return mapped;
       throw error;
     }
   },
@@ -748,18 +700,11 @@ const impl = s.router(contract.organizations, {
       );
       return { status: 204, body: undefined };
     } catch (error: any) {
-      if (error?.message === "last_organization_owner") {
-        return {
-          status: 409,
-          body: { error: "last_organization_owner" },
-        };
-      }
-      if (error?.message === "billing_manager_required") {
-        return {
-          status: 409,
-          body: { error: "billing_manager_required" },
-        };
-      }
+      const mapped = errorHttp(error, {
+        last_organization_owner: 409,
+        billing_manager_required: 409,
+      });
+      if (mapped) return mapped;
       throw error;
     }
   },
@@ -783,9 +728,7 @@ const impl = s.router(contract.organizations, {
     return {
       status: 200,
       body: {
-        items: teams.map((team) =>
-          serializeTeam(team, isHuman(req as any) ? memberTeamIds.has(team.id) : false),
-        ),
+        items: teams.map((team) => serializeTeam(team, memberTeamIds.has(team.id))),
       },
     };
   },
@@ -910,12 +853,8 @@ const impl = s.router(contract.organizations, {
         "organization_api_keys",
       );
     } catch (error) {
-      if (isPlanGateError(error)) {
-        return {
-          status: error.status,
-          body: { error: error.code, ...error.details },
-        } as any;
-      }
+      const gated = planGateHttp(error);
+      if (gated) return gated as any;
       throw error;
     }
     const { apiKey, secret } = await createOrganizationApiKey(
@@ -1596,13 +1535,7 @@ const impl = s.router(contract.organizations, {
       throw error;
     }
   },
-  getUsage: async ({
-    req,
-    params,
-  }: {
-    req: any;
-    params: { organizationId: string };
-  }) => {
+  getUsage: async ({ req, params }) => {
     const authorization = await resolveAuthorization(req, params.organizationId);
     if (!authorization) {
       return { status: 404, body: { error: "organization_not_found" } };
@@ -1620,26 +1553,12 @@ const impl = s.router(contract.organizations, {
     return {
       status: 200,
       body: {
-        day: {
-          ...usage.day,
-          resetsAt: usage.day.resetsAt.toISOString(),
-        },
-        month: {
-          ...usage.month,
-          resetsAt: usage.month.resetsAt.toISOString(),
-        },
+        day: serializeQuotaWindow(usage.day),
+        month: serializeQuotaWindow(usage.month),
       },
     };
   },
-  getMailActivity: async ({
-    req,
-    params,
-    query,
-  }: {
-    req: any;
-    params: { organizationId: string };
-    query: { rangeDays?: number };
-  }) => {
+  getMailActivity: async ({ req, params, query }) => {
     const authorization = await resolveAuthorization(req, params.organizationId);
     if (!authorization) {
       return { status: 404, body: { error: "organization_not_found" } };
@@ -1653,25 +1572,15 @@ const impl = s.router(contract.organizations, {
         body: { error: "organization_permission_required" },
       };
     }
-    const allowedRanges = [1, 3, 7, 30] as const;
-    const requestedRange = query.rangeDays ?? 7;
-    const rangeDays = (allowedRanges as readonly number[]).includes(requestedRange)
-      ? (requestedRange as (typeof allowedRanges)[number])
-      : 7;
+    const rangeDays = (query.rangeDays ?? 7) as MailActivityRangeDays;
     const activity = await getOrganizationMailActivity(
       authorization.organization.id,
       rangeDays,
     );
     return { status: 200, body: activity };
   },
-  enterTeam: async ({
-    req,
-    params,
-  }: {
-    req: any;
-    params: { organizationId: string; teamId: string };
-  }) => {
-    if (!isHuman(req) || !req.userId) {
+  enterTeam: async ({ req, params }) => {
+    if (!isHuman(req) || !(req as any).userId) {
       return { status: 403, body: { error: "user_auth_required" } };
     }
     const authorization = await resolveAuthorization(req, params.organizationId);
@@ -1693,7 +1602,7 @@ const impl = s.router(contract.organizations, {
     }
     const { membership, created } = await ensureTeamMembership({
       teamId: team.id,
-      userId: req.userId,
+      userId: (req as any).userId,
       role: "admin",
     });
     await auditOrganizationMutation(
@@ -1714,13 +1623,7 @@ const impl = s.router(contract.organizations, {
       },
     };
   },
-  listAuditEvents: async ({
-    req,
-    params,
-  }: {
-    req: any;
-    params: { organizationId: string };
-  }) => {
+  listAuditEvents: async ({ req, params }) => {
     const authorization = await resolveAuthorization(req, params.organizationId);
     if (!authorization) {
       return { status: 404, body: { error: "organization_not_found" } };
@@ -1852,18 +1755,11 @@ const impl = s.router(contract.organizations, {
       );
       return { status: 200, body: serializeGrant(view!) };
     } catch (error: any) {
-      if (error.message === "organization_esp_unavailable") {
-        return {
-          status: 422,
-          body: { error: "organization_esp_unavailable" },
-        };
-      }
-      if (error.message === "delivery_source_in_use") {
-        return {
-          status: 409,
-          body: { error: "delivery_source_in_use" },
-        };
-      }
+      const mapped = errorHttp(error, {
+        organization_esp_unavailable: 422,
+        delivery_source_in_use: 409,
+      });
+      if (mapped) return mapped;
       throw error;
     }
   },
@@ -1888,12 +1784,7 @@ const impl = s.router(contract.organizations, {
         team.id,
         body.action,
         drainUntil,
-        authorization.membership
-          ? { type: "user", id: (req as any).userId }
-          : {
-              type: "organization_key",
-              id: (req as any).organizationApiKeyId,
-            },
+        actorOf(req),
       );
       if (!view) {
         return { status: 404, body: { error: "grant_not_found" } };
@@ -1909,7 +1800,7 @@ const impl = s.router(contract.organizations, {
       };
     }
   },
-  listSendingDomains: async ({ req, params }: any) => {
+  listSendingDomains: async ({ req, params }) => {
     const authorization = await resolveAuthorization(req, params.organizationId);
     if (!authorization)
       return { status: 404, body: { error: "organization_not_found" } };
@@ -1927,7 +1818,7 @@ const impl = s.router(contract.organizations, {
       },
     };
   },
-  createSendingDomain: async ({ req, params, body }: any) => {
+  createSendingDomain: async ({ req, params, body }) => {
     const authorization = await resolveAuthorization(req, params.organizationId);
     if (!authorization)
       return { status: 404, body: { error: "organization_not_found" } };
@@ -1958,7 +1849,7 @@ const impl = s.router(contract.organizations, {
       throw error;
     }
   },
-  verifySendingDomain: async ({ req, params }: any) => {
+  verifySendingDomain: async ({ req, params }) => {
     const authorization = await resolveAuthorization(req, params.organizationId);
     if (!authorization)
       return { status: 404, body: { error: "organization_not_found" } };
@@ -1982,7 +1873,7 @@ const impl = s.router(contract.organizations, {
           },
         } as any);
   },
-  revokeSendingDomain: async ({ req, params }: any) => {
+  revokeSendingDomain: async ({ req, params }) => {
     const authorization = await resolveAuthorization(req, params.organizationId);
     if (!authorization)
       return { status: 404, body: { error: "organization_not_found" } };

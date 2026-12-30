@@ -21,7 +21,6 @@ export function ImageBlock({ block }: ImageBlockProps) {
     borderColor = "#e2e8f0",
     // Common block settings
     backgroundColor = "transparent",
-    // foregroundColor = "#000000",
     paddingTop = "0px",
     paddingBottom = "0px",
     paddingX = "0px",

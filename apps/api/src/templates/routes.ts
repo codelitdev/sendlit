@@ -21,7 +21,15 @@ router.use(["/system-templates", "/templates"], requireAuth);
 
 const s = initServer();
 
-// Not team-scoped \u2014 mounted before `requireTeam` runs.
+function validationFailure(error: unknown) {
+  if (!(error instanceof TemplateValidationError)) return null;
+  return {
+    status: 422 as const,
+    body: { error: error.message, variables: error.variables },
+  };
+}
+
+// Not team-scoped: mounted before `requireTeam` runs.
 const systemContract = { listSystem: contract.templates.listSystem };
 const systemImpl = s.router(systemContract, {
   listSystem: async ({ query }) => ({
@@ -60,15 +68,8 @@ const restImpl = s.router(restContract, {
         body: serializeDates(omitInternal(template)) as any,
       };
     } catch (error) {
-      if (error instanceof TemplateValidationError) {
-        return {
-          status: 422,
-          body: {
-            error: error.message,
-            variables: error.variables,
-          },
-        };
-      }
+      const failure = validationFailure(error);
+      if (failure) return failure;
       throw error;
     }
   },
@@ -90,15 +91,8 @@ const restImpl = s.router(restContract, {
         body: serializeDates(omitInternal(template)) as any,
       };
     } catch (error) {
-      if (error instanceof TemplateValidationError) {
-        return {
-          status: 422,
-          body: {
-            error: error.message,
-            variables: error.variables,
-          },
-        };
-      }
+      const failure = validationFailure(error);
+      if (failure) return failure;
       throw error;
     }
   },
@@ -124,15 +118,8 @@ const restImpl = s.router(restContract, {
           },
         };
       }
-      if (err instanceof TemplateValidationError) {
-        return {
-          status: 422,
-          body: {
-            error: err.message,
-            variables: err.variables,
-          },
-        };
-      }
+      const failure = validationFailure(err);
+      if (failure) return failure;
       throw err;
     }
   },
@@ -151,15 +138,8 @@ const restImpl = s.router(restContract, {
         body: serializeDates(omitInternal(template)) as any,
       };
     } catch (error) {
-      if (error instanceof TemplateValidationError) {
-        return {
-          status: 422,
-          body: {
-            error: error.message,
-            variables: error.variables,
-          },
-        };
-      }
+      const failure = validationFailure(error);
+      if (failure) return failure;
       throw error;
     }
   },

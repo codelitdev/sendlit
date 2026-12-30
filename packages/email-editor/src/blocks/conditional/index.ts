@@ -5,8 +5,6 @@ import { ConditionalQuickEdit as quickEdit } from "./quick-edit";
 import { ConditionalSettings as settings } from "./settings";
 import type { ConditionalBlockSettings } from "./types";
 
-export { isValidConditionTag } from "./types";
-
 export const ConditionalBlock: BlockComponent<ConditionalBlockSettings> = {
   block,
   settings,

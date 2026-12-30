@@ -2,7 +2,11 @@ import { type NextRequest, NextResponse } from "next/server";
 import { API_URL } from "@/lib/config";
 import { appRedirect } from "@/lib/safe-app-redirect";
 
-async function proxyAuth(req: NextRequest, path: string[]) {
+async function proxyAuth(
+  req: NextRequest,
+  { params }: { params: Promise<{ path: string[] }> },
+) {
+  const { path } = await params;
   const upstreamUrl = new URL(
     `/api/auth/${path.map(encodeURIComponent).join("/")}`,
     API_URL,
@@ -55,37 +59,10 @@ async function proxyAuth(req: NextRequest, path: string[]) {
   });
 }
 
-export async function GET(
-  req: NextRequest,
-  ctx: { params: Promise<{ path: string[] }> },
-) {
-  return proxyAuth(req, (await ctx.params).path);
-}
-
-export async function POST(
-  req: NextRequest,
-  ctx: { params: Promise<{ path: string[] }> },
-) {
-  return proxyAuth(req, (await ctx.params).path);
-}
-
-export async function PUT(
-  req: NextRequest,
-  ctx: { params: Promise<{ path: string[] }> },
-) {
-  return proxyAuth(req, (await ctx.params).path);
-}
-
-export async function PATCH(
-  req: NextRequest,
-  ctx: { params: Promise<{ path: string[] }> },
-) {
-  return proxyAuth(req, (await ctx.params).path);
-}
-
-export async function DELETE(
-  req: NextRequest,
-  ctx: { params: Promise<{ path: string[] }> },
-) {
-  return proxyAuth(req, (await ctx.params).path);
-}
+export {
+  proxyAuth as GET,
+  proxyAuth as POST,
+  proxyAuth as PUT,
+  proxyAuth as PATCH,
+  proxyAuth as DELETE,
+};

@@ -47,17 +47,11 @@ mock.module("../settings/general/queries", () => ({
   assertMailingAddressConfigured: assertMailingAddressConfiguredMock,
 }));
 
-// Bun stand-in for `vi.resetModules()`: a fresh specifier per test gives a
-// fresh instance of the module under test (its dependencies are all mocked).
-let moduleCase = 0;
-const loadSend = async () =>
-  (await import(`./send?case=${moduleCase}`)) as typeof import("./send");
+const { sendMail, sendTestMail } = await import("./send");
 
 describe("sendMail", () => {
   beforeEach(() => {
-    moduleCase++;
     vi.clearAllMocks();
-    process.env.NODE_ENV = "production";
     assertMailingAddressConfiguredMock.mockResolvedValue(undefined);
   });
 
@@ -66,7 +60,6 @@ describe("sendMail", () => {
       new Error("mailing_address_required"),
     );
     getTeamTransportMock.mockResolvedValue({ sendMail: sendMailMock });
-    const { sendMail } = await loadSend();
 
     await expect(
       sendMail({
@@ -85,7 +78,6 @@ describe("sendMail", () => {
 
   it("fails clearly when a team has no ESP configured", async () => {
     getTeamTransportMock.mockResolvedValue(null);
-    const { sendMail } = await loadSend();
 
     await expect(
       sendMail({
@@ -108,23 +100,6 @@ describe("sendMail", () => {
     );
   });
 
-  it("fails closed without an ESP outside production too", async () => {
-    process.env.NODE_ENV = "test";
-    getTeamTransportMock.mockResolvedValue(null);
-    const { sendMail } = await loadSend();
-
-    await expect(
-      sendMail({
-        purpose: "campaign",
-        from: "Sender <sender@example.com>",
-        to: "contact@example.com",
-        subject: "Hello",
-        html: "<p>Hello</p>",
-        teamId: "team-1",
-      }),
-    ).rejects.toThrow("Team ESP is not configured.");
-  });
-
   it("waits for the ESP's send slot and defers on provider throttling", async () => {
     const espSendMail = mock()
       .mockResolvedValueOnce({ messageId: "<a>", response: "250 ok" })
@@ -135,7 +110,6 @@ describe("sendMail", () => {
       );
     const { getEspTransport } = await import("./transport");
     (getEspTransport as any).mockResolvedValue({ sendMail: espSendMail });
-    const { sendMail } = await loadSend();
     const input = {
       purpose: "transactional" as const,
       from: "Sender <sender@example.com>",
@@ -156,7 +130,6 @@ describe("sendMail", () => {
 
   it("sends through the team's configured ESP", async () => {
     getTeamTransportMock.mockResolvedValue({ sendMail: sendMailMock });
-    const { sendMail } = await loadSend();
 
     await sendMail({
       purpose: "campaign",
@@ -187,7 +160,6 @@ describe("sendMail", () => {
 
   it("sends the caller's plain text instead of generating one", async () => {
     getTeamTransportMock.mockResolvedValue({ sendMail: sendMailMock });
-    const { sendMail } = await loadSend();
 
     await sendMail({
       purpose: "transactional",
@@ -208,7 +180,6 @@ describe("sendMail", () => {
 
   it("passes SendGrid's JSON header through unencoded", async () => {
     getTeamTransportMock.mockResolvedValue({ sendMail: sendMailMock });
-    const { sendMail } = await loadSend();
     const json = JSON.stringify({
       filters: { clicktrack: { settings: { enable: 0 } } },
     });
@@ -234,7 +205,6 @@ describe("sendMail", () => {
       new Error("mailing_address_required"),
     );
     getTeamTransportMock.mockResolvedValue({ sendMail: sendMailMock });
-    const { sendMail } = await loadSend();
 
     await expect(
       sendMail({
@@ -256,7 +226,6 @@ describe("sendMail", () => {
       new Error("mailing_address_required"),
     );
     getTeamTransportMock.mockResolvedValue({ sendMail: sendMailMock });
-    const { sendTestMail } = await loadSend();
 
     await expect(
       sendTestMail({

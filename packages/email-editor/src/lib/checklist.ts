@@ -1,3 +1,4 @@
+import { SOCIAL_NETWORKS } from "../blocks/social/types";
 import type { Email, EmailBlock } from "../types/email-editor";
 import { mayBeBlank, tagUses } from "./inline-markdown";
 
@@ -13,16 +14,6 @@ export interface ChecklistItem {
   /** Set for a merge tag without a fallback: the checklist offers to add one. */
   fallback?: { path: string };
 }
-
-const NETWORK_NAMES: Record<string, string> = {
-  website: "Website",
-  instagram: "Instagram",
-  linkedin: "LinkedIn",
-  youtube: "YouTube",
-  x: "X",
-  facebook: "Facebook",
-  tiktok: "TikTok",
-};
 
 /** A link someone can follow: a web address, an email address, or a merge tag. */
 export function isUsableUrl(url: unknown): boolean {
@@ -185,7 +176,9 @@ export function computeChecklist({
       const links: { network: string; url?: string }[] = settings.links ?? [];
       for (const link of links) {
         if (!/^https?:\/\/\S+\.\S+/.test(link.url?.trim() ?? "")) {
-          const name = NETWORK_NAMES[link.network] ?? link.network;
+          const name =
+            SOCIAL_NETWORKS.find((network) => network.value === link.network)?.label ??
+            link.network;
           items.push({
             id: `social-${block.id}-${link.network}`,
             level: "must",

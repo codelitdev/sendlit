@@ -1,5 +1,4 @@
 import { and, eq } from "drizzle-orm";
-import { createTransport } from "nodemailer";
 import { db } from "../db/client";
 import {
   billingSubscriptions,
@@ -8,22 +7,8 @@ import {
   teams,
   user,
 } from "../db/schema";
-import logger from "../services/log";
+import { sendPlatformMail } from "../operations/platform-mail";
 import { recordBillingMetric } from "./metrics";
-
-async function platformTransporter() {
-  if (!process.env.EMAIL_HOST || !process.env.EMAIL_FROM) return null;
-  return createTransport({
-    host: process.env.EMAIL_HOST,
-    port: Number(process.env.EMAIL_PORT) || 587,
-    auth: process.env.EMAIL_USER
-      ? {
-          user: process.env.EMAIL_USER,
-          pass: process.env.EMAIL_PASS || "",
-        }
-      : undefined,
-  });
-}
 
 async function recipientsForOrganization(organizationId: string): Promise<string[]> {
   const [subscription] = await db
@@ -48,9 +33,7 @@ async function recipientsForOrganization(organizationId: string): Promise<string
         eq(organizationMembers.role, "owner"),
       ),
     );
-  const emails = new Set(
-    owners.map((row) => row.email).filter((email): email is string => Boolean(email)),
-  );
+  const emails = new Set(owners.map((row) => row.email));
   if (subscription?.payerId) {
     const [manager] = await db
       .select({ email: user.email })
@@ -60,32 +43,6 @@ async function recipientsForOrganization(organizationId: string): Promise<string
     if (manager?.email) emails.add(manager.email);
   }
   return [...emails];
-}
-
-async function sendPlatformMail(
-  to: string[],
-  subject: string,
-  text: string,
-): Promise<void> {
-  if (to.length === 0) return;
-  const transporter = await platformTransporter();
-  if (!transporter) {
-    logger.warn(
-      { subject, recipients: to.length },
-      "billing notification skipped: platform SMTP is not configured",
-    );
-    return;
-  }
-  if (process.env.NODE_ENV !== "production") {
-    logger.info({ to, subject, text }, "[Dev] billing notification");
-    return;
-  }
-  await transporter.sendMail({
-    from: process.env.EMAIL_FROM,
-    to: to.join(", "),
-    subject,
-    text,
-  });
 }
 
 /** Emails an organization's owners and billing managers from the platform

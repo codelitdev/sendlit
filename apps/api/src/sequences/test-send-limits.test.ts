@@ -1,31 +1,11 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import Redis from "ioredis";
+import { redisAvailable } from "../test/redis";
 
-const redisConfig = (await import("../services/redis")).default;
 const { closeSharedRedis } = await import("../services/redis-client");
 const { readTestSendLimits, takeTestSendQuota, TestSendLimitError } = await import(
   "./test-send-limits"
 );
 
-async function redisAvailable() {
-  const probe = new Redis({
-    ...redisConfig,
-    lazyConnect: true,
-    maxRetriesPerRequest: 0,
-    retryStrategy: () => null,
-  });
-  try {
-    await probe.connect();
-    await probe.ping();
-    return true;
-  } catch {
-    return false;
-  } finally {
-    probe.disconnect();
-  }
-}
-
-// CI runs a Redis service. Locally, set REDIS_HOST/REDIS_PORT to run these.
 const hasRedis = await redisAvailable();
 const limits = { teamDaily: 6, teamBurst: 4, burstHours: 3, emailDaily: 3 };
 const ids = () => ({ teamId: crypto.randomUUID(), emailId: crypto.randomUUID() });

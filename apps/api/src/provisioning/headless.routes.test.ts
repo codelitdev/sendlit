@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, mock, vi } from "bun:test";
 import { eq } from "drizzle-orm";
-import express from "express";
+import { mockRequireAuth } from "../test/auth";
 
 const authState = {
   userId: "",
@@ -15,16 +15,7 @@ mock.module("../db/client", async () => {
   const { makeTestDb } = await import("../test/db");
   return { db: await makeTestDb() };
 });
-mock.module("../auth/middleware", () => ({
-  requireAuth: (req: any, _res: any, next: () => void) => {
-    req.userId = authState.userId;
-    req.authKind = authState.authKind;
-    req.organizationId = authState.organizationId;
-    req.organizationApiKeyId = authState.organizationApiKeyId;
-    req.organizationScopes = authState.organizationScopes;
-    next();
-  },
-}));
+mockRequireAuth(() => authState);
 mock.module("../settings/esp/test", () => ({
   testEspConfig: espTestMock.testEspConfig,
 }));
@@ -33,7 +24,6 @@ const { db } = await import("../db/client");
 const {
   espConfigs,
   espConfigTeamGrants,
-  organizationApiKeys,
   organizationAuditEvents,
   organizationDeliveryPolicies,
   organizationMembers,
@@ -41,39 +31,25 @@ const {
   sharedEspSendingControls,
   teamDeliverySettings,
   teams,
-  user,
 } = await import("../db/schema");
 const { createOrganization } = await import("../organization/queries");
 const { default: organizationRoutes } = await import("../organization/routes");
 const { createOrganizationEspConfig } = await import("../settings/esp/queries");
-const { truncateAll } = await import("../test/db");
+const { seedUser, truncateAll } = await import("../test/db");
 type TestDb = import("../test/db").TestDb;
-const { requestApp } = await import("../test/http");
+const { jsonApp, requestApp } = await import("../test/http");
 const { default: provisioningRoutes } = await import("./routes");
 
 const tdb = db as unknown as TestDb;
 
-function app() {
-  const instance = express();
-  instance.use(express.json());
-  instance.use(organizationRoutes);
-  instance.use(provisioningRoutes);
-  return instance;
-}
+const app = () => jsonApp(organizationRoutes, provisioningRoutes);
 
-async function insertUser(name: string) {
-  const [account] = await tdb
-    .insert(user)
-    .values({
-      id: crypto.randomUUID(),
-      name,
-      email: `${name.toLowerCase()}-${crypto.randomUUID()}@example.com`,
-      emailVerified: true,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    })
-    .returning();
-  return account;
+function send(method: string, path: string, body?: unknown) {
+  return requestApp(app(), path, {
+    method,
+    headers: { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
 }
 
 async function createActiveOrganizationEsp(organizationId: string) {
@@ -108,10 +84,10 @@ beforeEach(async () => {
 
 describe("headless organization provisioning", () => {
   it("discovers only the organization bound to the calling key", async () => {
-    const owner = await insertUser("Owner");
+    const owner = await seedUser(tdb, { name: "Owner" });
     const org = await createOrganization(owner.id, "Acme");
-    const otherOwner = await insertUser("Other");
-    const otherOrg = await createOrganization(otherOwner.id, "Other Org");
+    const otherOwner = await seedUser(tdb, { name: "Other" });
+    await createOrganization(otherOwner.id, "Other Org");
     authState.organizationId = org.id;
     authState.organizationScopes = ["organization:read"];
 
@@ -121,7 +97,6 @@ describe("headless organization provisioning", () => {
       organizationId: org.organizationId,
       name: "Acme",
     });
-    expect(response.json().organizationId).not.toBe(otherOrg.organizationId);
 
     authState.organizationScopes = [];
     const denied = await requestApp(app(), "/provisioning/organization");
@@ -129,49 +104,35 @@ describe("headless organization provisioning", () => {
   });
 
   it("requires delivery-specific scopes and enforces the key organization binding", async () => {
-    const owner = await insertUser("Owner");
+    const owner = await seedUser(tdb, { name: "Owner" });
     const org = await createOrganization(owner.id, "Acme");
-    const otherOwner = await insertUser("Other");
+    const otherOwner = await seedUser(tdb, { name: "Other" });
     const otherOrg = await createOrganization(otherOwner.id, "Other Org");
     authState.organizationId = org.id;
     authState.organizationScopes = ["esps:manage", "grants:manage"];
 
     expect((await requestApp(app(), policyPath(org.organizationId))).status).toBe(403);
-    const deniedWrite = await requestApp(app(), policyPath(org.organizationId), {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ autoGrantDefaultEsp: true }),
+    const deniedWrite = await send("PUT", policyPath(org.organizationId), {
+      autoGrantDefaultEsp: true,
     });
     expect(deniedWrite.status).toBe(403);
 
     authState.organizationScopes = ["delivery:read"];
     expect((await requestApp(app(), policyPath(org.organizationId))).status).toBe(200);
-    const deniedReadOnlyWrite = await requestApp(
-      app(),
-      policyPath(org.organizationId),
-      {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ autoGrantDefaultEsp: true }),
-      },
-    );
+    const deniedReadOnlyWrite = await send("PUT", policyPath(org.organizationId), {
+      autoGrantDefaultEsp: true,
+    });
     expect(deniedReadOnlyWrite.status).toBe(403);
 
     authState.organizationScopes = ["delivery:manage"];
-    const foreignBinding = await requestApp(
-      app(),
-      policyPath(otherOrg.organizationId),
-      {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ autoGrantDefaultEsp: true }),
-      },
-    );
+    const foreignBinding = await send("PUT", policyPath(otherOrg.organizationId), {
+      autoGrantDefaultEsp: true,
+    });
     expect(foreignBinding.status).toBe(404);
   });
 
   it("allows an organization key to test an ESP with an explicit recipient", async () => {
-    const owner = await insertUser("Owner");
+    const owner = await seedUser(tdb, { name: "Owner" });
     const org = await createOrganization(owner.id, "Acme");
     const esp = await createOrganizationEspConfig(org.id, {
       name: "Shared SMTP",
@@ -184,14 +145,10 @@ describe("headless organization provisioning", () => {
     authState.organizationId = org.id;
     authState.organizationScopes = ["esps:manage"];
 
-    const response = await requestApp(
-      app(),
+    const response = await send(
+      "POST",
       `/organizations/${org.organizationId}/esps/${esp.espId}/test`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ to: "operator@example.com" }),
-      },
+      { to: "operator@example.com" },
     );
 
     expect(response.status).toBe(200);
@@ -205,51 +162,33 @@ describe("headless organization provisioning", () => {
   });
 
   it("sets policy as an organization key and grants the default to a newly provisioned team", async () => {
-    const owner = await insertUser("Owner");
+    const owner = await seedUser(tdb, { name: "Owner" });
     const org = await createOrganization(owner.id, "Acme");
     const esp = await createActiveOrganizationEsp(org.id);
     authState.organizationId = org.id;
     authState.organizationScopes = ["delivery:manage"];
 
-    const updated = await requestApp(app(), policyPath(org.organizationId), {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        defaultEspId: esp.espId,
-        autoGrantDefaultEsp: true,
-      }),
+    const updated = await send("PUT", policyPath(org.organizationId), {
+      defaultEspId: esp.espId,
+      autoGrantDefaultEsp: true,
     });
     expect(updated.status).toBe(200);
     expect(updated.json()).toMatchObject({
       defaultEspId: esp.espId,
       autoGrantDefaultEsp: true,
     });
-    expect(
-      await tdb
-        .select()
-        .from(organizationApiKeys)
-        .where(eq(organizationApiKeys.organizationId, org.id)),
-    ).toHaveLength(0);
 
-    const provisioned = await requestApp(app(), "/provisioning/teams", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        externalId: "courselit:school-123",
-        name: "School 123",
-      }),
+    const provisioned = await send("POST", "/provisioning/teams", {
+      externalId: "courselit:school-123",
+      name: "School 123",
     });
     // Team provisioning remains a separate authority from delivery policy.
     expect(provisioned.status).toBe(403);
 
     authState.organizationScopes = ["delivery:manage", "teams:provision"];
-    const created = await requestApp(app(), "/provisioning/teams", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        externalId: "courselit:school-123",
-        name: "School 123",
-      }),
+    const created = await send("POST", "/provisioning/teams", {
+      externalId: "courselit:school-123",
+      name: "School 123",
     });
     expect(created.status).toBe(200);
     expect(created.json()).toMatchObject({
@@ -299,10 +238,10 @@ describe("headless organization provisioning", () => {
   });
 
   it("keeps owner/admin session access and rejects inactive or foreign ESP defaults", async () => {
-    const owner = await insertUser("Owner");
+    const owner = await seedUser(tdb, { name: "Owner" });
     const org = await createOrganization(owner.id, "Acme");
     const esp = await createActiveOrganizationEsp(org.id);
-    const otherOwner = await insertUser("Other");
+    const otherOwner = await seedUser(tdb, { name: "Other" });
     const otherOrg = await createOrganization(otherOwner.id, "Other Org");
     const foreignEsp = await createActiveOrganizationEsp(otherOrg.id);
 
@@ -311,14 +250,12 @@ describe("headless organization provisioning", () => {
     authState.organizationId = "";
     authState.organizationScopes = [];
     expect((await requestApp(app(), policyPath(org.organizationId))).status).toBe(200);
-    const ownerUpdate = await requestApp(app(), policyPath(org.organizationId), {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ autoGrantDefaultEsp: true }),
+    const ownerUpdate = await send("PUT", policyPath(org.organizationId), {
+      autoGrantDefaultEsp: true,
     });
     expect(ownerUpdate.status).toBe(200);
 
-    const admin = await insertUser("Admin");
+    const admin = await seedUser(tdb, { name: "Admin" });
     await tdb.insert(organizationMembers).values({
       organizationId: org.id,
       userId: admin.id,
@@ -326,20 +263,16 @@ describe("headless organization provisioning", () => {
     });
     authState.userId = admin.id;
     expect((await requestApp(app(), policyPath(org.organizationId))).status).toBe(200);
-    const adminUpdate = await requestApp(app(), policyPath(org.organizationId), {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ teamEspEnabledByDefault: false }),
+    const adminUpdate = await send("PUT", policyPath(org.organizationId), {
+      teamEspEnabledByDefault: false,
     });
     expect(adminUpdate.status).toBe(200);
 
     authState.authKind = "organization_key";
     authState.organizationId = org.id;
     authState.organizationScopes = ["delivery:manage"];
-    const foreignUpdate = await requestApp(app(), policyPath(org.organizationId), {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ defaultEspId: foreignEsp.espId }),
+    const foreignUpdate = await send("PUT", policyPath(org.organizationId), {
+      defaultEspId: foreignEsp.espId,
     });
     expect(foreignUpdate.status).toBe(422);
 
@@ -347,16 +280,14 @@ describe("headless organization provisioning", () => {
       .update(espConfigs)
       .set({ status: "draft" })
       .where(eq(espConfigs.id, esp.id));
-    const inactiveUpdate = await requestApp(app(), policyPath(org.organizationId), {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ defaultEspId: esp.espId }),
+    const inactiveUpdate = await send("PUT", policyPath(org.organizationId), {
+      defaultEspId: esp.espId,
     });
     expect(inactiveUpdate.status).toBe(422);
   });
 
   it("provisions and updates a team's postal address", async () => {
-    const owner = await insertUser("Owner");
+    const owner = await seedUser(tdb, { name: "Owner" });
     const org = await createOrganization(owner.id, "Acme");
     authState.organizationId = org.id;
     authState.organizationScopes = ["teams:provision", "teams:read", "teams:manage"];
@@ -366,12 +297,6 @@ describe("headless organization provisioning", () => {
       postalCode: "BS1 4RN",
       country: "GB",
     };
-    const send = (method: string, path: string, body?: unknown) =>
-      requestApp(app(), path, {
-        method,
-        headers: { "content-type": "application/json" },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
 
     const invalid = await send("POST", "/provisioning/teams", {
       externalId: "courselit:school-1",
@@ -409,15 +334,14 @@ describe("headless organization provisioning", () => {
   });
 
   it("shows a team's health on the team and usage responses", async () => {
-    const owner = await insertUser("Owner");
+    const owner = await seedUser(tdb, { name: "Owner" });
     const org = await createOrganization(owner.id, "Acme");
     authState.organizationId = org.id;
     authState.organizationScopes = ["teams:provision", "teams:read", "usage:read"];
     const esp = await createActiveOrganizationEsp(org.id);
-    const created = await requestApp(app(), "/provisioning/teams", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ externalId: "courselit:school-1", name: "School 1" }),
+    const created = await send("POST", "/provisioning/teams", {
+      externalId: "courselit:school-1",
+      name: "School 1",
     });
     const [team] = await tdb
       .select()

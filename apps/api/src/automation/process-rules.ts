@@ -3,6 +3,7 @@ import { processUnmatchedEvents } from "../events/queries";
 import { captureError, captureEvent } from "../observability";
 import logger from "../services/log";
 import {
+  claimDueRule,
   completeBroadcastsWithoutRecipients,
   deleteRule,
   enrollContactsInOngoingSequence,
@@ -15,8 +16,7 @@ import {
 } from "./queries";
 
 /**
- * Ported from `courselit/apps/queue/src/domain/process-rules.ts`. Only handles
- * `DATE_OCCURRED` rules (used to schedule broadcasts). Tag/subscriber based
+ * Only handles `DATE_OCCURRED` rules (used to schedule broadcasts). Tag/subscriber based
  * triggers are handled immediately by `automation/fire-event.ts` instead of
  * being polled here.
  *
@@ -96,6 +96,9 @@ export async function processRule(rule: {
   teamId: string;
   sequenceId: string;
 }) {
+  // Rescheduled or paused since the scheduler listed it.
+  if (!(await claimDueRule(rule.ruleId))) return;
+
   // sequenceId on a rule is now the internal sequences.id; find its row.
   const sequenceRow = await getSequenceRowById(rule.sequenceId);
   if (!sequenceRow) {
