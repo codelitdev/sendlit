@@ -1639,6 +1639,7 @@ and administrators may read it; an organization key needs `organization:read`.
 ```text
 GET    /organizations/:organizationId/keys
 POST   /organizations/:organizationId/keys
+PATCH  /organizations/:organizationId/keys/:keyId
 DELETE /organizations/:organizationId/keys/:keyId
 ```
 

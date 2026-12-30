@@ -97,6 +97,13 @@ not fall back to API keys on an invalid token.
 `delete_api_key({ keyId })`. Deletion is immediate; integrations using the
 key stop working on their next request.
 
+**Edit (organization keys only)** — `PATCH /organizations/:organizationId/keys/:keyId`
+changes the name or scopes and keeps the secret. Only a signed-in owner can call
+it, never a key, so a key can't widen itself. Adding scopes needs the
+`organization_api_keys` capability; removing them doesn't. Revoked, expired and
+`BOOTSTRAP_*` keys (`src/apikey/configured-keys.ts`) are refused. The audit event
+`organization_key.updated` keeps the previous scopes. Team keys have no scopes.
+
 ## Rules of thumb when touching this code
 
 - Never log the plaintext secret outside the documented create-time surfaces
