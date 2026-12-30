@@ -355,9 +355,9 @@ purge it.
 ## Delete a team for good
 
 When a customer is deleted on your side, purge their team. This can't be
-undone. It needs the `teams:purge` scope, which no other scope includes. Scopes
-can't be added to an existing key, so create a new key if yours lacks it, and tick **Permanently delete
-provisioned teams**, which is off by default. The
+undone. It needs the `teams:purge` scope, which no other scope includes. If
+your key lacks it, [edit the key](/docs/workspace/organizations#edit-an-organization-api-key)
+and tick **Permanently delete provisioned teams**, which is off by default. The
 key that self-hosted SendLit registers from
 `BOOTSTRAP_TEAM_PROVISIONING_API_KEY` gets the scope when SendLit is upgraded.
 

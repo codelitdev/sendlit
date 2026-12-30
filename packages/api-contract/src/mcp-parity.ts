@@ -295,6 +295,7 @@ export const mcpParityManifest: readonly McpParityManifestEntry[] = [
   restOnly("organizations.revokeSendingDomain", ORGANIZATION_ADMIN),
   restOnly("organizations.listKeys", ORGANIZATION_KEYS),
   restOnly("organizations.createKey", ORGANIZATION_KEYS),
+  restOnly("organizations.updateKey", ORGANIZATION_KEYS),
   restOnly("organizations.revokeKey", ORGANIZATION_KEYS),
 
   // Team delivery-source selection

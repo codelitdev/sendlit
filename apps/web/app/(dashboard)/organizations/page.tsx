@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   Archive,
   CalendarClock,
+  Check,
   CheckCircle2,
   ChevronDown,
   Globe,
@@ -172,6 +173,7 @@ import {
   updateOrganization,
   updateOrganizationDeliveryPolicy,
   updateOrganizationEsp,
+  updateOrganizationKey,
   updateOrganizationMember,
   upsertOrganizationEspGrant,
   verifyOrganizationSendingDomain,
@@ -179,6 +181,7 @@ import {
 import { ApiError } from "@/lib/api-client";
 import { espProviderLabel } from "@/lib/esp-providers";
 import { navigateTo, reloadPage } from "@/lib/navigation";
+import { relativeTime } from "@/lib/time";
 import {
   clearOrganizationIdCookie,
   clearTeamIdCookie,
@@ -199,7 +202,17 @@ const KEY_SCOPES: Array<{ value: OrganizationApiKeyScope; label: string }> = [
   { value: "esps:read", label: "Read shared ESPs" },
   { value: "esps:manage", label: "Manage shared ESPs" },
   { value: "grants:manage", label: "Manage ESP grants" },
+  { value: "delivery:read", label: "Read delivery policy" },
+  { value: "delivery:manage", label: "Manage delivery policy" },
   { value: "usage:read", label: "Read quota usage" },
+];
+
+/** Scopes a new key only gets when someone ticks them: purging can't be
+ * undone, and the delivery policy covers every team. */
+const OPT_IN_KEY_SCOPES: OrganizationApiKeyScope[] = [
+  "teams:purge",
+  "delivery:read",
+  "delivery:manage",
 ];
 
 const ORGANIZATION_ERROR_MESSAGES: Record<string, string> = {
@@ -269,6 +282,9 @@ const ORGANIZATION_ERROR_MESSAGES: Record<string, string> = {
     "You already own a Free organization. Upgrade it first, or choose Pro or Business for this new organization.",
   invalid_lifecycle_transition:
     "That mailbox action is no longer available. Refresh the page and try again.",
+  key_expired: "This key has expired, so it can't be edited. Create a new key instead.",
+  key_managed_by_configuration:
+    "This key is set in the server's configuration, so it can't be edited here.",
   key_not_found: "That organization key could not be found.",
   last_organization_owner:
     "An organization must have at least one owner. Add another owner before changing this role.",
@@ -4458,6 +4474,7 @@ function OrganizationKeysSection({
   onChanged: () => Promise<void>;
 }) {
   const [newKeyOpen, setNewKeyOpen] = useState(false);
+  const [editingKey, setEditingKey] = useState<OrganizationApiKey | null>(null);
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const keysEnabled = billing === null || billing.entitlements.organizationApiKeys;
@@ -4531,7 +4548,17 @@ function OrganizationKeysSection({
                       ? new Date(key.lastUsedAt).toLocaleString()
                       : "Never"}
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="whitespace-nowrap text-right">
+                    {!key.managedByConfiguration && !isExpired(key) && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        aria-label={`Edit ${key.name}`}
+                        onClick={() => setEditingKey(key)}
+                      >
+                        Edit
+                      </Button>
+                    )}
                     <Button
                       type="button"
                       variant="ghost"
@@ -4554,7 +4581,160 @@ function OrganizationKeysSection({
         onOpenChange={setNewKeyOpen}
         onCreated={onChanged}
       />
+      {editingKey && (
+        <EditOrganizationKeyDialog
+          key={editingKey.keyId}
+          organizationId={organizationId}
+          apiKey={editingKey}
+          mayAddScopes={keysEnabled}
+          onClose={() => setEditingKey(null)}
+          onSaved={onChanged}
+        />
+      )}
     </Card>
+  );
+}
+
+function isExpired(key: OrganizationApiKey) {
+  return key.expiresAt !== null && new Date(key.expiresAt) <= new Date();
+}
+
+function KeyScopesField({
+  scopes,
+  onChange,
+  isDisabled,
+}: {
+  scopes: OrganizationApiKeyScope[];
+  onChange: (scopes: OrganizationApiKeyScope[]) => void;
+  isDisabled?: (scope: OrganizationApiKeyScope) => boolean;
+}) {
+  return (
+    <div className="space-y-2">
+      <Label>Scopes</Label>
+      {KEY_SCOPES.map(({ value, label }) => (
+        // biome-ignore lint/a11y/noLabelWithoutControl: wraps a shadcn Checkbox (a labelable <button>), so the label is associated by nesting
+        <label key={value} className="flex items-center gap-2 text-sm">
+          <Checkbox
+            checked={scopes.includes(value)}
+            disabled={isDisabled?.(value)}
+            onCheckedChange={() =>
+              onChange(
+                scopes.includes(value)
+                  ? scopes.filter((scope) => scope !== value)
+                  : [...scopes, value],
+              )
+            }
+          />
+          {label}
+        </label>
+      ))}
+    </div>
+  );
+}
+
+function EditOrganizationKeyDialog({
+  organizationId,
+  apiKey,
+  mayAddScopes,
+  onClose,
+  onSaved,
+}: {
+  organizationId: string;
+  apiKey: OrganizationApiKey;
+  mayAddScopes: boolean;
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [name, setName] = useState(apiKey.name);
+  const [scopes, setScopes] = useState(apiKey.scopes);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const added = KEY_SCOPES.filter(
+    ({ value }) => scopes.includes(value) && !apiKey.scopes.includes(value),
+  );
+  const scopesChanged =
+    added.length > 0 || apiKey.scopes.some((scope) => !scopes.includes(scope));
+  const nameChanged = name.trim() !== apiKey.name;
+
+  async function save() {
+    setSaving(true);
+    setError(null);
+    try {
+      // Only what changed, so a rename can't undo someone else's scope edit.
+      await updateOrganizationKey(organizationId, apiKey.keyId, {
+        ...(nameChanged ? { name: name.trim() } : {}),
+        ...(scopesChanged ? { scopes } : {}),
+      });
+      toast.success("Key updated");
+      onClose();
+      void onSaved();
+    } catch (err) {
+      setError(errorMessage(err, "Failed to update organization key"));
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="flex max-h-[90vh] flex-col p-0 sm:max-w-xl">
+        <DialogHeader className="gap-2 border-b px-6 pt-6 pb-5">
+          <DialogTitle>Edit {apiKey.name}</DialogTitle>
+          <DialogDescription>
+            The secret stays the same and changes apply right away, so nothing that uses
+            this key needs updating. If it may have leaked, revoke it and create a new
+            key instead.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5">
+          {error && <Banner>{error}</Banner>}
+          <Field label="Key name">
+            <Input value={name} onChange={(event) => setName(event.target.value)} />
+          </Field>
+          <KeyScopesField
+            scopes={scopes}
+            onChange={setScopes}
+            isDisabled={(scope) => !mayAddScopes && !apiKey.scopes.includes(scope)}
+          />
+          {!mayAddScopes && (
+            <p className="text-sm text-muted-foreground">
+              Your plan lets you remove scopes from this key, but not add them.
+            </p>
+          )}
+          {added.length > 0 && (
+            <Banner variant="warning">
+              Every copy of this key will also be able to:{" "}
+              {added.map(({ label }) => label.toLowerCase()).join(", ")}. Make sure you
+              know everywhere it’s used.
+            </Banner>
+          )}
+        </div>
+        <DialogFooter className="mt-0 flex-wrap justify-between gap-3 border-t px-6 py-4">
+          <p className="text-sm text-muted-foreground">
+            {apiKey.lastUsedAt
+              ? `Last used ${relativeTime(apiKey.lastUsedAt)}.`
+              : "Never used."}
+          </p>
+          <div className="flex gap-2.5">
+            <Button type="button" variant="outline" onClick={onClose}>
+              Close
+            </Button>
+            <Button
+              type="button"
+              onClick={() => void save()}
+              disabled={
+                saving ||
+                !name.trim() ||
+                scopes.length === 0 ||
+                !(nameChanged || scopesChanged)
+              }
+            >
+              <Check className="size-4" />
+              {saving ? "Saving…" : "Save changes"}
+            </Button>
+          </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -4571,19 +4751,13 @@ function CreateOrganizationKeyDialog({
 }) {
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState<OrganizationApiKeyScope[]>(
-    // Purging can't be undone, so a key only gets it when someone ticks it.
-    KEY_SCOPES.map((scope) => scope.value).filter((scope) => scope !== "teams:purge"),
+    KEY_SCOPES.map((scope) => scope.value).filter(
+      (scope) => !OPT_IN_KEY_SCOPES.includes(scope),
+    ),
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<CreatedOrganizationApiKey | null>(null);
-  function toggle(scope: OrganizationApiKeyScope) {
-    setScopes((current) =>
-      current.includes(scope)
-        ? current.filter((item) => item !== scope)
-        : [...current, scope],
-    );
-  }
   async function submit() {
     if (!name.trim() || scopes.length === 0) return;
     setSaving(true);
@@ -4644,19 +4818,7 @@ function CreateOrganizationKeyDialog({
                 placeholder="CourseLit production"
               />
             </Field>
-            <div className="space-y-2">
-              <Label>Scopes</Label>
-              {KEY_SCOPES.map((scope) => (
-                // biome-ignore lint/a11y/noLabelWithoutControl: wraps a shadcn Checkbox (a labelable <button>), so the label is associated by nesting
-                <label key={scope.value} className="flex items-center gap-2 text-sm">
-                  <Checkbox
-                    checked={scopes.includes(scope.value)}
-                    onCheckedChange={() => toggle(scope.value)}
-                  />
-                  {scope.label}
-                </label>
-              ))}
-            </div>
+            <KeyScopesField scopes={scopes} onChange={setScopes} />
           </div>
         )}
         <DialogFooter>

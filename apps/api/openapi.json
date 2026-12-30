@@ -24663,6 +24663,9 @@
                           },
                           "createdAt": {
                             "type": "string"
+                          },
+                          "managedByConfiguration": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -24673,7 +24676,8 @@
                           "expiresAt",
                           "lastUsedAt",
                           "revokedAt",
-                          "createdAt"
+                          "createdAt",
+                          "managedByConfiguration"
                         ]
                       }
                     }
@@ -24854,6 +24858,9 @@
                     "createdAt": {
                       "type": "string"
                     },
+                    "managedByConfiguration": {
+                      "type": "boolean"
+                    },
                     "key": {
                       "type": "string"
                     }
@@ -24867,6 +24874,7 @@
                     "lastUsedAt",
                     "revokedAt",
                     "createdAt",
+                    "managedByConfiguration",
                     "key"
                   ]
                 }
@@ -24930,6 +24938,229 @@
       }
     },
     "/organizations/{organizationId}/keys/{keyId}": {
+      "patch": {
+        "description": "Owners only. The secret stays the same and `scopes` replaces the whole list, from the key's next request. Added scopes apply to every copy of the key, so revoke a key that may have leaked instead of editing it. Adding scopes needs a plan with organization API keys; removing them does not. 404 `key_not_found`: no such key, or it was revoked. 409 `key_expired`: an expired key can't be edited. 409 `key_managed_by_configuration`: the key is registered from a `BOOTSTRAP_*` setting, which owns its name and scopes.\n\n**Authentication:** Requires a user OAuth access token or a dashboard session cookie.",
+        "summary": "Rename an organization API key or change its scopes",
+        "tags": [
+          "Organizations"
+        ],
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "keyId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "scopes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "organization:read",
+                        "delivery:read",
+                        "delivery:manage",
+                        "teams:provision",
+                        "teams:read",
+                        "teams:manage",
+                        "teams:purge",
+                        "teams:keys",
+                        "esps:read",
+                        "esps:manage",
+                        "grants:manage",
+                        "usage:read"
+                      ]
+                    },
+                    "minItems": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "keyId": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "keyPrefix": {
+                      "type": "string"
+                    },
+                    "scopes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "organization:read",
+                          "delivery:read",
+                          "delivery:manage",
+                          "teams:provision",
+                          "teams:read",
+                          "teams:manage",
+                          "teams:purge",
+                          "teams:keys",
+                          "esps:read",
+                          "esps:manage",
+                          "grants:manage",
+                          "usage:read"
+                        ]
+                      }
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "lastUsedAt": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "revokedAt": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "createdAt": {
+                      "type": "string"
+                    },
+                    "managedByConfiguration": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "keyId",
+                    "name",
+                    "keyPrefix",
+                    "scopes",
+                    "expiresAt",
+                    "lastUsedAt",
+                    "revokedAt",
+                    "createdAt",
+                    "managedByConfiguration"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`credential_ambiguous`: the request sent more than one credential (for example an API key and a bearer token). Send exactly one."
+          },
+          "402": {
+            "description": "402",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "409",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userAccessToken": []
+          },
+          {
+            "dashboardSession": []
+          },
+          {
+            "dashboardSecureSession": []
+          },
+          {
+            "dashboardHostSession": []
+          }
+        ]
+      },
       "delete": {
         "description": "**Authentication:** Requires a user OAuth access token or a dashboard session cookie.",
         "summary": "Revoke an organization API key",

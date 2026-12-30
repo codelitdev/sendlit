@@ -2,7 +2,9 @@ import { and, eq, gt, isNull, lt, or } from "drizzle-orm";
 import { db } from "../db/client";
 import { organizationApiKeys, teamApiKeys } from "../db/schema";
 import { captureError } from "../observability";
+import { recordOrganizationAuditEvent } from "../organization/audit";
 import logger from "../services/log";
+import { isConfiguredOrganizationKey } from "./configured-keys";
 import {
   displayPrefix,
   generateApiKeySecret,
@@ -234,6 +236,75 @@ export async function getOrganizationApiKeys(
     .select()
     .from(organizationApiKeys)
     .where(eq(organizationApiKeys.organizationId, organizationId));
+}
+
+export type UpdateOrganizationApiKeyResult =
+  | {
+      status: "updated" | "unchanged";
+      apiKey: OrganizationApiKey;
+    }
+  | { status: "not_found" | "expired" | "configured" | "scopes_not_allowed" };
+
+/** Rename a live key or change its scopes; the secret stays the same. Scopes
+ * are read on every request, so a change applies to the key's next one. The
+ * row is locked so concurrent edits each audit the scopes they replaced. */
+export async function updateOrganizationApiKey(
+  organizationId: string,
+  keyId: string,
+  changes: { name?: string; scopes?: string[] },
+  options: { mayAddScopes: boolean; actorUserId?: string },
+): Promise<UpdateOrganizationApiKeyResult> {
+  return db.transaction(async (tx) => {
+    const [current] = await tx
+      .select()
+      .from(organizationApiKeys)
+      .where(
+        and(
+          eq(organizationApiKeys.organizationId, organizationId),
+          eq(organizationApiKeys.organizationApiKeyId, keyId),
+          isNull(organizationApiKeys.revokedAt),
+        ),
+      )
+      .limit(1)
+      .for("update");
+    if (!current) return { status: "not_found" as const };
+    if (current.expiresAt && current.expiresAt <= new Date()) {
+      return { status: "expired" as const };
+    }
+    if (isConfiguredOrganizationKey(current)) {
+      return { status: "configured" as const };
+    }
+
+    const name = changes.name ?? current.name;
+    const scopes = changes.scopes ? [...new Set(changes.scopes)] : current.scopes;
+    const added = scopes.filter((scope) => !current.scopes.includes(scope));
+    const removed = current.scopes.filter((scope) => !scopes.includes(scope));
+    if (added.length > 0 && !options.mayAddScopes) {
+      return { status: "scopes_not_allowed" as const };
+    }
+    if (name === current.name && added.length === 0 && removed.length === 0) {
+      return { status: "unchanged" as const, apiKey: current };
+    }
+
+    const [apiKey] = await tx
+      .update(organizationApiKeys)
+      .set({ name, scopes })
+      .where(eq(organizationApiKeys.id, current.id))
+      .returning();
+    await recordOrganizationAuditEvent(tx, {
+      organizationId,
+      actor: { type: "user", id: options.actorUserId },
+      action: "organization_key.updated",
+      metadata: {
+        keyId,
+        name,
+        previousName: current.name,
+        scopes,
+        previousScopes: current.scopes,
+      },
+    });
+    return { status: "updated" as const, apiKey: apiKey! };
+  });
 }
 
 export async function revokeOrganizationApiKey(

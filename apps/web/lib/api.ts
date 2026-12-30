@@ -1454,6 +1454,17 @@ export function createOrganizationKey(
   );
 }
 
+export function updateOrganizationKey(
+  organizationId: string,
+  keyId: string,
+  input: { name?: string; scopes?: OrganizationApiKeyScope[] },
+) {
+  return organizationRequest<OrganizationApiKey>(
+    `/organizations/${organizationId}/keys/${keyId}`,
+    { method: "PATCH", body: JSON.stringify(input) },
+  );
+}
+
 export function revokeOrganizationKey(organizationId: string, keyId: string) {
   return organizationRequest<void>(`/organizations/${organizationId}/keys/${keyId}`, {
     method: "DELETE",
