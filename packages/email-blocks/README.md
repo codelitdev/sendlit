@@ -36,7 +36,7 @@ you can localize or reword anything without forking the component.
 
 - `ContactFilterBuilder` — segment picker, filter builder (tag / email /
   subscription / signup-date conditions, plus host-injectable custom filter
-  types), applied-filter chips, and optional segment save/delete.
+  types), applied-filter chips, a searchable tag list (`tagOptions`), and optional segment save/delete.
 - `TriggerPicker` — picks the event (`tag:added`, `tag:removed`,
   `subscriber:added`, or host-supplied custom triggers) that enrolls contacts
   into a sequence.
