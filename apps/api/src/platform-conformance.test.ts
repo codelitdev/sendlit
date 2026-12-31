@@ -167,3 +167,32 @@ describe("platform conformance", () => {
     expect(response.headers.get("www-authenticate")).toContain("resource_metadata=");
   });
 });
+
+describe("request body limits", () => {
+  const post = (path: string, rows: number) =>
+    request(path, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        contacts: Array.from({ length: rows }, (_, row) => ({
+          email: `person-${row}@example.com`,
+          name: "A contact with a fairly ordinary name",
+          status: "subscribed",
+          createdAt: "2026-01-01T00:00:00.000Z",
+          customFields: { external_id: `external-id-${row}-0123456789` },
+          row,
+        })),
+      }),
+    });
+
+  it("reads a full 1,000-row contact import", async () => {
+    // Past the body parser, so the request reaches authentication.
+    expect((await post("/contacts/import", 1000)).status).toBe(401);
+  });
+
+  it("answers 413 for a body over the limit", async () => {
+    const response = await post("/contacts", 1000);
+    expect(response.status).toBe(413);
+    expect(response.body).toEqual({ error: "payload_too_large" });
+  });
+});

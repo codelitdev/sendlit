@@ -107,6 +107,8 @@ export function createApp(options: CreateAppOptions) {
   // session/API-key concept at all — see delivery-feedback/webhook-route.ts.
   app.use(espWebhookRoutes);
   app.use(billingWebhookRoutes);
+  // A full import chunk (1,000 rows) is larger than Express's 100kb default.
+  app.use("/contacts/import", express.json({ limit: "4mb" }));
   app.use(express.json());
   app.use(express.urlencoded({ extended: false }));
 
@@ -177,6 +179,19 @@ export function createApp(options: CreateAppOptions) {
   app.use(signupFormRoutes);
   app.use(webRoutes);
   app.use(reputationRoutes);
+
+  // The body parsers' own rejection: the caller's mistake, not a server error.
+  app.use(
+    (
+      err: any,
+      _req: express.Request,
+      res: express.Response,
+      next: express.NextFunction,
+    ) => {
+      if (err?.type !== "entity.too.large") return next(err);
+      res.status(413).json({ error: "payload_too_large" });
+    },
+  );
 
   app.use(
     (
