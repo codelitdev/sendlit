@@ -125,13 +125,14 @@
         "zod": "3.25.76",
       },
       "devDependencies": {
+        "@types/bun": "1.5.0",
         "@types/node": "^22.20.0",
         "typescript": "5.9.3",
       },
     },
     "packages/email-blocks": {
       "name": "@sendlit/email-blocks",
-      "version": "0.8.0",
+      "version": "0.8.1",
       "dependencies": {
         "@radix-ui/react-alert-dialog": "^1.1.18",
         "@radix-ui/react-avatar": "^1.2.1",
@@ -154,6 +155,7 @@
       },
       "devDependencies": {
         "@sendlit/api-contract": "workspace:*",
+        "@types/bun": "1.5.0",
         "@types/node": "^22.20.0",
         "@types/react": "^19.2.17",
         "autoprefixer": "^10.5.2",
@@ -170,7 +172,7 @@
     },
     "packages/email-editor": {
       "name": "@sendlit/email-editor",
-      "version": "0.3.1",
+      "version": "0.3.2",
       "dependencies": {
         "@radix-ui/react-dialog": "^1.1.18",
         "@radix-ui/react-label": "^2.1.11",
@@ -192,6 +194,7 @@
       "devDependencies": {
         "@happy-dom/global-registrator": "21.0.3",
         "@testing-library/react": "^16.3.2",
+        "@types/bun": "1.5.0",
         "@types/node": "^22.20.0",
         "@types/react": "^19.2.17",
         "autoprefixer": "^10.5.2",
@@ -208,7 +211,7 @@
     },
     "packages/sendlit": {
       "name": "sendlit",
-      "version": "0.11.0",
+      "version": "0.12.0",
       "dependencies": {
         "@ts-rest/core": "3.52.1",
         "zod": "3.25.76",

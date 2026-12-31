@@ -99,7 +99,7 @@ Prebuilt images are published on release tags: [`codelit/sendlit`](https://hub.d
 
 ## Development
 
-**Requirements:** [Bun](https://bun.sh) 1.4.1 and Docker. We develop on Linux; on Windows, use WSL.
+**Requirements:** [Bun](https://bun.sh) 1.5.0 and Docker. We develop on Linux; on Windows, use WSL.
 
 SendLit follows the [CodeLit Platform](https://github.com/codelitdev/platform) conventions: one Bun workspace, the API runs its TypeScript directly on Bun, and shared infrastructure comes from the published `@codelitdev/*` packages.
 
