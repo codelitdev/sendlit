@@ -36,9 +36,10 @@ mock.module("../observability", () => ({
   captureEvent: captureEventMock,
 }));
 
+const logInfoMock = mock();
 mock.module("../services/log", () => ({
   default: {
-    info: mock(),
+    info: logInfoMock,
     warn: mock(),
   },
 }));
@@ -183,6 +184,25 @@ describe("sendMail", () => {
         teamId: "team-1",
       }),
     );
+  });
+
+  it("never logs the recipient or the subject", async () => {
+    getTeamTransportMock.mockResolvedValue({ sendMail: sendMailMock });
+    const { sendMail } = await loadSend();
+
+    await sendMail({
+      purpose: "campaign",
+      from: "Sender <sender@example.com>",
+      to: "contact@example.com",
+      subject: "Private subject",
+      html: "<p>Hello</p>",
+      teamId: "team-1",
+    });
+
+    expect(logInfoMock).toHaveBeenCalledWith({ teamId: "team-1" }, "Mail sent");
+    const logged = JSON.stringify(logInfoMock.mock.calls);
+    expect(logged).not.toContain("contact@example.com");
+    expect(logged).not.toContain("Private subject");
   });
 
   it("sends the caller's plain text instead of generating one", async () => {
