@@ -1,6 +1,6 @@
 # Connect an ESP with an API key
 
-Status: built for Amazon SES (see [ADR 0016](../decisions/0016-connect-esps-with-api-keys.md)); other providers to follow
+Status: built for Amazon SES (see [ADR 0017](../decisions/0017-connect-esps-with-api-keys.md)); other providers to follow
 Date: 2026-12-27
 
 ## Problem

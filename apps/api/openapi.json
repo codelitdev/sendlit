@@ -915,7 +915,7 @@
     },
     "/contacts/import": {
       "post": {
-        "description": "Creates or updates up to 1000 contacts per request, matched by email. A status can only get stricter (subscribed < unsubscribed < bounced < complained): an import never re-subscribes an unsubscribed or suppressed contact, and bounced or complained rows are imported unsubscribed and added to the suppression list. Paused contacts stay subscribed with the `paused` tag. Tags and custom fields are merged into existing contacts, and an earlier createdAt replaces a later one. Imports don't trigger sequences. Subscribed contacts over the plan's limit are skipped with `plan_limit_reached`. When any row would be imported subscribed, `consentConfirmed: true` is required (400 `consent_confirmation_required` otherwise): you confirm these people agreed to receive marketing email from you. Each imported contact gets a consent event with the returned `importId`, the confirmation, who imported, and the row's `optedInAt` as a claimed time.\n\n**Authentication:** Requires a team API key or a user OAuth access token. Dashboard session cookies are also accepted.",
+        "description": "Creates or updates up to 1000 contacts per request, matched by email (request body up to 4 MB, otherwise 413 `payload_too_large`). A status can only get stricter (subscribed < unsubscribed < bounced < complained): an import never re-subscribes an unsubscribed or suppressed contact, and bounced or complained rows are imported unsubscribed and added to the suppression list. Paused contacts stay subscribed with the `paused` tag. Tags and custom fields are merged into existing contacts, and an earlier createdAt replaces a later one. Imports don't trigger sequences. Subscribed contacts over the plan's limit are skipped with `plan_limit_reached`. When any row would be imported subscribed, `consentConfirmed: true` is required (400 `consent_confirmation_required` otherwise): you confirm these people agreed to receive marketing email from you. Each imported contact gets a consent event with the returned `importId`, the confirmation, who imported, and the row's `optedInAt` as a claimed time.\n\n**Authentication:** Requires a team API key or a user OAuth access token. Dashboard session cookies are also accepted.",
         "summary": "Import contacts",
         "tags": [
           "Contacts"
@@ -26558,6 +26558,7 @@
                                 "teams:provision",
                                 "teams:read",
                                 "teams:manage",
+                                "teams:purge",
                                 "teams:keys",
                                 "esps:read",
                                 "esps:manage",
@@ -26580,6 +26581,9 @@
                           },
                           "createdAt": {
                             "type": "string"
+                          },
+                          "managedByConfiguration": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -26590,7 +26594,8 @@
                           "expiresAt",
                           "lastUsedAt",
                           "revokedAt",
-                          "createdAt"
+                          "createdAt",
+                          "managedByConfiguration"
                         ]
                       }
                     }
@@ -26695,6 +26700,7 @@
                         "teams:provision",
                         "teams:read",
                         "teams:manage",
+                        "teams:purge",
                         "teams:keys",
                         "esps:read",
                         "esps:manage",
@@ -26746,6 +26752,7 @@
                           "teams:provision",
                           "teams:read",
                           "teams:manage",
+                          "teams:purge",
                           "teams:keys",
                           "esps:read",
                           "esps:manage",
@@ -26769,6 +26776,9 @@
                     "createdAt": {
                       "type": "string"
                     },
+                    "managedByConfiguration": {
+                      "type": "boolean"
+                    },
                     "key": {
                       "type": "string"
                     }
@@ -26782,6 +26792,7 @@
                     "lastUsedAt",
                     "revokedAt",
                     "createdAt",
+                    "managedByConfiguration",
                     "key"
                   ]
                 }
@@ -26845,6 +26856,229 @@
       }
     },
     "/organizations/{organizationId}/keys/{keyId}": {
+      "patch": {
+        "description": "Owners only. The secret stays the same and `scopes` replaces the whole list, from the key's next request. Added scopes apply to every copy of the key, so revoke a key that may have leaked instead of editing it. Adding scopes needs a plan with organization API keys; removing them does not. 404 `key_not_found`: no such key, or it was revoked. 409 `key_expired`: an expired key can't be edited. 409 `key_managed_by_configuration`: the key is registered from a `BOOTSTRAP_*` setting, which owns its name and scopes.\n\n**Authentication:** Requires a user OAuth access token or a dashboard session cookie.",
+        "summary": "Rename an organization API key or change its scopes",
+        "tags": [
+          "Organizations"
+        ],
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "keyId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "scopes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "organization:read",
+                        "delivery:read",
+                        "delivery:manage",
+                        "teams:provision",
+                        "teams:read",
+                        "teams:manage",
+                        "teams:purge",
+                        "teams:keys",
+                        "esps:read",
+                        "esps:manage",
+                        "grants:manage",
+                        "usage:read"
+                      ]
+                    },
+                    "minItems": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "keyId": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "keyPrefix": {
+                      "type": "string"
+                    },
+                    "scopes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "organization:read",
+                          "delivery:read",
+                          "delivery:manage",
+                          "teams:provision",
+                          "teams:read",
+                          "teams:manage",
+                          "teams:purge",
+                          "teams:keys",
+                          "esps:read",
+                          "esps:manage",
+                          "grants:manage",
+                          "usage:read"
+                        ]
+                      }
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "lastUsedAt": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "revokedAt": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "createdAt": {
+                      "type": "string"
+                    },
+                    "managedByConfiguration": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "keyId",
+                    "name",
+                    "keyPrefix",
+                    "scopes",
+                    "expiresAt",
+                    "lastUsedAt",
+                    "revokedAt",
+                    "createdAt",
+                    "managedByConfiguration"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`credential_ambiguous`: the request sent more than one credential (for example an API key and a bearer token). Send exactly one."
+          },
+          "402": {
+            "description": "402",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "409",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userAccessToken": []
+          },
+          {
+            "dashboardSession": []
+          },
+          {
+            "dashboardSecureSession": []
+          },
+          {
+            "dashboardHostSession": []
+          }
+        ]
+      },
       "delete": {
         "description": "**Authentication:** Requires a user OAuth access token or a dashboard session cookie.",
         "summary": "Revoke an organization API key",
@@ -37144,7 +37378,7 @@
         ]
       },
       "delete": {
-        "description": "**Authentication:** Requires a scoped organization API key sent as a Bearer token.",
+        "description": "Requires `teams:manage`. Stops sending and keeps the team's data. To delete the data, use `POST /provisioning/teams/{teamId}/purge`.\n\n**Authentication:** Requires a scoped organization API key sent as a Bearer token.",
         "summary": "Archive a provisioned team",
         "tags": [
           "Teams"
@@ -37808,6 +38042,289 @@
           },
           "409": {
             "description": "409",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "organizationApiKey": []
+          }
+        ]
+      }
+    },
+    "/provisioning/teams/{teamId}/purge": {
+      "post": {
+        "description": "Requires `teams:purge`. Irreversible, and works on active, suspended and archived teams. The team stops sending and every other route answers 404 for it at once; its data is then deleted in the background, starting two minutes later. Returns 202 while that runs and 200 once it is done, so repeating the call is safe and also reports progress. 404 `team_not_found`: no such team in this organization. 409 `external_id_mismatch`: `externalId` is not this team's. 409 `team_not_provisioned`: the team was not created through provisioning. The external ID is free again right away; provisioning it creates a new, empty team.\n\n**Authentication:** Requires a scoped organization API key sent as a Bearer token.",
+        "summary": "Permanently delete a provisioned team and its data",
+        "tags": [
+          "Teams"
+        ],
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "externalId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The external ID the team was provisioned with. Must match, so a wrong team ID can't delete another tenant."
+                  }
+                },
+                "required": [
+                  "externalId"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "teamId": {
+                      "type": "string"
+                    },
+                    "externalId": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "in_progress",
+                        "completed"
+                      ]
+                    },
+                    "requestedAt": {
+                      "type": "string"
+                    },
+                    "completedAt": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "teamId",
+                    "externalId",
+                    "status",
+                    "requestedAt",
+                    "completedAt"
+                  ]
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "202",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "teamId": {
+                      "type": "string"
+                    },
+                    "externalId": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "in_progress",
+                        "completed"
+                      ]
+                    },
+                    "requestedAt": {
+                      "type": "string"
+                    },
+                    "completedAt": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "teamId",
+                    "externalId",
+                    "status",
+                    "requestedAt",
+                    "completedAt"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`credential_ambiguous`: the request sent more than one credential (for example an API key and a bearer token). Send exactly one."
+          },
+          "403": {
+            "description": "403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "409",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "organizationApiKey": []
+          }
+        ]
+      },
+      "get": {
+        "description": "Requires `teams:purge`. `status` is `in_progress` until everything is deleted, then `completed`; it stays readable afterwards. 404 `team_purge_not_found` when no deletion was requested, which does not mean the team is gone.\n\n**Authentication:** Requires a scoped organization API key sent as a Bearer token.",
+        "summary": "Check a provisioned team's deletion",
+        "tags": [
+          "Teams"
+        ],
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "teamId": {
+                      "type": "string"
+                    },
+                    "externalId": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "in_progress",
+                        "completed"
+                      ]
+                    },
+                    "requestedAt": {
+                      "type": "string"
+                    },
+                    "completedAt": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "teamId",
+                    "externalId",
+                    "status",
+                    "requestedAt",
+                    "completedAt"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`credential_ambiguous`: the request sent more than one credential (for example an API key and a bearer token). Send exactly one."
+          },
+          "403": {
+            "description": "403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "404",
             "content": {
               "application/json": {
                 "schema": {

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { configuredOrganizationKeys } from "./apikey/configured-keys";
 import { registerConfiguredOrganizationApiKey } from "./apikey/queries";
 import { db } from "./db/client";
 import { user } from "./db/schema";
@@ -22,34 +23,7 @@ import { findUserByEmail } from "./user/queries";
  */
 export async function createInitialOrganizationOwnerIfMissing(): Promise<void> {
   const email = process.env.BOOTSTRAP_ORGANIZATION_OWNER_EMAIL;
-  const configuredKeys = [
-    {
-      secret: process.env.BOOTSTRAP_DELIVERY_SETUP_API_KEY?.trim(),
-      name: "[Auto-generated] Delivery Setup",
-      scopes: [
-        "organization:read",
-        "esps:read",
-        "esps:manage",
-        "delivery:read",
-        "delivery:manage",
-      ],
-    },
-    {
-      secret: process.env.BOOTSTRAP_TEAM_PROVISIONING_API_KEY?.trim(),
-      name: "[Auto-generated] Team Provisioning",
-      scopes: [
-        "organization:read",
-        "teams:provision",
-        "teams:read",
-        "teams:manage",
-        "teams:keys",
-        "usage:read",
-      ],
-    },
-  ].flatMap((key) => {
-    const secret = key.secret?.trim();
-    return secret ? [{ ...key, secret }] : [];
-  });
+  const configuredKeys = configuredOrganizationKeys();
 
   if (!email) {
     if (configuredKeys.length > 0) {

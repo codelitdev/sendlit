@@ -22,7 +22,7 @@
 
 SendLit is built on the [CodeLit Platform](https://github.com/codelitdev/platform) (`~/dev/proj/platform`) and follows its conventions. Prefer a Platform package over SendLit code for shared infrastructure.
 
-- Bun 1.4.1 is the package manager, runtime and test runner. Use `bun --filter <package> <script>` for one workspace. The API runs its TypeScript directly with `bun`; there is no emit step.
+- Bun 1.5.0 is the package manager, runtime and test runner. Use `bun --filter <package> <script>` for one workspace. The API runs its TypeScript directly with `bun`; there is no emit step.
 - Lint and format with Biome (`bun run lint`, `bun run format`). Tests use `bun test --parallel`; mock modules with `mock.module()` before loading the code under test with `await import()`. Shared helpers live in `@sendlit/test-utils`.
 - `@codelitdev/*` packages all release under one version. Bump every one of them together, keep exact pins, and keep other dependencies at the versions in platform-cli's preset (`bunx @codelitdev/platform-cli@<version> doctor` must report no issues). Then run `bunx @codelitdev/platform-cli@<version> sync` on a clean tree to update the managed files listed in `.codelit-platform.json`. Never edit a managed file by hand.
 - Request auth accepts exactly one credential (session cookie, `Authorization: Bearer`, or an API key in `X-API-Key`/`x-sendlit-apikey`); more than one is `credential_ambiguous`. Telemetry goes through `src/observability`, never a PostHog client directly.

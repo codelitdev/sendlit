@@ -86,6 +86,24 @@ organization audit activity, and makes the team appear in the sidebar switcher.
 Organization members and organization API keys cannot enter a team. Archived
 teams cannot be entered.
 
+## Edit an organization API key
+
+An owner can rename a key or change its scopes from **Organizations → Keys →
+Edit**. The secret stays the same, so integrations keep working, and the change
+applies from the key's next request.
+
+- **Adding a scope** gives it to every copy of the key. If the key may have
+  leaked, revoke it and create a new one instead. Adding scopes needs a plan
+  that includes organization API keys.
+- **Removing a scope** works on every plan. Requests that need it start
+  failing with a `403`.
+- **Expired and revoked keys** can't be edited.
+- **Keys set through `BOOTSTRAP_*` settings** can't be edited on a self-hosted
+  install, because SendLit resets their scopes each time it starts.
+
+Each change is recorded in organization audit activity. An organization API key
+can't edit keys, including itself.
+
 ## Mail activity and team health
 
 The **Mail activity** card on **Organizations → Activity** shows organization
@@ -105,7 +123,9 @@ Each team also shows:
 Recipients, subjects, and email bodies are not shown.
 
 > A team that is archived is removed from normal team switching and cannot
-> send. Its operational history is retained.
+> send. Its operational history is retained. A platform can
+> [delete a team it provisioned for good](/docs/developers/provisioning#delete-a-team-for-good)
+> through the API.
 
 ## Shared mailboxes
 
@@ -217,7 +237,8 @@ guide:
 2. Add, test, and activate a shared mailbox.
 3. Set the default-delivery policy and any quotas.
 4. Create a runtime organization API key with `organization:read`,
-   `teams:provision`, `teams:read`, `teams:manage`, `teams:keys`, and `usage:read`. Store it in your platform’s server-side
+   `teams:provision`, `teams:read`, `teams:manage`, `teams:keys`, and `usage:read`. Add
+   `teams:purge` if your backend also deletes customers for good. Store it in your platform’s server-side
    secret manager and do not include delivery-administration scopes.
 5. On each customer signup, your backend calls `POST /provisioning/teams` with
    `Authorization: Bearer <organization key>`, a stable `externalId`, and the

@@ -1,5 +1,19 @@
 # @sendlit/email-blocks
 
+## 0.9.0
+
+### Minor Changes
+
+- f38d115: `ContactFilterBuilder` takes `tagOptions`, the team's tags, which turns the tag filter's text box, built-in or from `filterDefinitions`, into a searchable list, so nobody has to type an exact tag from memory. Other custom filters can use the same list with `valueInput.type: "search"`.
+
+## 0.8.1
+
+### Patch Changes
+
+- Updated dependencies [4bc6404]
+- Updated dependencies [3e0db72]
+  - @sendlit/email-editor@0.3.2
+
 ## 0.8.0
 
 ### Minor Changes

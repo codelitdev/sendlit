@@ -1302,6 +1302,7 @@ export interface OrganizationApiKey {
   lastUsedAt: string | null;
   revokedAt: string | null;
   createdAt: string;
+  managedByConfiguration: boolean;
 }
 
 export interface CreatedOrganizationApiKey extends OrganizationApiKey {
@@ -1310,9 +1311,12 @@ export interface CreatedOrganizationApiKey extends OrganizationApiKey {
 
 export type OrganizationApiKeyScope =
   | "organization:read"
+  | "delivery:read"
+  | "delivery:manage"
   | "teams:provision"
   | "teams:read"
   | "teams:manage"
+  | "teams:purge"
   | "teams:keys"
   | "esps:read"
   | "esps:manage"
@@ -1779,6 +1783,17 @@ export function createOrganizationKey(
   return organizationRequest<CreatedOrganizationApiKey>(
     `/organizations/${organizationId}/keys`,
     { method: "POST", body: JSON.stringify(input) },
+  );
+}
+
+export function updateOrganizationKey(
+  organizationId: string,
+  keyId: string,
+  input: { name?: string; scopes?: OrganizationApiKeyScope[] },
+) {
+  return organizationRequest<OrganizationApiKey>(
+    `/organizations/${organizationId}/keys/${keyId}`,
+    { method: "PATCH", body: JSON.stringify(input) },
   );
 }
 

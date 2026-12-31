@@ -1,5 +1,11 @@
 # sendlit
 
+## 0.12.0
+
+### Minor Changes
+
+- 6499e40: `provisioning.purgeTeam(teamId, { externalId })` permanently deletes a provisioned team and its data in the background, and `provisioning.getTeamPurge(teamId)` says when it is done. Needs an organization key with the new `teams:purge` scope.
+
 ## 0.11.0
 
 ### Minor Changes

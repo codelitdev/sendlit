@@ -7,6 +7,7 @@ export type {
   ContactFilterDefinition,
   ContactFilterOption,
   ContactFilterSegment,
+  ContactFilterTagOption,
   ContactFilterValueInput,
 } from "./contact-filter-builder";
 export { ContactFilterBuilder } from "./contact-filter-builder";

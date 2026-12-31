@@ -307,6 +307,7 @@ export const mcpParityManifest: readonly McpParityManifestEntry[] = [
   restOnly("organizations.revokeSendingDomain", ORGANIZATION_ADMIN),
   restOnly("organizations.listKeys", ORGANIZATION_KEYS),
   restOnly("organizations.createKey", ORGANIZATION_KEYS),
+  restOnly("organizations.updateKey", ORGANIZATION_KEYS),
   restOnly("organizations.revokeKey", ORGANIZATION_KEYS),
 
   // Team delivery-source selection
@@ -323,6 +324,8 @@ export const mcpParityManifest: readonly McpParityManifestEntry[] = [
   restOnly("provisioning.suspendTeam", PROVISIONING),
   restOnly("provisioning.resumeTeam", PROVISIONING),
   restOnly("provisioning.archiveTeam", PROVISIONING),
+  restOnly("provisioning.purgeTeam", PROVISIONING),
+  restOnly("provisioning.getTeamPurge", PROVISIONING),
   restOnly("provisioning.getTeamUsage", PROVISIONING),
   restOnly("provisioning.getTeamSendingDomain", PROVISIONING),
   restOnly("provisioning.setTeamSendingDomain", PROVISIONING),

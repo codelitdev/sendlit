@@ -44,6 +44,7 @@ const mocks = {
   navigateTo: mock(),
   createOrganizationKey: mock(),
   revokeOrganizationKey: mock(),
+  updateOrganizationKey: mock(),
   getOrganizationIdFromCookie: mock(),
   selectOrganizationContext: mock(),
   notifyTeamsChanged: mock(),
@@ -112,6 +113,7 @@ mock.module("@/lib/api", () => ({
   deleteOrganization: mocks.deleteOrganization,
   createOrganizationKey: mocks.createOrganizationKey,
   revokeOrganizationKey: mocks.revokeOrganizationKey,
+  updateOrganizationKey: mocks.updateOrganizationKey,
   createOrganization: mocks.createOrganization,
   updateOrganization: mock(),
   addOrganizationMember: mock(),
@@ -192,6 +194,7 @@ const activeKey = {
   lastUsedAt: null,
   revokedAt: null,
   createdAt: "2026-08-01T00:00:00.000Z",
+  managedByConfiguration: false,
 };
 
 const usageWindow = {
@@ -316,6 +319,44 @@ describe("organization API keys", () => {
       expect(mocks.listOrganizationKeys).toHaveBeenCalledTimes(2);
     });
     expect(screen.queryByDisplayValue("sl_org_live_secret_once")).toBeNull();
+  });
+
+  it("edits a key's scopes and warns before widening it", async () => {
+    mocks.updateOrganizationKey.mockResolvedValue(activeKey);
+    renderPage();
+    await openTab("Keys");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Edit CourseLit production" }),
+    );
+    const save = screen.getByRole("button", { name: "Save changes" });
+    expect(save.hasAttribute("disabled")).toBe(true);
+    expect(screen.queryByText(/Every copy of this key/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Read teams" }));
+    expect(screen.getByText(/Every copy of this key/).textContent).toContain(
+      "read teams",
+    );
+    fireEvent.click(save);
+
+    await waitFor(() => {
+      expect(mocks.updateOrganizationKey).toHaveBeenCalledWith("org_1", "oak_1", {
+        scopes: ["organization:read", "teams:read"],
+      });
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(mocks.listOrganizationKeys).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("offers no edit for a key set in the server's configuration", async () => {
+    mocks.listOrganizationKeys.mockResolvedValue({
+      items: [{ ...activeKey, managedByConfiguration: true }],
+    });
+    renderPage();
+    await openTab("Keys");
+    expect(await screen.findByRole("button", { name: "Revoke" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Edit/ })).toBeNull();
   });
 
   it("hides a key after it is revoked", async () => {

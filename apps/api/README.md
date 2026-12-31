@@ -185,7 +185,8 @@ Use separate keys: the short-lived delivery setup key has
 `organization:read`, `esps:read`, `esps:manage`, `delivery:read`, and
 `delivery:manage`; the runtime team provisioning key has only
 `organization:read`, `teams:provision`, `teams:read`,
-`teams:manage`, `teams:keys`, and `usage:read`. `delivery:manage`
+`teams:manage`, `teams:keys`, `teams:purge` (delete a provisioned team for
+good), and `usage:read`. `delivery:manage`
 also authorizes quota and team-delivery policy fields, so revoke it after
 one-time setup if it is no longer needed. Compose passes both keys only to
 `init` and clears them from the long-running API and web containers. Configure
@@ -254,7 +255,7 @@ credentials (`POST /settings/esps/connect`, `PUT .../:espId/key`,
 `POST .../:espId/setup`; the same three under `/organizations/:id/esps`).
 SendLit then derives the SMTP login itself and sets up the domain, bounce domain
 and SNS bounce notifications (`src/settings/esp/connect.ts`). See
-[ADR 0016](../../docs/decisions/0016-connect-esps-with-api-keys.md).
+[ADR 0017](../../docs/decisions/0017-connect-esps-with-api-keys.md).
 
 Deleting an ESP never deletes delivery history. `DELETE /settings/esps/:espId`
 (and MCP `delete_esp`) answers `409` with a reason code when the ESP can't go:

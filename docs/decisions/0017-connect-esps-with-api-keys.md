@@ -1,4 +1,4 @@
-# 0016: Connect ESPs with an API key
+# 0017: Connect ESPs with an API key
 
 - Status: accepted
 - Date: 2026-12-27

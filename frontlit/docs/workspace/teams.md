@@ -34,7 +34,8 @@ provisioning.
 Manage keys from the Teams page or through the Teams API. Keys are team-scoped and shown in full only once when created. Store the secret immediately; if it is lost or exposed, revoke it and create a replacement.
 
 For multi-tenant provisioning, use an organization API key with
-`organization:read`, `teams:provision`, `teams:read`, `teams:manage`, `teams:keys`, and `usage:read`. It is sent as a
+`organization:read`, `teams:provision`, `teams:read`, `teams:manage`, `teams:keys`, and `usage:read`, plus `teams:purge` to delete
+teams for good. It is sent as a
 Bearer token to the provisioning API; the old shared provisioning secret is
 not used. See [Headless organization setup](/docs/developers/headless-provisioning)
 for the complete setup and key handoff.

@@ -1,7 +1,7 @@
 import { and, asc, count, eq, gt, inArray, sql } from "drizzle-orm";
 import { BOUNCED, COMPLAINED } from "../billing/reputation";
 import { db } from "../db/client";
-import { outboundMessages, teams } from "../db/schema";
+import { outboundMessages, teamPurges, teams } from "../db/schema";
 import { getTeamsQuotaUsage } from "../delivery/quota";
 import { getTeamsHealth } from "../delivery/team-health";
 
@@ -43,8 +43,10 @@ export async function getOrganizationMailActivity(
       name: teams.name,
       status: teams.status,
       externalId: teams.externalId,
+      purged: sql<boolean>`${teamPurges.id} IS NOT NULL`,
     })
     .from(teams)
+    .leftJoin(teamPurges, eq(teamPurges.teamId, teams.id))
     .where(eq(teams.organizationId, organizationId))
     .orderBy(asc(teams.name));
 
@@ -85,7 +87,14 @@ export async function getOrganizationMailActivity(
     for (const key of MAIL_COUNT_KEYS) mail[key] = Number(row[key]);
   }
 
-  const teamRows = orgTeams.map((team) => ({
+  const totals = emptyCounts();
+  for (const mail of mailByTeam.values()) {
+    for (const key of MAIL_COUNT_KEYS) totals[key] += mail[key];
+  }
+
+  // A purged team's sends stay in the totals, but the team is no longer listed.
+  const listed = orgTeams.filter((team) => !team.purged);
+  const teamRows = listed.map((team) => ({
     teamId: team.teamId,
     name: team.name,
     status: team.status as "active" | "sending_suspended" | "archived",
@@ -97,11 +106,6 @@ export async function getOrganizationMailActivity(
       return usage ? { day: iso(usage.day), month: iso(usage.month) } : null;
     })(),
   }));
-
-  const totals = emptyCounts();
-  for (const row of teamRows) {
-    for (const key of MAIL_COUNT_KEYS) totals[key] += row.mail[key];
-  }
 
   return { rangeDays, totals, teams: teamRows };
 }

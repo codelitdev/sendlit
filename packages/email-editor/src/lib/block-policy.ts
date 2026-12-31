@@ -3,7 +3,7 @@ import type {
   BlockComponent,
   BlockRegistry,
 } from "../types/block-registry";
-import type { EmailBlock } from "../types/email-editor";
+import type { EmailBlock, EmailStyle } from "../types/email-editor";
 
 export const DEFAULT_BLOCK_CAPABILITIES: BlockCapabilities = {
   insertable: true,
@@ -26,8 +26,9 @@ export function getBlockCapabilities(
 export function getDefaultBlockSettings(
   blockType: string,
   blockRegistry: BlockRegistry,
+  style?: EmailStyle,
 ): Record<string, any> {
-  return blockRegistry[blockType]?.defaultSettings?.() ?? {};
+  return blockRegistry[blockType]?.defaultSettings?.(style) ?? {};
 }
 
 export function getInsertableBlocks(blockRegistry: BlockRegistry): BlockComponent[] {

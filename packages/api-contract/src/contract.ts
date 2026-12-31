@@ -122,6 +122,7 @@ import {
   organizationMemberSchema,
   organizationSchema,
   organizationUsageSchema,
+  updateOrganizationApiKeyBodySchema,
   updateOrganizationBodySchema,
   updateOrganizationMemberBodySchema,
 } from "./schemas/organizations";
@@ -181,7 +182,9 @@ import {
   provisionedTeamUsageSchema,
   provisionTeamBodySchema,
   provisionTeamResponseSchema,
+  purgeTeamBodySchema,
   renameTeamBodySchema,
+  teamPurgeSchema,
   teamSchema,
   updateProvisionedTeamBodySchema,
 } from "./schemas/teams";
@@ -262,7 +265,7 @@ const contactsContract = c.router(
       },
       summary: "Import contacts",
       description:
-        "Creates or updates up to 1000 contacts per request, matched by email. A status can only get stricter (subscribed < unsubscribed < bounced < complained): an import never re-subscribes an unsubscribed or suppressed contact, and bounced or complained rows are imported unsubscribed and added to the suppression list. Paused contacts stay subscribed with the `paused` tag. Tags and custom fields are merged into existing contacts, and an earlier createdAt replaces a later one. Imports don't trigger sequences. Subscribed contacts over the plan's limit are skipped with `plan_limit_reached`. When any row would be imported subscribed, `consentConfirmed: true` is required (400 `consent_confirmation_required` otherwise): you confirm these people agreed to receive marketing email from you. Each imported contact gets a consent event with the returned `importId`, the confirmation, who imported, and the row's `optedInAt` as a claimed time.",
+        "Creates or updates up to 1000 contacts per request, matched by email (request body up to 4 MB, otherwise 413 `payload_too_large`). A status can only get stricter (subscribed < unsubscribed < bounced < complained): an import never re-subscribes an unsubscribed or suppressed contact, and bounced or complained rows are imported unsubscribed and added to the suppression list. Paused contacts stay subscribed with the `paused` tag. Tags and custom fields are merged into existing contacts, and an earlier createdAt replaces a later one. Imports don't trigger sequences. Subscribed contacts over the plan's limit are skipped with `plan_limit_reached`. When any row would be imported subscribed, `consentConfirmed: true` is required (400 `consent_confirmation_required` otherwise): you confirm these people agreed to receive marketing email from you. Each imported contact gets a consent event with the returned `importId`, the confirmation, who imported, and the row's `optedInAt` as a claimed time.",
     },
     export: {
       method: "GET",
@@ -1525,6 +1528,31 @@ const provisioningContract = c.router(
       path: "/provisioning/teams/:teamId",
       responses: { 204: c.noBody(), 403: errorSchema, 404: errorSchema },
       summary: "Archive a provisioned team",
+      description:
+        "Requires `teams:manage`. Stops sending and keeps the team's data. To delete the data, use `POST /provisioning/teams/{teamId}/purge`.",
+    },
+    purgeTeam: {
+      method: "POST",
+      path: "/provisioning/teams/:teamId/purge",
+      body: purgeTeamBodySchema,
+      responses: {
+        200: teamPurgeSchema,
+        202: teamPurgeSchema,
+        403: errorSchema,
+        404: errorSchema,
+        409: errorSchema,
+      },
+      summary: "Permanently delete a provisioned team and its data",
+      description:
+        "Requires `teams:purge`. Irreversible, and works on active, suspended and archived teams. The team stops sending and every other route answers 404 for it at once; its data is then deleted in the background, starting two minutes later. Returns 202 while that runs and 200 once it is done, so repeating the call is safe and also reports progress. 404 `team_not_found`: no such team in this organization. 409 `external_id_mismatch`: `externalId` is not this team's. 409 `team_not_provisioned`: the team was not created through provisioning. The external ID is free again right away; provisioning it creates a new, empty team.",
+    },
+    getTeamPurge: {
+      method: "GET",
+      path: "/provisioning/teams/:teamId/purge",
+      responses: { 200: teamPurgeSchema, 403: errorSchema, 404: errorSchema },
+      summary: "Check a provisioned team's deletion",
+      description:
+        "Requires `teams:purge`. `status` is `in_progress` until everything is deleted, then `completed`; it stays readable afterwards. 404 `team_purge_not_found` when no deletion was requested, which does not mean the team is gone.",
     },
     getTeamSendingDomain: {
       method: "GET",
@@ -1757,6 +1785,21 @@ const organizationsContract = c.router(
         404: errorSchema,
       },
       summary: "Create an organization API key",
+    },
+    updateKey: {
+      method: "PATCH",
+      path: "/organizations/:organizationId/keys/:keyId",
+      body: updateOrganizationApiKeyBodySchema,
+      responses: {
+        200: organizationApiKeySchema,
+        402: errorSchema,
+        403: errorSchema,
+        404: errorSchema,
+        409: errorSchema,
+      },
+      summary: "Rename an organization API key or change its scopes",
+      description:
+        "Owners only. The secret stays the same and `scopes` replaces the whole list, from the key's next request. Added scopes apply to every copy of the key, so revoke a key that may have leaked instead of editing it. Adding scopes needs a plan with organization API keys; removing them does not. 404 `key_not_found`: no such key, or it was revoked. 409 `key_expired`: an expired key can't be edited. 409 `key_managed_by_configuration`: the key is registered from a `BOOTSTRAP_*` setting, which owns its name and scopes.",
     },
     revokeKey: {
       method: "DELETE",

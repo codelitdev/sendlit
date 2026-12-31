@@ -1,10 +1,12 @@
 import { contract } from "@sendlit/api-contract";
 import { createExpressEndpoints, initServer } from "@ts-rest/express";
 import { Router } from "express";
+import { isConfiguredOrganizationKey } from "../apikey/configured-keys";
 import {
   createOrganizationApiKey,
   getOrganizationApiKeys,
   revokeOrganizationApiKey,
+  updateOrganizationApiKey,
 } from "../apikey/queries";
 import { requireAuth } from "../auth/middleware";
 import {
@@ -211,6 +213,7 @@ function serializeOrganizationKey(
       | "teams:provision"
       | "teams:read"
       | "teams:manage"
+      | "teams:purge"
       | "teams:keys"
       | "esps:read"
       | "esps:manage"
@@ -221,6 +224,7 @@ function serializeOrganizationKey(
     lastUsedAt: key.lastUsedAt?.toISOString() ?? null,
     revokedAt: key.revokedAt?.toISOString() ?? null,
     createdAt: key.createdAt.toISOString(),
+    managedByConfiguration: isConfiguredOrganizationKey(key),
   };
 }
 
@@ -944,6 +948,53 @@ const impl = s.router(contract.organizations, {
       status: 201,
       body: { ...serializeOrganizationKey(apiKey), key: secret },
     };
+  },
+  updateKey: async ({ req, params, body }) => {
+    const authorization = await resolveAuthorization(req, params.organizationId);
+    if (!authorization) {
+      return { status: 404, body: { error: "organization_not_found" } };
+    }
+    if (!hasRole(authorization, ["owner"])) {
+      return {
+        status: 403,
+        body: { error: "organization_owner_required" },
+      };
+    }
+    // Adding scopes needs the plan that creating a key does. Removing them
+    // never does, so a downgraded organization can still tighten its keys.
+    let gate: ReturnType<typeof planGateHttp> = null;
+    try {
+      assertCapability(
+        await getOrganizationEntitlements(authorization.organization.id),
+        "organization_api_keys",
+      );
+    } catch (error) {
+      gate = planGateHttp(error);
+      if (!gate) throw error;
+    }
+    const result = await updateOrganizationApiKey(
+      authorization.organization.id,
+      params.keyId,
+      body,
+      { mayAddScopes: gate === null, actorUserId: (req as any).userId },
+    );
+    switch (result.status) {
+      case "not_found":
+        return { status: 404, body: { error: "key_not_found" } };
+      case "expired":
+        return { status: 409, body: { error: "key_expired" } };
+      case "configured":
+        return { status: 409, body: { error: "key_managed_by_configuration" } };
+      case "scopes_not_allowed":
+        return gate as any;
+      case "updated":
+        captureEvent({
+          event: "organization_key_updated",
+          source: "organizations.keys.update",
+          properties: { organization_id: authorization.organization.id },
+        });
+    }
+    return { status: 200, body: serializeOrganizationKey(result.apiKey) };
   },
   revokeKey: async ({ req, params }) => {
     const authorization = await resolveAuthorization(req, params.organizationId);

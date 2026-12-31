@@ -1,11 +1,14 @@
 name: Code Quality
+# A branch is checked once it has a pull request, and again after merging.
 on:
     pull_request:
     push:
-        branches:
-            - "**"
-        tags-ignore:
-            - "*"
+        branches: [main]
+
+# A new push to a pull request cancels the run for the commit it replaces.
+concurrency:
+    group: ${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
     contents: read
@@ -17,7 +20,7 @@ jobs:
             - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
             - uses: oven-sh/setup-bun@v2
               with:
-                  bun-version: 1.4.1
+                  bun-version: 1.5.0
             - run: bun install --frozen-lockfile
             - run: bun run lint
             - run: bun run format:check

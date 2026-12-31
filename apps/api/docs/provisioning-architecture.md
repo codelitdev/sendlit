@@ -113,11 +113,16 @@ addressable through that key.
 | `POST /provisioning/teams/:teamId/suspend` | `teams:manage`    | Stop new sends                                                    |
 | `POST /provisioning/teams/:teamId/resume`  | `teams:manage`    | Resume new sends                                                  |
 | `DELETE /provisioning/teams/:teamId`       | `teams:manage`    | Soft-archive the team                                             |
+| `POST /provisioning/teams/:teamId/purge`   | `teams:purge`     | Delete the team and its data for good, in the background          |
+| `GET /provisioning/teams/:teamId/purge`    | `teams:purge`     | Read how a purge is going                                         |
 | `GET /provisioning/teams/:teamId/usage`    | `usage:read`      | Read daily and monthly quota windows                              |
 
-Provision, update, key rotation, suspension, resumption, and archival are
+Provision, update, key rotation, suspension, resumption, archival, and purging are
 written to the organization audit log. The `/provisioning` router is currently
 rate-limited to 30 requests per minute per source IP.
+
+What a purge erases, what it keeps and how it runs is in
+[ADR 0016](../../../docs/decisions/0016-purge-provisioned-teams.md).
 
 ## FrontLit integration
 

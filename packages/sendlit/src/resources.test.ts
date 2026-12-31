@@ -494,6 +494,20 @@ const cases: Case[] = [
     { method: "DELETE", path: "/provisioning/teams/team_1" },
   ],
   [
+    "provisioning.purgeTeam",
+    (s) => s.provisioning.purgeTeam("team_1", { externalId: "school_1" }),
+    {
+      method: "POST",
+      path: "/provisioning/teams/team_1/purge",
+      body: { externalId: "school_1" },
+    },
+  ],
+  [
+    "provisioning.getTeamPurge",
+    (s) => s.provisioning.getTeamPurge("team_1"),
+    { method: "GET", path: "/provisioning/teams/team_1/purge" },
+  ],
+  [
     "provisioning.getTeamUsage",
     (s) => s.provisioning.getTeamUsage("team_1"),
     { method: "GET", path: "/provisioning/teams/team_1/usage" },

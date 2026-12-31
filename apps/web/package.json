@@ -9,7 +9,7 @@
     "build": "next build",
     "start": "next start",
     "test": "bun test --parallel --timeout 20000 app components lib",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "bun check"
   },
   "dependencies": {
     "@codelitdev/design-system": "0.22.0",
