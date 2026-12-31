@@ -1,11 +1,7 @@
-import { existsSync } from "node:fs";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import logger from "../services/log.js";
 import { db, pool } from "./client.js";
-
-const migrationsFolder =
-  process.env.MIGRATIONS_FOLDER ||
-  (existsSync("apps/api/drizzle") ? "apps/api/drizzle" : "drizzle");
+import { migrationsFolder } from "./migrations-folder.js";
 
 migrate(db, { migrationsFolder })
   .then(async () => {

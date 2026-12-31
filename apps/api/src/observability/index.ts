@@ -13,6 +13,14 @@ export function getTeamId(teamId?: unknown) {
   return normalized || SYSTEM_TEAM_ID;
 }
 
+/** The driver's code for a failed query (`42P01` is a missing table, `23505` a
+ * duplicate). Drizzle wraps the driver error, so its own message only repeats
+ * the SQL. */
+export function databaseErrorCode(error: unknown): string | undefined {
+  const cause = (error as { cause?: { code?: unknown } } | null)?.cause;
+  return typeof cause?.code === "string" ? cause.code : undefined;
+}
+
 export function captureError({
   error,
   source,
@@ -27,12 +35,17 @@ export function captureError({
   context?: Record<string, unknown>;
 }) {
   const subjectId = getTeamId(teamId);
+  const errorCode = databaseErrorCode(error);
   observability.captureException({
     error,
     source,
     subjectId,
     severity,
-    context: { ...context, team_id: subjectId },
+    context: {
+      ...(errorCode ? { error_code: errorCode } : {}),
+      ...context,
+      team_id: subjectId,
+    },
   });
 }
 
