@@ -14,6 +14,28 @@ Every visible string (button/heading/dialog text, aria-labels, the default
 delete-segment confirmation copy (`deleteSegmentDescription`, a function of
 the segment being deleted).
 
+## Searchable tags
+
+Pass the team's tags as `tagOptions` to replace the tag filter's text box
+with a searchable list. Typing `imported` narrows it to every tag containing that
+text, so nobody has to know the exact name.
+Each filter holds one tag; add another filter to match several. `GET /tags` returns the shape
+`tagOptions` takes, contact counts included.
+
+```tsx
+<ContactFilterBuilder value={filter} onChange={setFilter} tagOptions={tags} />
+```
+
+Pass `[]` while the tags load.
+
+This also works with your own `filterDefinitions`: a `tag` definition with a text
+input becomes the searchable list and keeps your label, conditions and placeholder.
+To reword the list's messages, set `emptyLabel` and `moreLabel` on its `valueInput`.
+A `tag` definition with any other input type is left as it is.
+
+To get the same list for another filter, use
+`valueInput: { type: "search", options }` in its definition.
+
 ## Usage
 
 A complete example:
