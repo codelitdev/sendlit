@@ -2,7 +2,7 @@
 # output is JavaScript, the same for every target, and emulating arm64 on an
 # x86 builder (or the reverse) is several times slower. The API bundle has no
 # native modules; only the runtime stages below are the target platform.
-FROM --platform=$BUILDPLATFORM oven/bun:1.4.1 AS builder
+FROM --platform=$BUILDPLATFORM oven/bun:1.5.0 AS builder
 WORKDIR /app
 
 COPY package.json bun.lock ./
@@ -28,7 +28,7 @@ RUN bun apps/api/scripts/build.ts /out
 # shell and CA certificates. Keep this stage and the first COPYs of the runner
 # identical in apps/api/Dockerfile and apps/web/Dockerfile: the two images then
 # share those layers, so a host running both pulls and stores them once.
-FROM oven/bun:1.4.1-alpine AS rootfs
+FROM oven/bun:1.5.0-alpine AS rootfs
 RUN apk add --no-cache --initdb --root /rootfs \
         --keys-dir /etc/apk/keys --repositories-file /etc/apk/repositories \
         alpine-baselayout alpine-release busybox-binsh ca-certificates-bundle libstdc++ \

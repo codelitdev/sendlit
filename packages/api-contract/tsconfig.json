@@ -4,13 +4,13 @@
     "outDir": "./dist",
     "lib": ["es2020"],
     "strict": true,
+    "types": ["bun"],
     "module": "esnext",
     "moduleResolution": "bundler",
     "target": "es2017",
     "skipLibCheck": true,
-    "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"]
+      "@/*": ["./src/*"]
     },
     "allowSyntheticDefaultImports": true
   },

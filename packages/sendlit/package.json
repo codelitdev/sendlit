@@ -50,7 +50,7 @@
     "build": "tsup && node -e \"require('fs').copyFileSync('dist/index.d.ts', 'dist/index.d.mts')\"",
     "prepublishOnly": "bun run build",
     "dev": "tsup --watch",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "bun check"
   },
   "dependencies": {
     "@ts-rest/core": "3.52.1",
