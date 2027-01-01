@@ -3,7 +3,6 @@
 import {
   Archive,
   CheckCircle2,
-  Copy,
   Mail,
   Pencil,
   Plus,
@@ -18,6 +17,7 @@ import { useEffect, useState } from "react";
 import { AiAssistantSettings } from "@/components/dashboard/ai-assistant-settings";
 import { Banner } from "@/components/dashboard/banner";
 import { useSetBreadcrumb } from "@/components/dashboard/breadcrumb-context";
+import { CopyButton } from "@/components/dashboard/copy-button";
 import { DeleteConfirmationDialog } from "@/components/dashboard/delete-confirmation-dialog";
 import { DomainAuthenticationDialog } from "@/components/dashboard/domain-authentication-dialog";
 import { EspConfigurationDialog } from "@/components/dashboard/esp-configuration-dialog";
@@ -458,15 +458,12 @@ export default function SettingsPage() {
                   </p>
                   <div className="flex items-center gap-2 rounded-md bg-background p-2 font-mono text-xs">
                     <span className="min-w-0 flex-1 truncate">{createdApiKey}</span>
-                    <Button
-                      type="button"
-                      size="sm"
+                    <CopyButton
+                      value={createdApiKey}
+                      label="Copy API key"
                       variant="outline"
-                      onClick={() => navigator.clipboard.writeText(createdApiKey)}
-                    >
-                      <Copy className="size-3" />
-                      Copy
-                    </Button>
+                      showText
+                    />
                   </div>
                 </div>
               </Banner>
@@ -528,16 +525,10 @@ export default function SettingsPage() {
                             <TableCell>
                               <span className="inline-flex items-center gap-1.5 font-mono text-xs text-muted-foreground">
                                 {key.keyPrefix}
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    navigator.clipboard.writeText(key.keyPrefix)
-                                  }
-                                  className="rounded p-0.5 text-foreground hover:bg-muted"
-                                  aria-label={`Copy ${key.name} key prefix`}
-                                >
-                                  <Copy className="size-3" />
-                                </button>
+                                <CopyButton
+                                  value={key.keyPrefix}
+                                  label={`Copy ${key.name} key prefix`}
+                                />
                               </span>
                             </TableCell>
                             <TableCell className="text-muted-foreground">

@@ -10,7 +10,7 @@ import {
 import { ChevronDown, Zap } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Banner } from "@/components/dashboard/banner";
-import { CopyButton } from "@/components/dashboard/event-definition-dialog";
+import { CopyButton } from "@/components/dashboard/copy-button";
 import { Loading } from "@/components/dashboard/loading";
 import { SendTestEventDialog } from "@/components/dashboard/send-test-event-dialog";
 import { Button } from "@/components/ui/codelit/button";

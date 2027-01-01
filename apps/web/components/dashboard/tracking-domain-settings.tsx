@@ -2,7 +2,7 @@
 
 import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
-import { CopyButton } from "@/components/dashboard/domain-authentication-dialog";
+import { CopyButton } from "@/components/dashboard/copy-button";
 import { Loading } from "@/components/dashboard/loading";
 import {
   Card,
