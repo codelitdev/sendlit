@@ -12,6 +12,13 @@ SES doesn't call webhooks directly. It publishes events to an **Amazon SNS topic
 SES → SNS topic → POST https://<your-domain>/webhooks/esp/ses/<connection-id>
 ```
 
+<Callout type="info">
+
+This page is the manual route. If you connect SES [with an access key](/docs/email-marketing/connect-your-esp#amazon-ses),
+SendLit creates the topic, subscription and configuration set for you.
+
+</Callout>
+
 There is no shared secret to copy around. SendLit checks every message's Amazon signature and accepts only messages from the one topic you configure. It also confirms the SNS subscription for you.
 
 If the SES account or the sending domain is new, also read
@@ -27,7 +34,7 @@ first large send.
 
 <Callout type="info">
 
-SendLit needs no AWS credentials for feedback. The SMTP user only needs
+On this route, SendLit needs no AWS credentials for feedback. The SMTP user only needs
 permission to send (`ses:SendRawEmail`), and SNS pushes events to SendLit.
 
 </Callout>
@@ -95,7 +102,7 @@ aws sesv2 create-configuration-set-event-destination \
   }'
 ```
 
-SendLit sends over SMTP and doesn't name a configuration set itself, so make this set the identity's **default configuration set**:
+For an ESP that uses SMTP credentials, SendLit doesn't name a configuration set itself, so make this set the identity's **default configuration set**:
 
 ```sh
 aws sesv2 put-email-identity-configuration-set-attributes \

@@ -56,6 +56,7 @@ import {
 import { ApiError } from "@/lib/api-client";
 import { ITEMS_PER_PAGE } from "@/lib/pagination";
 import { useSegments } from "@/lib/use-segments";
+import { useTags } from "@/lib/use-tags";
 
 const emptyFilter: ContactFilterWithAggregator = {
   aggregator: "or",
@@ -74,6 +75,7 @@ export default function ContactsPage() {
     null,
   );
   const { segmentProps, clearSelection } = useSegments(setError);
+  const { tags, reloadTags } = useTags(setError);
   /** Rows ticked on this page, by contact id. */
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   /** Every contact matching the filter, across pages. */
@@ -136,6 +138,11 @@ export default function ContactsPage() {
     }
   }
 
+  /** Adding or deleting contacts changes the tags to filter by and their counts. */
+  async function onContactsChanged() {
+    await Promise.all([load(), reloadTags()]);
+  }
+
   function resetSelection() {
     setSelectedIds(new Set());
     setAllMatching(false);
@@ -160,10 +167,10 @@ export default function ContactsPage() {
         setBackgroundDeletion(latest);
         if (latest.status === "completed") {
           toast.success(`Deleted ${latest.deleted.toLocaleString()} contacts`);
-          await load();
+          await onContactsChanged();
         } else if (latest.status === "failed") {
           setError("The background deletion stopped. Some contacts may remain.");
-          await load();
+          await onContactsChanged();
         }
       } catch {
         // Try again on the next tick.
@@ -194,11 +201,11 @@ export default function ContactsPage() {
               <Download className="size-4" />
               {exporting ? "Exporting…" : "Export"}
             </Button>
-            <ImportContactsDialog onImported={() => load()} />
+            <ImportContactsDialog onImported={onContactsChanged} />
             <NewContactDialog
               open={open}
               onOpenChange={setOpen}
-              onCreated={() => load()}
+              onCreated={onContactsChanged}
             />
           </div>
         }
@@ -217,7 +224,7 @@ export default function ContactsPage() {
           if (!contactPendingDelete) return;
           await deleteContact(contactPendingDelete.contactId);
           resetSelection();
-          await load();
+          await onContactsChanged();
         }}
       />
 
@@ -230,7 +237,7 @@ export default function ContactsPage() {
           resetSelection();
           if (deletion.status === "completed") {
             toast.success(`Deleted ${deletion.deleted.toLocaleString()} contacts`);
-            await load();
+            await onContactsChanged();
           } else {
             setBackgroundDeletion(deletion);
           }
@@ -266,6 +273,7 @@ export default function ContactsPage() {
           clearSelection();
         }}
         {...segmentProps}
+        tagOptions={tags}
         count={contacts === null ? undefined : total}
         countLabel="contacts"
       />
@@ -331,7 +339,7 @@ export default function ContactsPage() {
                 </EmptyHeader>
                 <EmptyContent>
                   <div className="flex flex-wrap justify-center gap-2">
-                    <ImportContactsDialog onImported={() => load()} />
+                    <ImportContactsDialog onImported={onContactsChanged} />
                     <Button onClick={() => setOpen(true)}>
                       <Plus className="size-4" />
                       New contact

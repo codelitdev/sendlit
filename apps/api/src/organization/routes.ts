@@ -53,6 +53,12 @@ import {
 } from "../delivery-feedback/feedback-connection-shape";
 import { warmupState } from "../mail/warmup";
 import { captureEvent } from "../observability";
+import {
+  connectEsp,
+  espConnectErrorHttp,
+  replaceEspKey,
+  runEspSetup,
+} from "../settings/esp/connect";
 import { isEspDeleteBlocker } from "../settings/esp/delete-blockers";
 import {
   canActivateForOrganization,
@@ -228,6 +234,7 @@ function serializeOrganizationEsp(config: EspConfig) {
     espId: config.espId,
     name: config.name,
     provider: config.provider,
+    connectionType: config.connectionType as "smtp" | "api_key",
     host: config.host,
     port: config.port,
     secure: config.secure,
@@ -1075,6 +1082,97 @@ const impl = s.router(contract.organizations, {
     if (!config) return { status: 404, body: { error: "esp_not_found" } };
     return { status: 200, body: serializeOrganizationEsp(config) };
   },
+  connectEsp: async ({ req, params, body }) => {
+    const authorization = await resolveAuthorization(req, params.organizationId);
+    if (!authorization) {
+      return { status: 404, body: { error: "organization_not_found" } };
+    }
+    if (!mayManageOrganizationEsp(authorization)) {
+      return {
+        status: 403,
+        body: { error: "organization_esp_permission_required" },
+      };
+    }
+    const gate = await sharedMailboxGate(authorization.organization.id);
+    if (gate) return gate;
+    try {
+      const { esp, setup } = await connectEsp(
+        { ownerScope: "organization", organizationId: authorization.organization.id },
+        body,
+      );
+      await auditOrganizationMutation(
+        req,
+        authorization.organization.id,
+        "organization_esp.created",
+        { espConfigId: esp.id, metadata: { espId: esp.espId } },
+      );
+      return { status: 201, body: { esp: serializeOrganizationEsp(esp), setup } };
+    } catch (error) {
+      const mapped = espConnectErrorHttp(error);
+      if (mapped) return mapped as any;
+      throw error;
+    }
+  },
+  replaceEspKey: async ({ req, params, body }) => {
+    const authorization = await resolveAuthorization(req, params.organizationId);
+    if (!authorization) {
+      return { status: 404, body: { error: "organization_not_found" } };
+    }
+    if (!mayManageOrganizationEsp(authorization)) {
+      return {
+        status: 403,
+        body: { error: "organization_esp_permission_required" },
+      };
+    }
+    const gate = await sharedMailboxGate(authorization.organization.id);
+    if (gate) return gate;
+    try {
+      const connected = await replaceEspKey(
+        { ownerScope: "organization", organizationId: authorization.organization.id },
+        params.espId,
+        body.credentials,
+      );
+      if (!connected) return { status: 404, body: { error: "esp_not_found" } };
+      const { esp, setup } = connected;
+      await auditOrganizationMutation(
+        req,
+        authorization.organization.id,
+        "organization_esp.key_replaced",
+        { espConfigId: esp.id, metadata: { espId: esp.espId } },
+      );
+      return { status: 200, body: { esp: serializeOrganizationEsp(esp), setup } };
+    } catch (error) {
+      const mapped = espConnectErrorHttp(error);
+      if (mapped) return mapped as any;
+      throw error;
+    }
+  },
+  setupEsp: async ({ req, params, body }) => {
+    const authorization = await resolveAuthorization(req, params.organizationId);
+    if (!authorization) {
+      return { status: 404, body: { error: "organization_not_found" } };
+    }
+    if (!mayManageOrganizationEsp(authorization)) {
+      return {
+        status: 403,
+        body: { error: "organization_esp_permission_required" },
+      };
+    }
+    const gate = await sharedMailboxGate(authorization.organization.id);
+    if (gate) return gate;
+    try {
+      const config = await getOrganizationEspConfigByEspId(
+        authorization.organization.id,
+        params.espId,
+      );
+      if (!config) return { status: 404, body: { error: "esp_not_found" } };
+      return { status: 200, body: await runEspSetup(config, body) };
+    } catch (error) {
+      const mapped = espConnectErrorHttp(error);
+      if (mapped) return mapped as any;
+      throw error;
+    }
+  },
   updateEsp: async ({ req, params, body }) => {
     const authorization = await resolveAuthorization(req, params.organizationId);
     if (!authorization) {
@@ -1103,14 +1201,15 @@ const impl = s.router(contract.organizations, {
       );
       return { status: 200, body: serializeOrganizationEsp(config) };
     } catch (error: any) {
-      if (error.message === "esp_password_required") {
+      if (["esp_password_required", "esp_managed_by_key"].includes(error.message)) {
         return { status: 422, body: { error: error.message } };
       }
-      if (error.message === "invalid_lifecycle_transition") {
-        return {
-          status: 409,
-          body: { error: "invalid_lifecycle_transition" },
-        };
+      if (
+        ["invalid_lifecycle_transition", "esp_management_credentials_in_use"].includes(
+          error.message,
+        )
+      ) {
+        return { status: 409, body: { error: error.message } };
       }
       throw error;
     }

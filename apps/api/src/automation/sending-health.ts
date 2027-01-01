@@ -79,20 +79,6 @@ export async function sequenceDeliveryRates(
   };
 }
 
-/** SMTP rejections that mean the ESP account can't send at all, so carrying
- * on would only fail every recipient. Throttling isn't one of them. */
-export function isFatalEspError(error: unknown): boolean {
-  const err = error as { message?: unknown; responseCode?: unknown };
-  const message = typeof err?.message === "string" ? err.message : "";
-  if (/throttl|rate exceeded|try again/i.test(message)) return false;
-  return (
-    err?.responseCode === 535 ||
-    /account (is )?(suspended|disabled|paused|blocked)|sending (is )?(paused|disabled)|(email address|identity|domain|sender)[^.]*not verified|mail from[^.]*not (verified|allowed|authori[sz]ed)|authentication (failed|unsuccessful)/i.test(
-      message,
-    )
-  );
-}
-
 const PERCENT = (value: number) => `${(value * 100).toFixed(2)}%`;
 
 /**

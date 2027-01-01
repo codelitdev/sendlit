@@ -18390,6 +18390,13 @@
                           "provider": {
                             "type": "string"
                           },
+                          "connectionType": {
+                            "type": "string",
+                            "enum": [
+                              "smtp",
+                              "api_key"
+                            ]
+                          },
                           "host": {
                             "type": "string"
                           },
@@ -18516,6 +18523,7 @@
                           "espId",
                           "name",
                           "provider",
+                          "connectionType",
                           "host",
                           "port",
                           "secure",
@@ -18680,6 +18688,13 @@
                     "provider": {
                       "type": "string"
                     },
+                    "connectionType": {
+                      "type": "string",
+                      "enum": [
+                        "smtp",
+                        "api_key"
+                      ]
+                    },
                     "host": {
                       "type": "string"
                     },
@@ -18806,6 +18821,7 @@
                     "espId",
                     "name",
                     "provider",
+                    "connectionType",
                     "host",
                     "port",
                     "secure",
@@ -18822,6 +18838,1788 @@
           },
           "403": {
             "description": "403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "teamApiKey": []
+          },
+          {
+            "teamApiKeyStandardHeader": []
+          },
+          {
+            "userAccessToken": []
+          },
+          {
+            "dashboardSession": []
+          },
+          {
+            "dashboardSecureSession": []
+          },
+          {
+            "dashboardHostSession": []
+          }
+        ]
+      }
+    },
+    "/settings/esps/connect": {
+      "post": {
+        "description": "Amazon SES only for now. SendLit sends over SMTP with a password derived from the key, and keeps the key, encrypted, for setup and domain checks; neither is returned. The key is checked first: 422 `esp_key_invalid` or 502 `esp_provider_unavailable`, and nothing is saved. Setup then registers the From domain, sets a bounce domain and connects bounce notifications. A step that fails is reported in `setup` and does not fail the request. The ESP starts as a draft: test it, then activate it.\n\n**Authentication:** Requires a team API key or a user OAuth access token. Dashboard session cookies are also accepted.",
+        "summary": "Create a user-managed ESP from a provider API key",
+        "tags": [
+          "Settings"
+        ],
+        "parameters": [],
+        "requestBody": {
+          "description": "Body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "fromName": {
+                    "type": "string"
+                  },
+                  "fromEmail": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 254
+                  },
+                  "replyTo": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "credentials": {
+                    "discriminator": {
+                      "propertyName": "provider"
+                    },
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "provider": {
+                            "type": "string",
+                            "enum": [
+                              "ses"
+                            ]
+                          },
+                          "accessKeyId": {
+                            "type": "string",
+                            "pattern": "^AKIA[A-Z0-9]{12,124}$",
+                            "description": "ID of a long-lived IAM access key (`AKIA…`). SES's SMTP interface refuses temporary keys (`ASIA…`)."
+                          },
+                          "secretAccessKey": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z0-9/+=]{20,128}$"
+                          },
+                          "region": {
+                            "type": "string",
+                            "pattern": "^(?!cn-)[a-z]{2}(?:-[a-z]+)+-\\d{1,2}$",
+                            "description": "AWS region, e.g. `eu-west-1`"
+                          }
+                        },
+                        "required": [
+                          "provider",
+                          "accessKeyId",
+                          "secretAccessKey",
+                          "region"
+                        ]
+                      }
+                    ]
+                  },
+                  "addDnsRecords": {
+                    "type": "boolean",
+                    "description": "Also create the missing DNS records, when Route 53 in the same AWS account hosts the domain. Existing records are never changed."
+                  }
+                },
+                "required": [
+                  "name",
+                  "fromEmail",
+                  "credentials"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "201",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "esp": {
+                      "type": "object",
+                      "properties": {
+                        "espId": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "provider": {
+                          "type": "string"
+                        },
+                        "connectionType": {
+                          "type": "string",
+                          "enum": [
+                            "smtp",
+                            "api_key"
+                          ]
+                        },
+                        "host": {
+                          "type": "string"
+                        },
+                        "port": {
+                          "type": "number"
+                        },
+                        "secure": {
+                          "type": "boolean"
+                        },
+                        "username": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "hasPassword": {
+                          "type": "boolean"
+                        },
+                        "hasManagementCredentials": {
+                          "type": "boolean"
+                        },
+                        "fromName": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "fromEmail": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "replyTo": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "maxSendRate": {
+                          "type": "number",
+                          "nullable": true
+                        },
+                        "dailySendLimit": {
+                          "type": "integer",
+                          "nullable": true
+                        },
+                        "sentToday": {
+                          "type": "integer",
+                          "nullable": true
+                        },
+                        "warmup": {
+                          "type": "object",
+                          "properties": {
+                            "targetDailyVolume": {
+                              "type": "integer"
+                            },
+                            "startedAt": {
+                              "type": "string"
+                            },
+                            "day": {
+                              "type": "integer"
+                            },
+                            "totalDays": {
+                              "type": "integer"
+                            },
+                            "todayLimit": {
+                              "type": "integer"
+                            },
+                            "complete": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "targetDailyVolume",
+                            "startedAt",
+                            "day",
+                            "totalDays",
+                            "todayLimit",
+                            "complete"
+                          ],
+                          "nullable": true
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "draft",
+                            "active",
+                            "suspended",
+                            "draining",
+                            "retired"
+                          ]
+                        },
+                        "secretVersion": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": 0
+                        },
+                        "lastTestedAt": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "lastTestStatus": {
+                          "type": "string",
+                          "enum": [
+                            "success",
+                            "failed"
+                          ],
+                          "nullable": true
+                        },
+                        "lastTestError": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "activatedAt": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "drainUntil": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "retiredAt": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "updatedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "espId",
+                        "name",
+                        "provider",
+                        "connectionType",
+                        "host",
+                        "port",
+                        "secure",
+                        "hasPassword",
+                        "status",
+                        "secretVersion"
+                      ]
+                    },
+                    "setup": {
+                      "type": "object",
+                      "properties": {
+                        "domain": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "done",
+                                "skipped",
+                                "failed"
+                              ]
+                            },
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "key_invalid",
+                                "permission_missing",
+                                "provider_limit",
+                                "provider_unavailable",
+                                "setup_failed",
+                                "dns_zone_not_found",
+                                "dns_records_incomplete",
+                                "domain_not_ready",
+                                "configured_manually",
+                                "public_url_required",
+                                "not_requested",
+                                "dns_hosted_elsewhere"
+                              ]
+                            },
+                            "permission": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status"
+                          ]
+                        },
+                        "bounceDomain": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "done",
+                                "skipped",
+                                "failed"
+                              ]
+                            },
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "key_invalid",
+                                "permission_missing",
+                                "provider_limit",
+                                "provider_unavailable",
+                                "setup_failed",
+                                "dns_zone_not_found",
+                                "dns_records_incomplete",
+                                "domain_not_ready",
+                                "configured_manually",
+                                "public_url_required",
+                                "not_requested",
+                                "dns_hosted_elsewhere"
+                              ]
+                            },
+                            "permission": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status"
+                          ]
+                        },
+                        "bounceNotifications": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "done",
+                                "skipped",
+                                "failed"
+                              ]
+                            },
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "key_invalid",
+                                "permission_missing",
+                                "provider_limit",
+                                "provider_unavailable",
+                                "setup_failed",
+                                "dns_zone_not_found",
+                                "dns_records_incomplete",
+                                "domain_not_ready",
+                                "configured_manually",
+                                "public_url_required",
+                                "not_requested",
+                                "dns_hosted_elsewhere"
+                              ]
+                            },
+                            "permission": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status"
+                          ]
+                        },
+                        "dnsRecords": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "done",
+                                "skipped",
+                                "failed"
+                              ]
+                            },
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "key_invalid",
+                                "permission_missing",
+                                "provider_limit",
+                                "provider_unavailable",
+                                "setup_failed",
+                                "dns_zone_not_found",
+                                "dns_records_incomplete",
+                                "domain_not_ready",
+                                "configured_manually",
+                                "public_url_required",
+                                "not_requested",
+                                "dns_hosted_elsewhere"
+                              ]
+                            },
+                            "permission": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status"
+                          ]
+                        },
+                        "domainAuthentication": {
+                          "type": "object",
+                          "properties": {
+                            "domain": {
+                              "type": "string"
+                            },
+                            "provider": {
+                              "type": "string",
+                              "enum": [
+                                "smtp",
+                                "sendgrid",
+                                "mailgun",
+                                "postmark",
+                                "ses",
+                                "resend"
+                              ]
+                            },
+                            "spf": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "pass",
+                                    "warn",
+                                    "fail"
+                                  ]
+                                },
+                                "message": {
+                                  "type": "string"
+                                },
+                                "record": {
+                                  "type": "string",
+                                  "nullable": true
+                                },
+                                "host": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "message",
+                                "record",
+                                "host"
+                              ]
+                            },
+                            "dkim": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "pass",
+                                    "warn",
+                                    "fail"
+                                  ]
+                                },
+                                "message": {
+                                  "type": "string"
+                                },
+                                "record": {
+                                  "type": "string",
+                                  "nullable": true
+                                },
+                                "selector": {
+                                  "type": "string",
+                                  "nullable": true
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "message",
+                                "record",
+                                "selector"
+                              ]
+                            },
+                            "dmarc": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "pass",
+                                    "warn",
+                                    "fail"
+                                  ]
+                                },
+                                "message": {
+                                  "type": "string"
+                                },
+                                "record": {
+                                  "type": "string",
+                                  "nullable": true
+                                },
+                                "policy": {
+                                  "type": "string",
+                                  "nullable": true
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "message",
+                                "record",
+                                "policy"
+                              ]
+                            },
+                            "records": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "TXT",
+                                      "CNAME",
+                                      "MX"
+                                    ]
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "value": {
+                                    "type": "string",
+                                    "nullable": true
+                                  },
+                                  "purpose": {
+                                    "type": "string"
+                                  },
+                                  "present": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "name",
+                                  "value",
+                                  "purpose",
+                                  "present"
+                                ]
+                              }
+                            },
+                            "providerConsoleUrl": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "checkedAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "domain",
+                            "provider",
+                            "spf",
+                            "dkim",
+                            "dmarc",
+                            "records",
+                            "providerConsoleUrl",
+                            "checkedAt"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "domain",
+                        "bounceDomain",
+                        "bounceNotifications",
+                        "dnsRecords",
+                        "domainAuthentication"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "esp",
+                    "setup"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`credential_ambiguous`: the request sent more than one credential (for example an API key and a bearer token). Send exactly one."
+          },
+          "403": {
+            "description": "403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "422",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "502",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "teamApiKey": []
+          },
+          {
+            "teamApiKeyStandardHeader": []
+          },
+          {
+            "userAccessToken": []
+          },
+          {
+            "dashboardSession": []
+          },
+          {
+            "dashboardSecureSession": []
+          },
+          {
+            "dashboardHostSession": []
+          }
+        ]
+      }
+    },
+    "/settings/esps/{espId}/key": {
+      "put": {
+        "description": "Also moves an SMTP ESP to an API key. Amazon SES only for now. SendLit sends over SMTP with a password derived from the key, and keeps the key, encrypted, for setup and domain checks; neither is returned. The key is checked first: 422 `esp_key_invalid` or 502 `esp_provider_unavailable`, and nothing is saved. Setup then registers the From domain, sets a bounce domain and connects bounce notifications. A step that fails is reported in `setup` and does not fail the request. The ESP returns to draft until it is tested and activated again. 422 `from_email_missing` when the ESP has no From address.\n\n**Authentication:** Requires a team API key or a user OAuth access token. Dashboard session cookies are also accepted.",
+        "summary": "Replace a user-managed ESP's provider API key",
+        "tags": [
+          "Settings"
+        ],
+        "parameters": [
+          {
+            "name": "espId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "credentials": {
+                    "discriminator": {
+                      "propertyName": "provider"
+                    },
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "provider": {
+                            "type": "string",
+                            "enum": [
+                              "ses"
+                            ]
+                          },
+                          "accessKeyId": {
+                            "type": "string",
+                            "pattern": "^AKIA[A-Z0-9]{12,124}$",
+                            "description": "ID of a long-lived IAM access key (`AKIA…`). SES's SMTP interface refuses temporary keys (`ASIA…`)."
+                          },
+                          "secretAccessKey": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z0-9/+=]{20,128}$"
+                          },
+                          "region": {
+                            "type": "string",
+                            "pattern": "^(?!cn-)[a-z]{2}(?:-[a-z]+)+-\\d{1,2}$",
+                            "description": "AWS region, e.g. `eu-west-1`"
+                          }
+                        },
+                        "required": [
+                          "provider",
+                          "accessKeyId",
+                          "secretAccessKey",
+                          "region"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "credentials"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "esp": {
+                      "type": "object",
+                      "properties": {
+                        "espId": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "provider": {
+                          "type": "string"
+                        },
+                        "connectionType": {
+                          "type": "string",
+                          "enum": [
+                            "smtp",
+                            "api_key"
+                          ]
+                        },
+                        "host": {
+                          "type": "string"
+                        },
+                        "port": {
+                          "type": "number"
+                        },
+                        "secure": {
+                          "type": "boolean"
+                        },
+                        "username": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "hasPassword": {
+                          "type": "boolean"
+                        },
+                        "hasManagementCredentials": {
+                          "type": "boolean"
+                        },
+                        "fromName": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "fromEmail": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "replyTo": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "maxSendRate": {
+                          "type": "number",
+                          "nullable": true
+                        },
+                        "dailySendLimit": {
+                          "type": "integer",
+                          "nullable": true
+                        },
+                        "sentToday": {
+                          "type": "integer",
+                          "nullable": true
+                        },
+                        "warmup": {
+                          "type": "object",
+                          "properties": {
+                            "targetDailyVolume": {
+                              "type": "integer"
+                            },
+                            "startedAt": {
+                              "type": "string"
+                            },
+                            "day": {
+                              "type": "integer"
+                            },
+                            "totalDays": {
+                              "type": "integer"
+                            },
+                            "todayLimit": {
+                              "type": "integer"
+                            },
+                            "complete": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "targetDailyVolume",
+                            "startedAt",
+                            "day",
+                            "totalDays",
+                            "todayLimit",
+                            "complete"
+                          ],
+                          "nullable": true
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "draft",
+                            "active",
+                            "suspended",
+                            "draining",
+                            "retired"
+                          ]
+                        },
+                        "secretVersion": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": 0
+                        },
+                        "lastTestedAt": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "lastTestStatus": {
+                          "type": "string",
+                          "enum": [
+                            "success",
+                            "failed"
+                          ],
+                          "nullable": true
+                        },
+                        "lastTestError": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "activatedAt": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "drainUntil": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "retiredAt": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "updatedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "espId",
+                        "name",
+                        "provider",
+                        "connectionType",
+                        "host",
+                        "port",
+                        "secure",
+                        "hasPassword",
+                        "status",
+                        "secretVersion"
+                      ]
+                    },
+                    "setup": {
+                      "type": "object",
+                      "properties": {
+                        "domain": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "done",
+                                "skipped",
+                                "failed"
+                              ]
+                            },
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "key_invalid",
+                                "permission_missing",
+                                "provider_limit",
+                                "provider_unavailable",
+                                "setup_failed",
+                                "dns_zone_not_found",
+                                "dns_records_incomplete",
+                                "domain_not_ready",
+                                "configured_manually",
+                                "public_url_required",
+                                "not_requested",
+                                "dns_hosted_elsewhere"
+                              ]
+                            },
+                            "permission": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status"
+                          ]
+                        },
+                        "bounceDomain": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "done",
+                                "skipped",
+                                "failed"
+                              ]
+                            },
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "key_invalid",
+                                "permission_missing",
+                                "provider_limit",
+                                "provider_unavailable",
+                                "setup_failed",
+                                "dns_zone_not_found",
+                                "dns_records_incomplete",
+                                "domain_not_ready",
+                                "configured_manually",
+                                "public_url_required",
+                                "not_requested",
+                                "dns_hosted_elsewhere"
+                              ]
+                            },
+                            "permission": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status"
+                          ]
+                        },
+                        "bounceNotifications": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "done",
+                                "skipped",
+                                "failed"
+                              ]
+                            },
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "key_invalid",
+                                "permission_missing",
+                                "provider_limit",
+                                "provider_unavailable",
+                                "setup_failed",
+                                "dns_zone_not_found",
+                                "dns_records_incomplete",
+                                "domain_not_ready",
+                                "configured_manually",
+                                "public_url_required",
+                                "not_requested",
+                                "dns_hosted_elsewhere"
+                              ]
+                            },
+                            "permission": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status"
+                          ]
+                        },
+                        "dnsRecords": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "done",
+                                "skipped",
+                                "failed"
+                              ]
+                            },
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "key_invalid",
+                                "permission_missing",
+                                "provider_limit",
+                                "provider_unavailable",
+                                "setup_failed",
+                                "dns_zone_not_found",
+                                "dns_records_incomplete",
+                                "domain_not_ready",
+                                "configured_manually",
+                                "public_url_required",
+                                "not_requested",
+                                "dns_hosted_elsewhere"
+                              ]
+                            },
+                            "permission": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status"
+                          ]
+                        },
+                        "domainAuthentication": {
+                          "type": "object",
+                          "properties": {
+                            "domain": {
+                              "type": "string"
+                            },
+                            "provider": {
+                              "type": "string",
+                              "enum": [
+                                "smtp",
+                                "sendgrid",
+                                "mailgun",
+                                "postmark",
+                                "ses",
+                                "resend"
+                              ]
+                            },
+                            "spf": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "pass",
+                                    "warn",
+                                    "fail"
+                                  ]
+                                },
+                                "message": {
+                                  "type": "string"
+                                },
+                                "record": {
+                                  "type": "string",
+                                  "nullable": true
+                                },
+                                "host": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "message",
+                                "record",
+                                "host"
+                              ]
+                            },
+                            "dkim": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "pass",
+                                    "warn",
+                                    "fail"
+                                  ]
+                                },
+                                "message": {
+                                  "type": "string"
+                                },
+                                "record": {
+                                  "type": "string",
+                                  "nullable": true
+                                },
+                                "selector": {
+                                  "type": "string",
+                                  "nullable": true
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "message",
+                                "record",
+                                "selector"
+                              ]
+                            },
+                            "dmarc": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "pass",
+                                    "warn",
+                                    "fail"
+                                  ]
+                                },
+                                "message": {
+                                  "type": "string"
+                                },
+                                "record": {
+                                  "type": "string",
+                                  "nullable": true
+                                },
+                                "policy": {
+                                  "type": "string",
+                                  "nullable": true
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "message",
+                                "record",
+                                "policy"
+                              ]
+                            },
+                            "records": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "TXT",
+                                      "CNAME",
+                                      "MX"
+                                    ]
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "value": {
+                                    "type": "string",
+                                    "nullable": true
+                                  },
+                                  "purpose": {
+                                    "type": "string"
+                                  },
+                                  "present": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "name",
+                                  "value",
+                                  "purpose",
+                                  "present"
+                                ]
+                              }
+                            },
+                            "providerConsoleUrl": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "checkedAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "domain",
+                            "provider",
+                            "spf",
+                            "dkim",
+                            "dmarc",
+                            "records",
+                            "providerConsoleUrl",
+                            "checkedAt"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "domain",
+                        "bounceDomain",
+                        "bounceNotifications",
+                        "dnsRecords",
+                        "domainAuthentication"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "esp",
+                    "setup"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`credential_ambiguous`: the request sent more than one credential (for example an API key and a bearer token). Send exactly one."
+          },
+          "403": {
+            "description": "403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "409",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "422",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "502",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "teamApiKey": []
+          },
+          {
+            "teamApiKeyStandardHeader": []
+          },
+          {
+            "userAccessToken": []
+          },
+          {
+            "dashboardSession": []
+          },
+          {
+            "dashboardSecureSession": []
+          },
+          {
+            "dashboardHostSession": []
+          }
+        ]
+      }
+    },
+    "/settings/esps/{espId}/setup": {
+      "post": {
+        "description": "Safe to repeat: it creates what is missing and leaves the rest alone. Use it after fixing a permission or changing the From domain. With `addDnsRecords`, it also creates the missing DNS records when Route 53 in the same AWS account hosts the domain; the key needs the Route 53 permissions in the guide. 409 `esp_not_connected_with_key` for an ESP that uses SMTP credentials.\n\n**Authentication:** Requires a team API key or a user OAuth access token. Dashboard session cookies are also accepted.",
+        "summary": "Run provider setup again for a user-managed ESP",
+        "tags": [
+          "Settings"
+        ],
+        "parameters": [
+          {
+            "name": "espId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "addDnsRecords": {
+                    "type": "boolean",
+                    "description": "Also create the missing DNS records, when Route 53 in the same AWS account hosts the domain. Existing records are never changed."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "domain": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "done",
+                            "skipped",
+                            "failed"
+                          ]
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "key_invalid",
+                            "permission_missing",
+                            "provider_limit",
+                            "provider_unavailable",
+                            "setup_failed",
+                            "dns_zone_not_found",
+                            "dns_records_incomplete",
+                            "domain_not_ready",
+                            "configured_manually",
+                            "public_url_required",
+                            "not_requested",
+                            "dns_hosted_elsewhere"
+                          ]
+                        },
+                        "permission": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status"
+                      ]
+                    },
+                    "bounceDomain": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "done",
+                            "skipped",
+                            "failed"
+                          ]
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "key_invalid",
+                            "permission_missing",
+                            "provider_limit",
+                            "provider_unavailable",
+                            "setup_failed",
+                            "dns_zone_not_found",
+                            "dns_records_incomplete",
+                            "domain_not_ready",
+                            "configured_manually",
+                            "public_url_required",
+                            "not_requested",
+                            "dns_hosted_elsewhere"
+                          ]
+                        },
+                        "permission": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status"
+                      ]
+                    },
+                    "bounceNotifications": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "done",
+                            "skipped",
+                            "failed"
+                          ]
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "key_invalid",
+                            "permission_missing",
+                            "provider_limit",
+                            "provider_unavailable",
+                            "setup_failed",
+                            "dns_zone_not_found",
+                            "dns_records_incomplete",
+                            "domain_not_ready",
+                            "configured_manually",
+                            "public_url_required",
+                            "not_requested",
+                            "dns_hosted_elsewhere"
+                          ]
+                        },
+                        "permission": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status"
+                      ]
+                    },
+                    "dnsRecords": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "done",
+                            "skipped",
+                            "failed"
+                          ]
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "key_invalid",
+                            "permission_missing",
+                            "provider_limit",
+                            "provider_unavailable",
+                            "setup_failed",
+                            "dns_zone_not_found",
+                            "dns_records_incomplete",
+                            "domain_not_ready",
+                            "configured_manually",
+                            "public_url_required",
+                            "not_requested",
+                            "dns_hosted_elsewhere"
+                          ]
+                        },
+                        "permission": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status"
+                      ]
+                    },
+                    "domainAuthentication": {
+                      "type": "object",
+                      "properties": {
+                        "domain": {
+                          "type": "string"
+                        },
+                        "provider": {
+                          "type": "string",
+                          "enum": [
+                            "smtp",
+                            "sendgrid",
+                            "mailgun",
+                            "postmark",
+                            "ses",
+                            "resend"
+                          ]
+                        },
+                        "spf": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "pass",
+                                "warn",
+                                "fail"
+                              ]
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "record": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "host": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "message",
+                            "record",
+                            "host"
+                          ]
+                        },
+                        "dkim": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "pass",
+                                "warn",
+                                "fail"
+                              ]
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "record": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "selector": {
+                              "type": "string",
+                              "nullable": true
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "message",
+                            "record",
+                            "selector"
+                          ]
+                        },
+                        "dmarc": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "pass",
+                                "warn",
+                                "fail"
+                              ]
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "record": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "policy": {
+                              "type": "string",
+                              "nullable": true
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "message",
+                            "record",
+                            "policy"
+                          ]
+                        },
+                        "records": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "TXT",
+                                  "CNAME",
+                                  "MX"
+                                ]
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "value": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "purpose": {
+                                "type": "string"
+                              },
+                              "present": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "name",
+                              "value",
+                              "purpose",
+                              "present"
+                            ]
+                          }
+                        },
+                        "providerConsoleUrl": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "checkedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "domain",
+                        "provider",
+                        "spf",
+                        "dkim",
+                        "dmarc",
+                        "records",
+                        "providerConsoleUrl",
+                        "checkedAt"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "domain",
+                    "bounceDomain",
+                    "bounceNotifications",
+                    "dnsRecords",
+                    "domainAuthentication"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`credential_ambiguous`: the request sent more than one credential (for example an API key and a bearer token). Send exactly one."
+          },
+          "403": {
+            "description": "403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "409",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "422",
             "content": {
               "application/json": {
                 "schema": {
@@ -18895,6 +20693,13 @@
                     "provider": {
                       "type": "string"
                     },
+                    "connectionType": {
+                      "type": "string",
+                      "enum": [
+                        "smtp",
+                        "api_key"
+                      ]
+                    },
                     "host": {
                       "type": "string"
                     },
@@ -19021,6 +20826,7 @@
                     "espId",
                     "name",
                     "provider",
+                    "connectionType",
                     "host",
                     "port",
                     "secure",
@@ -19112,7 +20918,7 @@
         ]
       },
       "patch": {
-        "description": "Changing `host`, `port` or `secure` while a password is saved needs `password` in the same request (an empty string clears it); otherwise 422 `esp_password_required`. A saved password is never sent to a server it wasn't entered for.\n\n**Authentication:** Requires a team API key or a user OAuth access token. Dashboard session cookies are also accepted.",
+        "description": "Changing `host`, `port` or `secure` while a password is saved needs `password` in the same request (an empty string clears it); otherwise 422 `esp_password_required`. A saved password is never sent to a server it wasn't entered for. For an ESP connected with an API key (`connectionType: api_key`), changing the provider or any SMTP field needs all of `host`, `port`, `secure`, `username` and `password`; that removes the key and switches the ESP to SMTP. Otherwise 422 `esp_managed_by_key`.\n\n**Authentication:** Requires a team API key or a user OAuth access token. Dashboard session cookies are also accepted.",
         "summary": "Update a user-managed ESP configuration",
         "tags": [
           "Settings"
@@ -19244,6 +21050,13 @@
                     "provider": {
                       "type": "string"
                     },
+                    "connectionType": {
+                      "type": "string",
+                      "enum": [
+                        "smtp",
+                        "api_key"
+                      ]
+                    },
                     "host": {
                       "type": "string"
                     },
@@ -19370,6 +21183,7 @@
                     "espId",
                     "name",
                     "provider",
+                    "connectionType",
                     "host",
                     "port",
                     "secure",
@@ -19554,6 +21368,78 @@
                 }
               }
             }
+          }
+        },
+        "security": [
+          {
+            "teamApiKey": []
+          },
+          {
+            "teamApiKeyStandardHeader": []
+          },
+          {
+            "userAccessToken": []
+          },
+          {
+            "dashboardSession": []
+          },
+          {
+            "dashboardSecureSession": []
+          },
+          {
+            "dashboardHostSession": []
+          }
+        ]
+      }
+    },
+    "/settings/dns-host": {
+      "get": {
+        "description": "Looks up who hosts the domain's DNS. `route53` means SendLit can add the records itself, given a key of the same AWS account with the Route 53 permissions in the guide.\n\n**Authentication:** Requires a team API key or a user OAuth access token. Dashboard session cookies are also accepted.",
+        "summary": "Check whether SendLit can add a domain's DNS records",
+        "tags": [
+          "Settings"
+        ],
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 253,
+              "pattern": "^[a-z0-9_-]+(\\.[a-z0-9_-]+)+$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "domain": {
+                      "type": "string"
+                    },
+                    "host": {
+                      "type": "string",
+                      "enum": [
+                        "route53"
+                      ],
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "domain",
+                    "host"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`credential_ambiguous`: the request sent more than one credential (for example an API key and a bearer token). Send exactly one."
           }
         },
         "security": [
@@ -20040,6 +21926,13 @@
                     "provider": {
                       "type": "string"
                     },
+                    "connectionType": {
+                      "type": "string",
+                      "enum": [
+                        "smtp",
+                        "api_key"
+                      ]
+                    },
                     "host": {
                       "type": "string"
                     },
@@ -20166,6 +22059,7 @@
                     "espId",
                     "name",
                     "provider",
+                    "connectionType",
                     "host",
                     "port",
                     "secure",
@@ -20309,6 +22203,13 @@
                     "provider": {
                       "type": "string"
                     },
+                    "connectionType": {
+                      "type": "string",
+                      "enum": [
+                        "smtp",
+                        "api_key"
+                      ]
+                    },
                     "host": {
                       "type": "string"
                     },
@@ -20435,6 +22336,7 @@
                     "espId",
                     "name",
                     "provider",
+                    "connectionType",
                     "host",
                     "port",
                     "secure",
@@ -20560,6 +22462,13 @@
                     "provider": {
                       "type": "string"
                     },
+                    "connectionType": {
+                      "type": "string",
+                      "enum": [
+                        "smtp",
+                        "api_key"
+                      ]
+                    },
                     "host": {
                       "type": "string"
                     },
@@ -20686,6 +22595,7 @@
                     "espId",
                     "name",
                     "provider",
+                    "connectionType",
                     "host",
                     "port",
                     "secure",
@@ -20857,6 +22767,13 @@
                     "provider": {
                       "type": "string"
                     },
+                    "connectionType": {
+                      "type": "string",
+                      "enum": [
+                        "smtp",
+                        "api_key"
+                      ]
+                    },
                     "host": {
                       "type": "string"
                     },
@@ -20983,6 +22900,7 @@
                     "espId",
                     "name",
                     "provider",
+                    "connectionType",
                     "host",
                     "port",
                     "secure",
@@ -25284,6 +27202,13 @@
                           "provider": {
                             "type": "string"
                           },
+                          "connectionType": {
+                            "type": "string",
+                            "enum": [
+                              "smtp",
+                              "api_key"
+                            ]
+                          },
                           "host": {
                             "type": "string"
                           },
@@ -25410,6 +27335,7 @@
                           "espId",
                           "name",
                           "provider",
+                          "connectionType",
                           "host",
                           "port",
                           "secure",
@@ -25616,6 +27542,13 @@
                     "provider": {
                       "type": "string"
                     },
+                    "connectionType": {
+                      "type": "string",
+                      "enum": [
+                        "smtp",
+                        "api_key"
+                      ]
+                    },
                     "host": {
                       "type": "string"
                     },
@@ -25742,6 +27675,7 @@
                     "espId",
                     "name",
                     "provider",
+                    "connectionType",
                     "host",
                     "port",
                     "secure",
@@ -25776,6 +27710,1822 @@
           },
           "404": {
             "description": "404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userAccessToken": []
+          },
+          {
+            "dashboardSession": []
+          },
+          {
+            "dashboardSecureSession": []
+          },
+          {
+            "dashboardHostSession": []
+          },
+          {
+            "organizationApiKey": []
+          }
+        ]
+      }
+    },
+    "/organizations/{organizationId}/esps/connect": {
+      "post": {
+        "description": "Amazon SES only for now. SendLit sends over SMTP with a password derived from the key, and keeps the key, encrypted, for setup and domain checks; neither is returned. The key is checked first: 422 `esp_key_invalid` or 502 `esp_provider_unavailable`, and nothing is saved. Setup then registers the From domain, sets a bounce domain and connects bounce notifications. A step that fails is reported in `setup` and does not fail the request. The ESP starts as a draft: test it, then activate it.\n\n**Authentication:** Requires a user OAuth access token or dashboard session, or a scoped organization API key. The caller must also have the required organization role or key scope.",
+        "summary": "Create an organization-owned ESP from a provider API key",
+        "tags": [
+          "Organizations"
+        ],
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "fromName": {
+                    "type": "string"
+                  },
+                  "fromEmail": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 254
+                  },
+                  "replyTo": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "credentials": {
+                    "discriminator": {
+                      "propertyName": "provider"
+                    },
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "provider": {
+                            "type": "string",
+                            "enum": [
+                              "ses"
+                            ]
+                          },
+                          "accessKeyId": {
+                            "type": "string",
+                            "pattern": "^AKIA[A-Z0-9]{12,124}$",
+                            "description": "ID of a long-lived IAM access key (`AKIA…`). SES's SMTP interface refuses temporary keys (`ASIA…`)."
+                          },
+                          "secretAccessKey": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z0-9/+=]{20,128}$"
+                          },
+                          "region": {
+                            "type": "string",
+                            "pattern": "^(?!cn-)[a-z]{2}(?:-[a-z]+)+-\\d{1,2}$",
+                            "description": "AWS region, e.g. `eu-west-1`"
+                          }
+                        },
+                        "required": [
+                          "provider",
+                          "accessKeyId",
+                          "secretAccessKey",
+                          "region"
+                        ]
+                      }
+                    ]
+                  },
+                  "addDnsRecords": {
+                    "type": "boolean",
+                    "description": "Also create the missing DNS records, when Route 53 in the same AWS account hosts the domain. Existing records are never changed."
+                  }
+                },
+                "required": [
+                  "name",
+                  "fromEmail",
+                  "credentials"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "201",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "esp": {
+                      "type": "object",
+                      "properties": {
+                        "espId": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "provider": {
+                          "type": "string"
+                        },
+                        "connectionType": {
+                          "type": "string",
+                          "enum": [
+                            "smtp",
+                            "api_key"
+                          ]
+                        },
+                        "host": {
+                          "type": "string"
+                        },
+                        "port": {
+                          "type": "number"
+                        },
+                        "secure": {
+                          "type": "boolean"
+                        },
+                        "username": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "hasPassword": {
+                          "type": "boolean"
+                        },
+                        "hasManagementCredentials": {
+                          "type": "boolean"
+                        },
+                        "fromName": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "fromEmail": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "replyTo": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "maxSendRate": {
+                          "type": "number",
+                          "nullable": true
+                        },
+                        "dailySendLimit": {
+                          "type": "integer",
+                          "nullable": true
+                        },
+                        "sentToday": {
+                          "type": "integer",
+                          "nullable": true
+                        },
+                        "warmup": {
+                          "type": "object",
+                          "properties": {
+                            "targetDailyVolume": {
+                              "type": "integer"
+                            },
+                            "startedAt": {
+                              "type": "string"
+                            },
+                            "day": {
+                              "type": "integer"
+                            },
+                            "totalDays": {
+                              "type": "integer"
+                            },
+                            "todayLimit": {
+                              "type": "integer"
+                            },
+                            "complete": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "targetDailyVolume",
+                            "startedAt",
+                            "day",
+                            "totalDays",
+                            "todayLimit",
+                            "complete"
+                          ],
+                          "nullable": true
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "draft",
+                            "active",
+                            "suspended",
+                            "draining",
+                            "retired"
+                          ]
+                        },
+                        "secretVersion": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": 0
+                        },
+                        "lastTestedAt": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "lastTestStatus": {
+                          "type": "string",
+                          "enum": [
+                            "success",
+                            "failed"
+                          ],
+                          "nullable": true
+                        },
+                        "lastTestError": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "activatedAt": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "drainUntil": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "retiredAt": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "updatedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "espId",
+                        "name",
+                        "provider",
+                        "connectionType",
+                        "host",
+                        "port",
+                        "secure",
+                        "hasPassword",
+                        "status",
+                        "secretVersion"
+                      ]
+                    },
+                    "setup": {
+                      "type": "object",
+                      "properties": {
+                        "domain": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "done",
+                                "skipped",
+                                "failed"
+                              ]
+                            },
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "key_invalid",
+                                "permission_missing",
+                                "provider_limit",
+                                "provider_unavailable",
+                                "setup_failed",
+                                "dns_zone_not_found",
+                                "dns_records_incomplete",
+                                "domain_not_ready",
+                                "configured_manually",
+                                "public_url_required",
+                                "not_requested",
+                                "dns_hosted_elsewhere"
+                              ]
+                            },
+                            "permission": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status"
+                          ]
+                        },
+                        "bounceDomain": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "done",
+                                "skipped",
+                                "failed"
+                              ]
+                            },
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "key_invalid",
+                                "permission_missing",
+                                "provider_limit",
+                                "provider_unavailable",
+                                "setup_failed",
+                                "dns_zone_not_found",
+                                "dns_records_incomplete",
+                                "domain_not_ready",
+                                "configured_manually",
+                                "public_url_required",
+                                "not_requested",
+                                "dns_hosted_elsewhere"
+                              ]
+                            },
+                            "permission": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status"
+                          ]
+                        },
+                        "bounceNotifications": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "done",
+                                "skipped",
+                                "failed"
+                              ]
+                            },
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "key_invalid",
+                                "permission_missing",
+                                "provider_limit",
+                                "provider_unavailable",
+                                "setup_failed",
+                                "dns_zone_not_found",
+                                "dns_records_incomplete",
+                                "domain_not_ready",
+                                "configured_manually",
+                                "public_url_required",
+                                "not_requested",
+                                "dns_hosted_elsewhere"
+                              ]
+                            },
+                            "permission": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status"
+                          ]
+                        },
+                        "dnsRecords": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "done",
+                                "skipped",
+                                "failed"
+                              ]
+                            },
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "key_invalid",
+                                "permission_missing",
+                                "provider_limit",
+                                "provider_unavailable",
+                                "setup_failed",
+                                "dns_zone_not_found",
+                                "dns_records_incomplete",
+                                "domain_not_ready",
+                                "configured_manually",
+                                "public_url_required",
+                                "not_requested",
+                                "dns_hosted_elsewhere"
+                              ]
+                            },
+                            "permission": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status"
+                          ]
+                        },
+                        "domainAuthentication": {
+                          "type": "object",
+                          "properties": {
+                            "domain": {
+                              "type": "string"
+                            },
+                            "provider": {
+                              "type": "string",
+                              "enum": [
+                                "smtp",
+                                "sendgrid",
+                                "mailgun",
+                                "postmark",
+                                "ses",
+                                "resend"
+                              ]
+                            },
+                            "spf": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "pass",
+                                    "warn",
+                                    "fail"
+                                  ]
+                                },
+                                "message": {
+                                  "type": "string"
+                                },
+                                "record": {
+                                  "type": "string",
+                                  "nullable": true
+                                },
+                                "host": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "message",
+                                "record",
+                                "host"
+                              ]
+                            },
+                            "dkim": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "pass",
+                                    "warn",
+                                    "fail"
+                                  ]
+                                },
+                                "message": {
+                                  "type": "string"
+                                },
+                                "record": {
+                                  "type": "string",
+                                  "nullable": true
+                                },
+                                "selector": {
+                                  "type": "string",
+                                  "nullable": true
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "message",
+                                "record",
+                                "selector"
+                              ]
+                            },
+                            "dmarc": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "pass",
+                                    "warn",
+                                    "fail"
+                                  ]
+                                },
+                                "message": {
+                                  "type": "string"
+                                },
+                                "record": {
+                                  "type": "string",
+                                  "nullable": true
+                                },
+                                "policy": {
+                                  "type": "string",
+                                  "nullable": true
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "message",
+                                "record",
+                                "policy"
+                              ]
+                            },
+                            "records": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "TXT",
+                                      "CNAME",
+                                      "MX"
+                                    ]
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "value": {
+                                    "type": "string",
+                                    "nullable": true
+                                  },
+                                  "purpose": {
+                                    "type": "string"
+                                  },
+                                  "present": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "name",
+                                  "value",
+                                  "purpose",
+                                  "present"
+                                ]
+                              }
+                            },
+                            "providerConsoleUrl": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "checkedAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "domain",
+                            "provider",
+                            "spf",
+                            "dkim",
+                            "dmarc",
+                            "records",
+                            "providerConsoleUrl",
+                            "checkedAt"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "domain",
+                        "bounceDomain",
+                        "bounceNotifications",
+                        "dnsRecords",
+                        "domainAuthentication"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "esp",
+                    "setup"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`credential_ambiguous`: the request sent more than one credential (for example an API key and a bearer token). Send exactly one."
+          },
+          "403": {
+            "description": "403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "422",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "502",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userAccessToken": []
+          },
+          {
+            "dashboardSession": []
+          },
+          {
+            "dashboardSecureSession": []
+          },
+          {
+            "dashboardHostSession": []
+          },
+          {
+            "organizationApiKey": []
+          }
+        ]
+      }
+    },
+    "/organizations/{organizationId}/esps/{espId}/key": {
+      "put": {
+        "description": "Also moves an SMTP ESP to an API key. Amazon SES only for now. SendLit sends over SMTP with a password derived from the key, and keeps the key, encrypted, for setup and domain checks; neither is returned. The key is checked first: 422 `esp_key_invalid` or 502 `esp_provider_unavailable`, and nothing is saved. Setup then registers the From domain, sets a bounce domain and connects bounce notifications. A step that fails is reported in `setup` and does not fail the request. The ESP returns to draft until it is tested and activated again. 422 `from_email_missing` when the ESP has no From address.\n\n**Authentication:** Requires a user OAuth access token or dashboard session, or a scoped organization API key. The caller must also have the required organization role or key scope.",
+        "summary": "Replace an organization-owned ESP's provider API key",
+        "tags": [
+          "Organizations"
+        ],
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "espId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "credentials": {
+                    "discriminator": {
+                      "propertyName": "provider"
+                    },
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "provider": {
+                            "type": "string",
+                            "enum": [
+                              "ses"
+                            ]
+                          },
+                          "accessKeyId": {
+                            "type": "string",
+                            "pattern": "^AKIA[A-Z0-9]{12,124}$",
+                            "description": "ID of a long-lived IAM access key (`AKIA…`). SES's SMTP interface refuses temporary keys (`ASIA…`)."
+                          },
+                          "secretAccessKey": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z0-9/+=]{20,128}$"
+                          },
+                          "region": {
+                            "type": "string",
+                            "pattern": "^(?!cn-)[a-z]{2}(?:-[a-z]+)+-\\d{1,2}$",
+                            "description": "AWS region, e.g. `eu-west-1`"
+                          }
+                        },
+                        "required": [
+                          "provider",
+                          "accessKeyId",
+                          "secretAccessKey",
+                          "region"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "credentials"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "esp": {
+                      "type": "object",
+                      "properties": {
+                        "espId": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "provider": {
+                          "type": "string"
+                        },
+                        "connectionType": {
+                          "type": "string",
+                          "enum": [
+                            "smtp",
+                            "api_key"
+                          ]
+                        },
+                        "host": {
+                          "type": "string"
+                        },
+                        "port": {
+                          "type": "number"
+                        },
+                        "secure": {
+                          "type": "boolean"
+                        },
+                        "username": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "hasPassword": {
+                          "type": "boolean"
+                        },
+                        "hasManagementCredentials": {
+                          "type": "boolean"
+                        },
+                        "fromName": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "fromEmail": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "replyTo": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "maxSendRate": {
+                          "type": "number",
+                          "nullable": true
+                        },
+                        "dailySendLimit": {
+                          "type": "integer",
+                          "nullable": true
+                        },
+                        "sentToday": {
+                          "type": "integer",
+                          "nullable": true
+                        },
+                        "warmup": {
+                          "type": "object",
+                          "properties": {
+                            "targetDailyVolume": {
+                              "type": "integer"
+                            },
+                            "startedAt": {
+                              "type": "string"
+                            },
+                            "day": {
+                              "type": "integer"
+                            },
+                            "totalDays": {
+                              "type": "integer"
+                            },
+                            "todayLimit": {
+                              "type": "integer"
+                            },
+                            "complete": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "targetDailyVolume",
+                            "startedAt",
+                            "day",
+                            "totalDays",
+                            "todayLimit",
+                            "complete"
+                          ],
+                          "nullable": true
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "draft",
+                            "active",
+                            "suspended",
+                            "draining",
+                            "retired"
+                          ]
+                        },
+                        "secretVersion": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": 0
+                        },
+                        "lastTestedAt": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "lastTestStatus": {
+                          "type": "string",
+                          "enum": [
+                            "success",
+                            "failed"
+                          ],
+                          "nullable": true
+                        },
+                        "lastTestError": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "activatedAt": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "drainUntil": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "retiredAt": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "updatedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "espId",
+                        "name",
+                        "provider",
+                        "connectionType",
+                        "host",
+                        "port",
+                        "secure",
+                        "hasPassword",
+                        "status",
+                        "secretVersion"
+                      ]
+                    },
+                    "setup": {
+                      "type": "object",
+                      "properties": {
+                        "domain": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "done",
+                                "skipped",
+                                "failed"
+                              ]
+                            },
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "key_invalid",
+                                "permission_missing",
+                                "provider_limit",
+                                "provider_unavailable",
+                                "setup_failed",
+                                "dns_zone_not_found",
+                                "dns_records_incomplete",
+                                "domain_not_ready",
+                                "configured_manually",
+                                "public_url_required",
+                                "not_requested",
+                                "dns_hosted_elsewhere"
+                              ]
+                            },
+                            "permission": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status"
+                          ]
+                        },
+                        "bounceDomain": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "done",
+                                "skipped",
+                                "failed"
+                              ]
+                            },
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "key_invalid",
+                                "permission_missing",
+                                "provider_limit",
+                                "provider_unavailable",
+                                "setup_failed",
+                                "dns_zone_not_found",
+                                "dns_records_incomplete",
+                                "domain_not_ready",
+                                "configured_manually",
+                                "public_url_required",
+                                "not_requested",
+                                "dns_hosted_elsewhere"
+                              ]
+                            },
+                            "permission": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status"
+                          ]
+                        },
+                        "bounceNotifications": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "done",
+                                "skipped",
+                                "failed"
+                              ]
+                            },
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "key_invalid",
+                                "permission_missing",
+                                "provider_limit",
+                                "provider_unavailable",
+                                "setup_failed",
+                                "dns_zone_not_found",
+                                "dns_records_incomplete",
+                                "domain_not_ready",
+                                "configured_manually",
+                                "public_url_required",
+                                "not_requested",
+                                "dns_hosted_elsewhere"
+                              ]
+                            },
+                            "permission": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status"
+                          ]
+                        },
+                        "dnsRecords": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "done",
+                                "skipped",
+                                "failed"
+                              ]
+                            },
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "key_invalid",
+                                "permission_missing",
+                                "provider_limit",
+                                "provider_unavailable",
+                                "setup_failed",
+                                "dns_zone_not_found",
+                                "dns_records_incomplete",
+                                "domain_not_ready",
+                                "configured_manually",
+                                "public_url_required",
+                                "not_requested",
+                                "dns_hosted_elsewhere"
+                              ]
+                            },
+                            "permission": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status"
+                          ]
+                        },
+                        "domainAuthentication": {
+                          "type": "object",
+                          "properties": {
+                            "domain": {
+                              "type": "string"
+                            },
+                            "provider": {
+                              "type": "string",
+                              "enum": [
+                                "smtp",
+                                "sendgrid",
+                                "mailgun",
+                                "postmark",
+                                "ses",
+                                "resend"
+                              ]
+                            },
+                            "spf": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "pass",
+                                    "warn",
+                                    "fail"
+                                  ]
+                                },
+                                "message": {
+                                  "type": "string"
+                                },
+                                "record": {
+                                  "type": "string",
+                                  "nullable": true
+                                },
+                                "host": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "message",
+                                "record",
+                                "host"
+                              ]
+                            },
+                            "dkim": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "pass",
+                                    "warn",
+                                    "fail"
+                                  ]
+                                },
+                                "message": {
+                                  "type": "string"
+                                },
+                                "record": {
+                                  "type": "string",
+                                  "nullable": true
+                                },
+                                "selector": {
+                                  "type": "string",
+                                  "nullable": true
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "message",
+                                "record",
+                                "selector"
+                              ]
+                            },
+                            "dmarc": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "pass",
+                                    "warn",
+                                    "fail"
+                                  ]
+                                },
+                                "message": {
+                                  "type": "string"
+                                },
+                                "record": {
+                                  "type": "string",
+                                  "nullable": true
+                                },
+                                "policy": {
+                                  "type": "string",
+                                  "nullable": true
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "message",
+                                "record",
+                                "policy"
+                              ]
+                            },
+                            "records": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "TXT",
+                                      "CNAME",
+                                      "MX"
+                                    ]
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "value": {
+                                    "type": "string",
+                                    "nullable": true
+                                  },
+                                  "purpose": {
+                                    "type": "string"
+                                  },
+                                  "present": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "name",
+                                  "value",
+                                  "purpose",
+                                  "present"
+                                ]
+                              }
+                            },
+                            "providerConsoleUrl": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "checkedAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "domain",
+                            "provider",
+                            "spf",
+                            "dkim",
+                            "dmarc",
+                            "records",
+                            "providerConsoleUrl",
+                            "checkedAt"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "domain",
+                        "bounceDomain",
+                        "bounceNotifications",
+                        "dnsRecords",
+                        "domainAuthentication"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "esp",
+                    "setup"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`credential_ambiguous`: the request sent more than one credential (for example an API key and a bearer token). Send exactly one."
+          },
+          "403": {
+            "description": "403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "409",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "422",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "502",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userAccessToken": []
+          },
+          {
+            "dashboardSession": []
+          },
+          {
+            "dashboardSecureSession": []
+          },
+          {
+            "dashboardHostSession": []
+          },
+          {
+            "organizationApiKey": []
+          }
+        ]
+      }
+    },
+    "/organizations/{organizationId}/esps/{espId}/setup": {
+      "post": {
+        "description": "Safe to repeat: it creates what is missing and leaves the rest alone. Use it after fixing a permission or changing the From domain. With `addDnsRecords`, it also creates the missing DNS records when Route 53 in the same AWS account hosts the domain; the key needs the Route 53 permissions in the guide. 409 `esp_not_connected_with_key` for an ESP that uses SMTP credentials.\n\n**Authentication:** Requires a user OAuth access token or dashboard session, or a scoped organization API key. The caller must also have the required organization role or key scope.",
+        "summary": "Run provider setup again for an organization-owned ESP",
+        "tags": [
+          "Organizations"
+        ],
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "espId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "addDnsRecords": {
+                    "type": "boolean",
+                    "description": "Also create the missing DNS records, when Route 53 in the same AWS account hosts the domain. Existing records are never changed."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "domain": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "done",
+                            "skipped",
+                            "failed"
+                          ]
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "key_invalid",
+                            "permission_missing",
+                            "provider_limit",
+                            "provider_unavailable",
+                            "setup_failed",
+                            "dns_zone_not_found",
+                            "dns_records_incomplete",
+                            "domain_not_ready",
+                            "configured_manually",
+                            "public_url_required",
+                            "not_requested",
+                            "dns_hosted_elsewhere"
+                          ]
+                        },
+                        "permission": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status"
+                      ]
+                    },
+                    "bounceDomain": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "done",
+                            "skipped",
+                            "failed"
+                          ]
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "key_invalid",
+                            "permission_missing",
+                            "provider_limit",
+                            "provider_unavailable",
+                            "setup_failed",
+                            "dns_zone_not_found",
+                            "dns_records_incomplete",
+                            "domain_not_ready",
+                            "configured_manually",
+                            "public_url_required",
+                            "not_requested",
+                            "dns_hosted_elsewhere"
+                          ]
+                        },
+                        "permission": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status"
+                      ]
+                    },
+                    "bounceNotifications": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "done",
+                            "skipped",
+                            "failed"
+                          ]
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "key_invalid",
+                            "permission_missing",
+                            "provider_limit",
+                            "provider_unavailable",
+                            "setup_failed",
+                            "dns_zone_not_found",
+                            "dns_records_incomplete",
+                            "domain_not_ready",
+                            "configured_manually",
+                            "public_url_required",
+                            "not_requested",
+                            "dns_hosted_elsewhere"
+                          ]
+                        },
+                        "permission": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status"
+                      ]
+                    },
+                    "dnsRecords": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "done",
+                            "skipped",
+                            "failed"
+                          ]
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "key_invalid",
+                            "permission_missing",
+                            "provider_limit",
+                            "provider_unavailable",
+                            "setup_failed",
+                            "dns_zone_not_found",
+                            "dns_records_incomplete",
+                            "domain_not_ready",
+                            "configured_manually",
+                            "public_url_required",
+                            "not_requested",
+                            "dns_hosted_elsewhere"
+                          ]
+                        },
+                        "permission": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status"
+                      ]
+                    },
+                    "domainAuthentication": {
+                      "type": "object",
+                      "properties": {
+                        "domain": {
+                          "type": "string"
+                        },
+                        "provider": {
+                          "type": "string",
+                          "enum": [
+                            "smtp",
+                            "sendgrid",
+                            "mailgun",
+                            "postmark",
+                            "ses",
+                            "resend"
+                          ]
+                        },
+                        "spf": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "pass",
+                                "warn",
+                                "fail"
+                              ]
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "record": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "host": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "message",
+                            "record",
+                            "host"
+                          ]
+                        },
+                        "dkim": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "pass",
+                                "warn",
+                                "fail"
+                              ]
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "record": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "selector": {
+                              "type": "string",
+                              "nullable": true
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "message",
+                            "record",
+                            "selector"
+                          ]
+                        },
+                        "dmarc": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "pass",
+                                "warn",
+                                "fail"
+                              ]
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "record": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "policy": {
+                              "type": "string",
+                              "nullable": true
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "message",
+                            "record",
+                            "policy"
+                          ]
+                        },
+                        "records": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "TXT",
+                                  "CNAME",
+                                  "MX"
+                                ]
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "value": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "purpose": {
+                                "type": "string"
+                              },
+                              "present": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "name",
+                              "value",
+                              "purpose",
+                              "present"
+                            ]
+                          }
+                        },
+                        "providerConsoleUrl": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "checkedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "domain",
+                        "provider",
+                        "spf",
+                        "dkim",
+                        "dmarc",
+                        "records",
+                        "providerConsoleUrl",
+                        "checkedAt"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "domain",
+                    "bounceDomain",
+                    "bounceNotifications",
+                    "dnsRecords",
+                    "domainAuthentication"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`credential_ambiguous`: the request sent more than one credential (for example an API key and a bearer token). Send exactly one."
+          },
+          "403": {
+            "description": "403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "409",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "422",
             "content": {
               "application/json": {
                 "schema": {
@@ -25854,6 +29604,13 @@
                     "provider": {
                       "type": "string"
                     },
+                    "connectionType": {
+                      "type": "string",
+                      "enum": [
+                        "smtp",
+                        "api_key"
+                      ]
+                    },
                     "host": {
                       "type": "string"
                     },
@@ -25980,6 +29737,7 @@
                     "espId",
                     "name",
                     "provider",
+                    "connectionType",
                     "host",
                     "port",
                     "secure",
@@ -26050,7 +29808,7 @@
         ]
       },
       "patch": {
-        "description": "Changing `host`, `port` or `secure` while a password is saved needs `password` in the same request (an empty string clears it); otherwise 422 `esp_password_required`. A saved password is never sent to a server it wasn't entered for.\n\n**Authentication:** Requires a user OAuth access token or dashboard session, or a scoped organization API key. The caller must also have the required organization role or key scope.",
+        "description": "Changing `host`, `port` or `secure` while a password is saved needs `password` in the same request (an empty string clears it); otherwise 422 `esp_password_required`. A saved password is never sent to a server it wasn't entered for. For an ESP connected with an API key (`connectionType: api_key`), changing the provider or any SMTP field needs all of `host`, `port`, `secure`, `username` and `password`; that removes the key and switches the ESP to SMTP. Otherwise 422 `esp_managed_by_key`.\n\n**Authentication:** Requires a user OAuth access token or dashboard session, or a scoped organization API key. The caller must also have the required organization role or key scope.",
         "summary": "Update an organization-owned ESP configuration",
         "tags": [
           "Organizations"
@@ -26190,6 +29948,13 @@
                     "provider": {
                       "type": "string"
                     },
+                    "connectionType": {
+                      "type": "string",
+                      "enum": [
+                        "smtp",
+                        "api_key"
+                      ]
+                    },
                     "host": {
                       "type": "string"
                     },
@@ -26316,6 +30081,7 @@
                     "espId",
                     "name",
                     "provider",
+                    "connectionType",
                     "host",
                     "port",
                     "secure",
@@ -26744,6 +30510,13 @@
                     "provider": {
                       "type": "string"
                     },
+                    "connectionType": {
+                      "type": "string",
+                      "enum": [
+                        "smtp",
+                        "api_key"
+                      ]
+                    },
                     "host": {
                       "type": "string"
                     },
@@ -26870,6 +30643,7 @@
                     "espId",
                     "name",
                     "provider",
+                    "connectionType",
                     "host",
                     "port",
                     "secure",
@@ -27018,6 +30792,13 @@
                     "provider": {
                       "type": "string"
                     },
+                    "connectionType": {
+                      "type": "string",
+                      "enum": [
+                        "smtp",
+                        "api_key"
+                      ]
+                    },
                     "host": {
                       "type": "string"
                     },
@@ -27144,6 +30925,7 @@
                     "espId",
                     "name",
                     "provider",
+                    "connectionType",
                     "host",
                     "port",
                     "secure",
@@ -27274,6 +31056,13 @@
                     "provider": {
                       "type": "string"
                     },
+                    "connectionType": {
+                      "type": "string",
+                      "enum": [
+                        "smtp",
+                        "api_key"
+                      ]
+                    },
                     "host": {
                       "type": "string"
                     },
@@ -27400,6 +31189,7 @@
                     "espId",
                     "name",
                     "provider",
+                    "connectionType",
                     "host",
                     "port",
                     "secure",
@@ -27576,6 +31366,13 @@
                     "provider": {
                       "type": "string"
                     },
+                    "connectionType": {
+                      "type": "string",
+                      "enum": [
+                        "smtp",
+                        "api_key"
+                      ]
+                    },
                     "host": {
                       "type": "string"
                     },
@@ -27702,6 +31499,7 @@
                     "espId",
                     "name",
                     "provider",
+                    "connectionType",
                     "host",
                     "port",
                     "secure",
@@ -27792,7 +31590,7 @@
     },
     "/organizations/{organizationId}/esps/{espId}/management-credentials": {
       "put": {
-        "description": "Lets teams register their own sending domains on this mailbox. Amazon SES only for now (422 `provider_domain_unsupported` otherwise). The credential is encrypted at rest and never returned; the ESP shows `hasManagementCredentials`.\n\n**Authentication:** Requires a user OAuth access token or dashboard session, or a scoped organization API key. The caller must also have the required organization role or key scope.",
+        "description": "Lets teams register their own sending domains on this mailbox. Amazon SES only for now (422 `provider_domain_unsupported` otherwise). The credential is encrypted at rest and never returned; the ESP shows `hasManagementCredentials`. 409 `esp_managed_by_key` for an ESP connected with an API key: replace that key instead.\n\n**Authentication:** Requires a user OAuth access token or dashboard session, or a scoped organization API key. The caller must also have the required organization role or key scope.",
         "summary": "Store a shared ESP's provider API credential",
         "tags": [
           "Organizations"
@@ -27860,6 +31658,13 @@
                     "provider": {
                       "type": "string"
                     },
+                    "connectionType": {
+                      "type": "string",
+                      "enum": [
+                        "smtp",
+                        "api_key"
+                      ]
+                    },
                     "host": {
                       "type": "string"
                     },
@@ -27986,6 +31791,7 @@
                     "espId",
                     "name",
                     "provider",
+                    "connectionType",
                     "host",
                     "port",
                     "secure",
@@ -28020,6 +31826,24 @@
           },
           "404": {
             "description": "404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "409",
             "content": {
               "application/json": {
                 "schema": {
@@ -28074,7 +31898,7 @@
         ]
       },
       "delete": {
-        "description": "409 `esp_management_credentials_in_use` while teams' own sending domains are registered through the mailbox: remove those first.\n\n**Authentication:** Requires a user OAuth access token or dashboard session, or a scoped organization API key. The caller must also have the required organization role or key scope.",
+        "description": "409 `esp_management_credentials_in_use` while teams' own sending domains are registered through the mailbox: remove those first. 409 `esp_managed_by_key` for an ESP connected with an API key.\n\n**Authentication:** Requires a user OAuth access token or dashboard session, or a scoped organization API key. The caller must also have the required organization role or key scope.",
         "summary": "Remove a shared ESP's provider API credential",
         "tags": [
           "Organizations"
@@ -28113,6 +31937,13 @@
                     },
                     "provider": {
                       "type": "string"
+                    },
+                    "connectionType": {
+                      "type": "string",
+                      "enum": [
+                        "smtp",
+                        "api_key"
+                      ]
                     },
                     "host": {
                       "type": "string"
@@ -28240,6 +32071,7 @@
                     "espId",
                     "name",
                     "provider",
+                    "connectionType",
                     "host",
                     "port",
                     "secure",

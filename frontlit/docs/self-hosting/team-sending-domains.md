@@ -54,6 +54,14 @@ cover the older Pinpoint Email API; that's expected.
 4. Copy the **Access key ID** and **Secret access key**. AWS shows the secret
    only once.
 
+<Callout type="info">
+
+A mailbox [connected with an access key](/docs/email-marketing/connect-your-esp#shared-mailboxes-whose-teams-use-their-own-domains)
+already has one, so skip this page's key: give that key the wider policy
+instead. The steps below are for mailboxes that use SMTP credentials.
+
+</Callout>
+
 ## Store it on the shared mailbox
 
 In SendLit, open **Organizations → Delivery**, the Amazon SES mailbox's

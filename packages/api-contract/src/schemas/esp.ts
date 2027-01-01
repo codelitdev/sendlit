@@ -86,6 +86,9 @@ export const espConfigSchema = z.object({
   // Plain string, not the enum — the DB column is unconstrained text and
   // validated on write (see `upsertEspConfigBodySchema`).
   provider: z.string(),
+  /** `api_key`: SendLit runs the SMTP connection from the provider's API key,
+   * so host, port, username, password and TLS can't be edited on their own. */
+  connectionType: z.enum(["smtp", "api_key"]),
   host: z.string(),
   port: z.number(),
   secure: z.boolean(),
@@ -182,6 +185,100 @@ export const updateEspConfigBodySchema = z
     message: "At least one field is required",
   });
 
+/** Providers SendLit can set up from an API key. The rest use SMTP. */
+export const apiKeyProviders = ["ses"] as const;
+
+/** An AWS region with an `amazonaws.com` endpoint, such as `eu-west-1`. The
+ * value becomes part of a hostname, so nothing else may get through. China
+ * regions use another domain that the bounce webhook doesn't accept. */
+const AWS_REGION = /^(?!cn-)[a-z]{2}(?:-[a-z]+)+-\d{1,2}$/;
+
+export const espKeyCredentialsSchema = z.discriminatedUnion("provider", [
+  z.object({
+    provider: z.literal("ses"),
+    accessKeyId: z
+      .string()
+      .trim()
+      .regex(/^AKIA[A-Z0-9]{12,124}$/)
+      .describe(
+        "ID of a long-lived IAM access key (`AKIA…`). SES's SMTP interface refuses temporary keys (`ASIA…`).",
+      ),
+    secretAccessKey: z
+      .string()
+      .trim()
+      .regex(/^[A-Za-z0-9/+=]{20,128}$/),
+    region: z
+      .string()
+      .trim()
+      .regex(AWS_REGION)
+      .describe("AWS region, e.g. `eu-west-1`"),
+  }),
+]);
+
+export type EspKeyCredentials = z.infer<typeof espKeyCredentialsSchema>;
+
+const addDnsRecordsSchema = z
+  .boolean()
+  .optional()
+  .describe(
+    "Also create the missing DNS records, when Route 53 in the same AWS account hosts the domain. Existing records are never changed.",
+  );
+
+export const runEspSetupBodySchema = z
+  .object({ addDnsRecords: addDnsRecordsSchema })
+  .optional();
+
+export type RunEspSetupInput = NonNullable<z.infer<typeof runEspSetupBodySchema>>;
+
+export const connectEspBodySchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  fromName: z.string().optional(),
+  /** Required: setup registers its domain with the provider. */
+  fromEmail: z.string().email().max(MAX_EMAIL_LENGTH),
+  replyTo: z.string().email().optional(),
+  credentials: espKeyCredentialsSchema,
+  addDnsRecords: addDnsRecordsSchema,
+});
+
+export type ConnectEspInput = z.infer<typeof connectEspBodySchema>;
+
+export const replaceEspKeyBodySchema = z.object({
+  credentials: espKeyCredentialsSchema,
+});
+
+export const espSetupErrorCodes = [
+  "key_invalid",
+  "permission_missing",
+  "provider_limit",
+  "provider_unavailable",
+  "setup_failed",
+  "dns_zone_not_found",
+  "dns_records_incomplete",
+] as const;
+
+const espSetupStepSchema = z.object({
+  status: z.enum(["done", "skipped", "failed"]),
+  /** Failed: one of `espSetupErrorCodes`. Skipped: `domain_not_ready` (the
+   * domain step failed), `configured_manually` (bounce notifications were
+   * already set up by hand), `public_url_required` (SendLit has no public
+   * HTTPS address), `not_requested` (SendLit can add the DNS records, but
+   * wasn't asked to) or `dns_hosted_elsewhere` (it can't). */
+  code: z
+    .enum([
+      ...espSetupErrorCodes,
+      "domain_not_ready",
+      "configured_manually",
+      "public_url_required",
+      "not_requested",
+      "dns_hosted_elsewhere",
+    ])
+    .optional(),
+  /** The provider permission the key lacks, with `permission_missing`. */
+  permission: z.string().optional(),
+});
+
+export type EspSetupStep = z.infer<typeof espSetupStepSchema>;
+
 export const testEspConfigBodySchema = z.object({
   to: z.string().email().optional(),
 });
@@ -231,6 +328,38 @@ export const domainAuthenticationSchema = z.object({
 });
 
 export type DomainAuthentication = z.infer<typeof domainAuthenticationSchema>;
+
+/** What setup did at the provider, and the DNS records still to add. */
+export const espSetupResultSchema = z.object({
+  domain: espSetupStepSchema,
+  bounceDomain: espSetupStepSchema,
+  bounceNotifications: espSetupStepSchema,
+  /** `done`: all found, or just added; new ones take a while to be found. */
+  dnsRecords: espSetupStepSchema,
+  domainAuthentication: domainAuthenticationSchema,
+});
+
+export type EspSetupResult = z.infer<typeof espSetupResultSchema>;
+
+export const espConnectionResultSchema = z.object({
+  esp: espConfigSchema,
+  setup: espSetupResultSchema,
+});
+
+export const dnsHostQuerySchema = z.object({
+  domain: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .max(253)
+    .regex(/^[a-z0-9_-]+(\.[a-z0-9_-]+)+$/),
+});
+
+export const dnsHostSchema = z.object({
+  domain: z.string(),
+  /** `null` when it is another host, or unknown. */
+  host: z.enum(["route53"]).nullable(),
+});
 
 export const domainAuthenticationQuerySchema = z.object({
   dkimSelector: z

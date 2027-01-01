@@ -5,13 +5,14 @@
     "lib": ["dom", "es2017"],
     "strict": true,
     "jsx": "react-jsx",
+    "types": ["bun"],
     "module": "esnext",
     "moduleResolution": "bundler",
     "target": "es2017",
     "skipLibCheck": true,
-    "baseUrl": ".",
+    "noUncheckedSideEffectImports": false,
     "paths": {
-      "@/*": ["src/*"]
+      "@/*": ["./src/*"]
     },
     "allowSyntheticDefaultImports": true
   },

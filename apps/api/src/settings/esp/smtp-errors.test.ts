@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { explainSmtpError } from "./smtp-errors";
+import { explainSmtpError, isFatalEspError } from "./smtp-errors";
 
 const wrongVersion = {
   code: "ESOCKET",
@@ -27,5 +27,30 @@ describe("explainSmtpError", () => {
     expect(explainSmtpError(wrongVersion, { port: 465, secure: false })).toBe(
       wrongVersion.message,
     );
+  });
+});
+
+describe("isFatalEspError", () => {
+  const smtp = (responseCode: number, text: string) =>
+    Object.assign(new Error(`${responseCode} ${text}`), { responseCode });
+
+  it("blames the account, not the recipient, for its own refusals", () => {
+    for (const error of [
+      smtp(535, "Authentication Credentials Invalid"),
+      smtp(530, "Authentication required"),
+      smtp(554, "Message rejected: Configuration set sendlit-x does not exist"),
+      smtp(
+        554,
+        "Access denied: User arn:x is not authorized to perform ses:SendRawEmail",
+      ),
+      smtp(554, "Message rejected: Email address is not verified."),
+    ]) {
+      expect(isFatalEspError(error)).toBe(true);
+    }
+  });
+
+  it("leaves recipient refusals and throttling alone", () => {
+    expect(isFatalEspError(smtp(550, "No such user"))).toBe(false);
+    expect(isFatalEspError(smtp(454, "Throttling failure"))).toBe(false);
   });
 });

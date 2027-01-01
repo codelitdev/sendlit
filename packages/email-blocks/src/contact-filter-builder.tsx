@@ -1,8 +1,25 @@
 "use client";
 
-import { ChartPie, Filter, Save, Search, Trash2, X } from "lucide-react";
+import {
+  ChartPie,
+  Circle,
+  CircleDot,
+  Filter,
+  Save,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react";
 import { type FormEvent, useMemo, useState } from "react";
 import { Button } from "./components/ui/button";
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "./components/ui/command";
 import {
   Dialog,
   DialogContent,
@@ -32,13 +49,26 @@ export interface ContactFilterOption {
   value: string;
   label: string;
   disabled?: boolean;
+  /** Shown beside the option in a `search` input, e.g. a contact count. */
+  hint?: string;
+}
+
+/** A tag to offer in the tag filter. `GET /tags` returns this shape. */
+export interface ContactFilterTagOption {
+  tag: string;
+  contactCount?: number;
 }
 
 export interface ContactFilterValueInput {
-  type: "text" | "date" | "select" | "none";
+  /** `search` is a `select` with a search box, for long lists. */
+  type: "text" | "date" | "select" | "search" | "none";
   label?: string;
   placeholder?: string;
   options?: ContactFilterOption[];
+  /** Shown by a `search` input when no option matches. */
+  emptyLabel?: string;
+  /** Shown by a `search` input under its first 100 matches when there are more. */
+  moreLabel?: (hiddenCount: number) => string;
   dateValueFormat?: "date" | "timestamp";
 }
 
@@ -59,6 +89,9 @@ export interface ContactFilterBuilderProps {
   value: ContactFilterWithAggregator;
   onChange: (value: ContactFilterWithAggregator) => void;
   filterDefinitions?: ContactFilterDefinition[];
+  /** The team's tags. Turns the text box of the `tag` filter, built-in or from
+   * `filterDefinitions`, into a searchable list. Pass `[]` while they load. */
+  tagOptions?: ContactFilterTagOption[];
   segments?: ContactFilterSegment[];
   selectedSegmentId?: string;
   onSegmentSelect?: (segment: ContactFilterSegment) => void;
@@ -157,6 +190,44 @@ const defaultFilterDefinitions: ContactFilterDefinition[] = [
   },
 ];
 
+/** The host's filters, or the built-in ones, with a searchable tag list when the
+ * host passes its tags. */
+export function resolveFilterDefinitions(
+  filterDefinitions: ContactFilterDefinition[] = defaultFilterDefinitions,
+  tagOptions?: ContactFilterTagOption[],
+): ContactFilterDefinition[] {
+  if (!tagOptions) return filterDefinitions;
+  return filterDefinitions.map((definition) => {
+    const input = definition.valueInput;
+    // A host that chose another input for its tags keeps it.
+    if (definition.name !== "tag" || (input && input.type !== "text")) {
+      return definition;
+    }
+    const isBuiltIn = filterDefinitions === defaultFilterDefinitions;
+    return {
+      ...definition,
+      valueInput: {
+        ...input,
+        type: "search",
+        placeholder: (!isBuiltIn && input?.placeholder) || "Search tags",
+        emptyLabel: input?.emptyLabel ?? "No tags found.",
+        moreLabel:
+          input?.moreLabel ??
+          ((hiddenCount) =>
+            `${hiddenCount.toLocaleString()} more. Keep typing to narrow the list.`),
+        options: tagOptions
+          // A filter can't match an empty tag.
+          .filter(({ tag }) => tag)
+          .map(({ tag, contactCount }) => ({
+            value: tag,
+            label: tag,
+            hint: contactCount?.toLocaleString(),
+          })),
+      },
+    };
+  });
+}
+
 function emptyFilter(definition: ContactFilterDefinition): ContactFilterCondition {
   return {
     name: definition.name,
@@ -224,6 +295,101 @@ function filterValueLabel(
   return filter.value ?? "";
 }
 
+/** Rendering thousands of options makes typing lag. */
+const MAX_SHOWN_OPTIONS = 100;
+
+/** The options to show for a search, exact matches first, and how many more match. */
+export function matchingOptions(
+  options: ContactFilterOption[] = [],
+  search: string,
+): { shown: ContactFilterOption[]; hiddenCount: number } {
+  const query = search.trim().toLowerCase();
+  const isExact = (option: ContactFilterOption) =>
+    option.label.trim().toLowerCase() === query;
+  const matches = options.filter((option) =>
+    option.label.toLowerCase().includes(query),
+  );
+  const sorted = [
+    ...matches.filter(isExact),
+    ...matches.filter((option) => !isExact(option)),
+  ];
+  return {
+    shown: sorted.slice(0, MAX_SHOWN_OPTIONS),
+    hiddenCount: Math.max(0, sorted.length - MAX_SHOWN_OPTIONS),
+  };
+}
+
+function SearchInput({
+  input,
+  value,
+  onChange,
+  label,
+}: {
+  input: ContactFilterValueInput;
+  value?: string;
+  onChange: (value: string) => void;
+  label: string;
+}) {
+  const [search, setSearch] = useState("");
+  const { shown, hiddenCount } = matchingOptions(input.options, search);
+
+  function updateSearch(next: string) {
+    setSearch(next);
+    // Never leave a value picked that the list no longer shows.
+    if (
+      value &&
+      !matchingOptions(input.options, next).shown.some(
+        (option) => option.value === value,
+      )
+    ) {
+      onChange("");
+    }
+  }
+
+  return (
+    <Command shouldFilter={false} label={label} className="h-auto border">
+      <CommandInput
+        placeholder={input.placeholder}
+        value={search}
+        onValueChange={updateSearch}
+      />
+      <CommandList className="max-h-48">
+        <CommandEmpty>{input.emptyLabel}</CommandEmpty>
+        {shown.length > 0 && (
+          <CommandGroup>
+            {shown.map((option) => (
+              <CommandItem
+                key={option.value}
+                // cmdk trims values; quoting keeps " vip" and "vip" apart.
+                value={JSON.stringify(option.value)}
+                aria-checked={option.value === value}
+                disabled={option.disabled}
+                onSelect={() => onChange(option.value)}
+              >
+                {/* Radio marks: one value per filter. */}
+                {option.value === value ? (
+                  <CircleDot className="size-4 text-primary" />
+                ) : (
+                  <Circle className="size-4 text-muted-foreground" />
+                )}
+                <span className="min-w-0 flex-1 break-words">{option.label}</span>
+                {option.hint && (
+                  <span className="text-xs text-muted-foreground">{option.hint}</span>
+                )}
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
+        {hiddenCount > 0 && input.moreLabel && (
+          <p className="px-3 pb-2 text-xs text-muted-foreground">
+            {input.moreLabel(hiddenCount)}
+          </p>
+        )}
+      </CommandList>
+    </Command>
+  );
+}
+
 function ValueInput({
   definition,
   filter,
@@ -239,6 +405,17 @@ function ValueInput({
 
   if (input.type === "none") {
     return null;
+  }
+
+  if (input.type === "search") {
+    return (
+      <SearchInput
+        input={input}
+        value={filter.value}
+        onChange={onChange}
+        label={label}
+      />
+    );
   }
 
   if (input.type === "select") {
@@ -315,6 +492,7 @@ export function ContactFilterBuilder({
   value,
   onChange,
   filterDefinitions,
+  tagOptions,
   segments,
   selectedSegmentId = "",
   onSegmentSelect,
@@ -349,7 +527,10 @@ export function ContactFilterBuilder({
 }: ContactFilterBuilderProps) {
   const filters = value?.filters ?? [];
   const aggregator = value?.aggregator ?? "or";
-  const definitions = filterDefinitions ?? defaultFilterDefinitions;
+  const definitions = useMemo(
+    () => resolveFilterDefinitions(filterDefinitions, tagOptions),
+    [filterDefinitions, tagOptions],
+  );
   const defaultDefinition = definitions[0] ?? defaultFilterDefinitions[0];
   const [filterOpen, setFilterOpen] = useState(false);
   const [segmentOpen, setSegmentOpen] = useState(false);

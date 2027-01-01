@@ -28,6 +28,7 @@ import {
 import { captureError } from "../observability";
 import logger from "../services/log";
 import { withoutProviderTracking } from "../settings/esp/provider-capabilities";
+import { isFatalEspError } from "../settings/esp/smtp-errors";
 import { trackingOriginForTeam } from "../settings/tracking-domain/queries";
 import { getTeam } from "../team/queries";
 import {
@@ -215,8 +216,13 @@ async function processTransactionalJob(job: Job, token?: string) {
       throw new DelayedError();
     }
     const responseCode = err?.responseCode;
+    // A revoked key or a missing permission is the ESP's problem: treating it
+    // as a bounce would suppress every recipient tried.
     const isPermanentRejection =
-      typeof responseCode === "number" && responseCode >= 500 && responseCode < 600;
+      typeof responseCode === "number" &&
+      responseCode >= 500 &&
+      responseCode < 600 &&
+      !isFatalEspError(err);
 
     const logContext = {
       error: err.message,

@@ -89,6 +89,7 @@ import {
   sendingOptionFor,
 } from "@/lib/delivery-source";
 import { useSegments } from "@/lib/use-segments";
+import { useTags } from "@/lib/use-tags";
 
 interface BroadcastMeta {
   title: string;
@@ -146,6 +147,7 @@ export default function BroadcastEditorPage({
   const router = useRouter();
   const { segmentProps, clearSelection } = useSegments(setError);
   const exclusionSegments = useSegments(setError);
+  const { tags } = useTags(setError);
 
   useSetBreadcrumb([
     { label: "Broadcasts", href: "/broadcasts" },
@@ -619,6 +621,7 @@ export default function BroadcastEditorPage({
                   }}
                   disabled={!editable}
                   {...segmentProps}
+                  tagOptions={tags}
                   count={audienceCount}
                   countLabel="recipients"
                 />
@@ -637,6 +640,7 @@ export default function BroadcastEditorPage({
                   }}
                   disabled={!editable}
                   {...exclusionSegments.segmentProps}
+                  tagOptions={tags}
                   defaultSegmentLabel="No one"
                   searchPlaceholder="Exclude by email"
                   searchAriaLabel="Exclude by email"

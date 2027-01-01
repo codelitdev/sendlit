@@ -1150,6 +1150,9 @@ export const espConfigs = pgTable(
     }),
     name: text("name").notNull(),
     provider: text("provider").notNull().default("smtp"),
+    /** `smtp`: the customer entered the SMTP settings. `api_key`: SendLit
+     * derived them from `encryptedManagementSecret` and owns them. */
+    connectionType: text("connection_type").notNull().default("smtp"),
     host: text("host").notNull(),
     port: integer("port").notNull().default(587),
     secure: boolean("secure").notNull().default(false),
@@ -1173,9 +1176,9 @@ export const espConfigs = pgTable(
      * confirmed. Providers like SES use random selectors that DNS can't list,
      * so it's remembered for later checks. */
     dkimSelector: text("dkim_selector"),
-    /** Organization ESPs only: an encrypted provider API credential (for
-     * SES, an access key and region) used to register teams' own sending
-     * domains. Separate from the SMTP secret, which can only send. */
+    /** An encrypted provider API credential (for SES, an access key and
+     * region), used for setup, domain checks and teams' own sending domains.
+     * Separate from the SMTP secret, the only one that sending reads. */
     encryptedManagementSecret: text("encrypted_management_secret"),
     status: text("status").notNull().default("draft"),
     secretVersion: integer("secret_version").notNull().default(1),
@@ -1201,6 +1204,10 @@ export const espConfigs = pgTable(
       "esp_configs_owner_check",
       sql`(${table.ownerScope} = 'organization' AND ${table.organizationId} IS NOT NULL AND ${table.teamId} IS NULL)
                 OR (${table.ownerScope} = 'team' AND ${table.organizationId} IS NULL AND ${table.teamId} IS NOT NULL)`,
+    ),
+    connectionTypeCheck: check(
+      "esp_configs_connection_type_check",
+      sql`${table.connectionType} IN ('smtp', 'api_key')`,
     ),
     statusCheck: check(
       "esp_configs_status_check",
@@ -2117,6 +2124,9 @@ export const espFeedbackConnections = pgTable(
     subscriptionConfirmedAt: timestamp("subscription_confirmed_at", {
       withTimezone: true,
     }),
+    // SES: the configuration set SendLit created to publish this
+    // connection's events. Named on every message. Null when set up by hand.
+    sesConfigurationSet: text("ses_configuration_set"),
     status: text("status").notNull().default("pending"),
     lastReceivedAt: timestamp("last_received_at", { withTimezone: true }),
     lastVerifiedAt: timestamp("last_verified_at", { withTimezone: true }),

@@ -20,6 +20,13 @@ SendLit suppresses an address after:
 Each ESP has its own webhook URL and secret. Changing the team's default ESP
 doesn't affect them.
 
+<Callout type="info">
+
+Amazon SES connected [with an access key](/docs/email-marketing/connect-your-esp#amazon-ses)
+needs none of this: SendLit sets up bounce notifications itself.
+
+</Callout>
+
 ## Open the delivery feedback settings
 
 - **Team ESPs:** go to **Settings → Email service providers (ESP)** and click

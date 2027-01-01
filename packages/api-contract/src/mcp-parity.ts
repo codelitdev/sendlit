@@ -81,6 +81,8 @@ const ORGANIZATION_KEYS =
   "Organization API key management is REST-only; MCP is team-scoped and never handles organization credentials.";
 const PROVISIONING =
   "Team provisioning authenticates with organization API keys; MCP is team-scoped and does not accept organization keys.";
+const ESP_KEYS =
+  "Provider API keys are entered in the dashboard or over REST only, so they never pass through an AI model's context. MCP can run setup again with run_esp_setup.";
 const ESP_LIFECYCLE =
   "ESP suspend and resume are operational lifecycle controls kept REST/dashboard-only; MCP exposes create, activate, test, retire and delete.";
 const DELIVERY_SELECTION =
@@ -205,6 +207,13 @@ export const mcpParityManifest: readonly McpParityManifestEntry[] = [
   // User-managed ESPs
   required("settings.esps.list", "list_esps", "read"),
   required("settings.esps.create", "create_esp", "write"),
+  restOnly(
+    "settings.esps.dnsHost",
+    "Tells the dashboard which IAM policy to show before a key exists; run_esp_setup reports the same in dnsRecords.",
+  ),
+  restOnly("settings.esps.connect", ESP_KEYS),
+  restOnly("settings.esps.replaceKey", ESP_KEYS),
+  required("settings.esps.setup", "run_esp_setup", "write"),
   required("settings.esps.get", "get_esp", "read"),
   required("settings.esps.update", "update_esp", "write"),
   required("settings.esps.remove", "delete_esp", "destructive"),
@@ -263,6 +272,9 @@ export const mcpParityManifest: readonly McpParityManifestEntry[] = [
   restOnly("organizations.enterTeam", ORGANIZATION_ADMIN),
   restOnly("organizations.listEsps", ORGANIZATION_ADMIN),
   restOnly("organizations.createEsp", ORGANIZATION_ADMIN),
+  restOnly("organizations.connectEsp", ORGANIZATION_ADMIN),
+  restOnly("organizations.replaceEspKey", ORGANIZATION_ADMIN),
+  restOnly("organizations.setupEsp", ORGANIZATION_ADMIN),
   restOnly("organizations.getEsp", ORGANIZATION_ADMIN),
   restOnly("organizations.updateEsp", ORGANIZATION_ADMIN),
   restOnly("organizations.testEsp", ORGANIZATION_ADMIN),

@@ -52,6 +52,33 @@ export function encryptManagementCredentials(
   return encryptSecret(JSON.stringify(credentials));
 }
 
+export function managementCredentialsOf(encrypted: string): SesManagementCredentials {
+  return JSON.parse(decryptSecret(encrypted)) as SesManagementCredentials;
+}
+
+/** The Easy DKIM CNAMEs SES expects. Empty for a domain signed with the
+ * customer's own key, whose record SES doesn't know. */
+export function sesDkimRecords(
+  domain: string,
+  dkim:
+    | {
+        Tokens?: string[];
+        SigningAttributesOrigin?: string;
+        SigningHostedZone?: string;
+      }
+    | undefined,
+): DomainDnsRecord[] {
+  if (dkim?.SigningAttributesOrigin === "EXTERNAL") return [];
+  // Some regions sign from their own zone.
+  const zone = dkim?.SigningHostedZone || "dkim.amazonses.com";
+  return (dkim?.Tokens ?? []).map((token) => ({
+    type: "CNAME",
+    name: `${token}._domainkey.${domain}`,
+    value: `${token}.${zone}`,
+    purpose: "dkim",
+  }));
+}
+
 function sesDkim(status: string | undefined): ProviderDomainState["dkim"] {
   if (status === "SUCCESS") return "verified";
   if (status === "FAILED") return "failed";
@@ -63,26 +90,26 @@ function sesState(
   domain: string,
   identity: {
     VerifiedForSendingStatus?: boolean;
-    DkimAttributes?: { Status?: string; Tokens?: string[] };
+    DkimAttributes?: {
+      Status?: string;
+      Tokens?: string[];
+      SigningAttributesOrigin?: string;
+      SigningHostedZone?: string;
+    };
   },
 ): ProviderDomainState {
   return {
     verified: identity.VerifiedForSendingStatus === true,
     dkim: sesDkim(identity.DkimAttributes?.Status),
-    records: (identity.DkimAttributes?.Tokens ?? []).map((token) => ({
-      type: "CNAME",
-      name: `${token}._domainkey.${domain}`,
-      value: `${token}.dkim.amazonses.com`,
-      purpose: "dkim",
-    })),
+    records: sesDkimRecords(domain, identity.DkimAttributes),
   };
 }
 
-export function sesAdapter(
+export function sesClient(
   credentials: SesManagementCredentials,
-  host: string,
-): DomainProviderAdapter {
-  const ses = new SESv2Client({
+  host = "",
+): SESv2Client {
+  return new SESv2Client({
     // An SES-compatible endpoint (e.g. LocalStack) instead of AWS.
     ...(process.env.SES_API_ENDPOINT ? { endpoint: process.env.SES_API_ENDPOINT } : {}),
     region: credentials.region || sesRegionOf(host),
@@ -91,6 +118,13 @@ export function sesAdapter(
       secretAccessKey: credentials.secretAccessKey,
     },
   });
+}
+
+export function sesAdapter(
+  credentials: SesManagementCredentials,
+  host: string,
+): DomainProviderAdapter {
+  const ses = sesClient(credentials, host);
   return {
     provider: "ses",
     async status(domain) {
@@ -144,8 +178,5 @@ export function domainProviderFor(esp: {
   if (!esp.encryptedManagementSecret) {
     throw new Error("esp_management_credentials_required");
   }
-  const credentials = JSON.parse(
-    decryptSecret(esp.encryptedManagementSecret),
-  ) as SesManagementCredentials;
-  return sesAdapter(credentials, esp.host);
+  return sesAdapter(managementCredentialsOf(esp.encryptedManagementSecret), esp.host);
 }

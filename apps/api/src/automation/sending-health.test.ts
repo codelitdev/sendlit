@@ -37,7 +37,6 @@ const generalSettings = await import("../settings/general/queries");
 const { getDueOngoingSequences } = await import("./queries");
 const {
   resetSendingHealthCacheForTests,
-  isFatalEspError,
   renderErrorReason,
   sendingBlockedReason,
   teamFixableSendingStop,
@@ -137,7 +136,6 @@ describe("auto-pause (#25)", () => {
     await processOngoingSequence(other.rows[0].id);
     const fatal = await sequenceById(other.sequenceRow.id);
     expect((fatal.report as any).autoPause.reason).toBe("esp_error");
-    expect(isFatalEspError(new Error("454 Throttling failure"))).toBe(false);
   });
 
   it("pauses on a footer settings error and keeps every recipient queued until resumed", async () => {

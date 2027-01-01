@@ -28,6 +28,7 @@ export function DnsRecordsTable({
   domain,
   hostDetail,
   missingValue,
+  missingLabel = "Not found",
 }: {
   records: DnsRecordRow[];
   domain: string;
@@ -35,6 +36,8 @@ export function DnsRecordsTable({
   hostDetail?: (record: DnsRecordRow, index: number) => ReactNode;
   /** What the value cell shows for a record without a value. */
   missingValue?: ReactNode;
+  /** The status of a record that isn't found. */
+  missingLabel?: string;
 }) {
   const example = records.find((record) => record.name !== domain);
   return (
@@ -84,7 +87,7 @@ export function DnsRecordsTable({
                   </TableCell>
                   <TableCell className="whitespace-normal px-4 py-3">
                     <Badge variant={record.present ? "success" : "outline"}>
-                      {record.present ? "Found" : "Not found"}
+                      {record.present ? "Found" : missingLabel}
                     </Badge>
                   </TableCell>
                 </TableRow>

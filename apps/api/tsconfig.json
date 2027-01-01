@@ -10,7 +10,6 @@
     "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true,
     "types": ["node", "bun"],
-    "baseUrl": ".",
     "paths": {
       "@/*": ["./src/*"]
     }

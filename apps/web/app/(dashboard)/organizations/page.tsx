@@ -41,6 +41,7 @@ import { DeleteConfirmationDialog } from "@/components/dashboard/delete-confirma
 import { EspApiKeyDialog } from "@/components/dashboard/esp-api-key-dialog";
 import { EspConfigurationDialog } from "@/components/dashboard/esp-configuration-dialog";
 import { EspFeedbackDialog } from "@/components/dashboard/esp-feedback-dialog";
+import { EspWizard } from "@/components/dashboard/esp-wizard";
 import { Loading } from "@/components/dashboard/loading";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { ScrollablePage } from "@/components/dashboard/scrollable-page";
@@ -120,7 +121,6 @@ import {
   createOrganizationBillingCheckout,
   createOrganizationBillingPlanChange,
   createOrganizationBillingPortal,
-  createOrganizationEsp,
   createOrganizationKey,
   createOrganizationSendingDomain,
   createOrganizationTeam,
@@ -1900,7 +1900,10 @@ function SharedEspsSection({
   onEspUpdated: (esp: EspConfig) => void;
   onEspDeleted: (espId: string) => void;
 }) {
-  const [editing, setEditing] = useState<EspConfig | null | undefined>(undefined);
+  const [editing, setEditing] = useState<EspConfig | null>(null);
+  const [wizardOpen, setWizardOpen] = useState(false);
+  /** The draft the wizard finishes, or null to add a new ESP. */
+  const [wizardEsp, setWizardEsp] = useState<EspConfig | null>(null);
   const [feedbackEsp, setFeedbackEsp] = useState<EspConfig | null>(null);
   const [apiKeyEsp, setApiKeyEsp] = useState<EspConfig | null>(null);
   const [testingId, setTestingId] = useState<string | null>(null);
@@ -1994,7 +1997,13 @@ function SharedEspsSection({
           </>
         }
         action={
-          <Button onClick={() => setEditing(null)} disabled={!sharedMailboxEnabled}>
+          <Button
+            onClick={() => {
+              setWizardEsp(null);
+              setWizardOpen(true);
+            }}
+            disabled={!sharedMailboxEnabled}
+          >
             <Plus className="size-4" />
             New shared ESP
           </Button>
@@ -2046,6 +2055,19 @@ function SharedEspsSection({
                   </TableCell>
                   <TableCell>
                     <div className="flex justify-end gap-1">
+                      {esp.status === "draft" && esp.connectionType === "api_key" && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          aria-label={`Continue setup of ${esp.name}`}
+                          onClick={() => {
+                            setWizardEsp(esp);
+                            setWizardOpen(true);
+                          }}
+                        >
+                          Continue setup
+                        </Button>
+                      )}
                       <IconButton
                         title="Edit shared ESP"
                         aria-label={`Edit ${esp.name}`}
@@ -2053,23 +2075,29 @@ function SharedEspsSection({
                       >
                         <Pencil className="size-4" />
                       </IconButton>
-                      <IconButton
-                        title="Send test email"
-                        aria-label={`Test ${esp.name}`}
-                        type="button"
-                        disabled={testingId === esp.espId}
-                        onClick={() => void test(esp.espId)}
-                      >
-                        <Send className="size-4" />
-                      </IconButton>
-                      {feedbackCapableProviders.includes(esp.provider) && (
-                        <IconButton
-                          title="Configure delivery feedback"
-                          aria-label={`Configure delivery feedback for ${esp.name}`}
-                          onClick={() => setFeedbackEsp(esp)}
-                        >
-                          <Mail className="size-4" />
-                        </IconButton>
+                      {!(
+                        esp.status === "draft" && esp.connectionType === "api_key"
+                      ) && (
+                        <>
+                          <IconButton
+                            title="Send test email"
+                            aria-label={`Test ${esp.name}`}
+                            type="button"
+                            disabled={testingId === esp.espId}
+                            onClick={() => void test(esp.espId)}
+                          >
+                            <Send className="size-4" />
+                          </IconButton>
+                          {feedbackCapableProviders.includes(esp.provider) && (
+                            <IconButton
+                              title="Configure delivery feedback"
+                              aria-label={`Configure delivery feedback for ${esp.name}`}
+                              onClick={() => setFeedbackEsp(esp)}
+                            >
+                              <Mail className="size-4" />
+                            </IconButton>
+                          )}
+                        </>
                       )}
                       {esp.status !== "retired" && (
                         <DropdownMenu>
@@ -2098,14 +2126,15 @@ function SharedEspsSection({
                                       : "Activate"}
                               </DropdownMenuItem>
                             )}
-                            {esp.provider === "ses" && (
-                              <DropdownMenuItem onSelect={() => setApiKeyEsp(esp)}>
-                                <KeyRound />
-                                {esp.hasManagementCredentials
-                                  ? "Amazon SES API key (stored)"
-                                  : "Amazon SES API key"}
-                              </DropdownMenuItem>
-                            )}
+                            {esp.provider === "ses" &&
+                              esp.connectionType === "smtp" && (
+                                <DropdownMenuItem onSelect={() => setApiKeyEsp(esp)}>
+                                  <KeyRound />
+                                  {esp.hasManagementCredentials
+                                    ? "Amazon SES API key (stored)"
+                                    : "Amazon SES API key"}
+                                </DropdownMenuItem>
+                              )}
                             {/* A never-activated draft is deleted; anything that
                                 has been live is retired and kept for its history
                                 (#12). A retired mailbox has nothing left to do. */}
@@ -2201,23 +2230,25 @@ function SharedEspsSection({
         </p>
       </CardContent>
       <EspConfigurationDialog
-        open={editing !== undefined}
-        esp={editing ?? null}
+        open={editing !== null}
+        esp={editing}
+        organizationId={organizationId}
+        onChanged={onChanged}
         onOpenChange={(open) => {
-          if (!open) setEditing(undefined);
+          if (!open) setEditing(null);
         }}
-        createTitle="New shared ESP"
-        createLabel="Create ESP"
-        saveLabel="Save ESP"
-        namePlaceholder="CourseLit delivery"
         onSubmit={async (input) => {
-          if (editing) {
+          if (editing)
             await updateOrganizationEsp(organizationId, editing.espId, input);
-          } else {
-            await createOrganizationEsp(organizationId, input);
-          }
           await onChanged();
         }}
+      />
+      <EspWizard
+        open={wizardOpen}
+        esp={wizardEsp}
+        organizationId={organizationId}
+        onOpenChange={setWizardOpen}
+        onChanged={onChanged}
       />
       <EspFeedbackDialog
         esp={feedbackEsp}

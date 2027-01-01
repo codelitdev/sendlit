@@ -8,6 +8,10 @@ const DNS_ATTEMPTS = 3;
 /** Answers that are definite: the record doesn't exist. Not retried. */
 const DEFINITE = new Set(["ENOTFOUND", "ENODATA", "NOTFOUND", "NODATA"]);
 
+/** DNS answered that there is no such record, rather than not answering. */
+export const isNoSuchRecord = (error: unknown): boolean =>
+  DEFINITE.has((error as { code?: string }).code ?? "");
+
 function withTimeout<T>(lookup: Promise<T>, timeoutMs: number): Promise<T> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error("dns_timeout")), timeoutMs);
@@ -45,7 +49,7 @@ export function freshDnsLookups(timeoutMs = DNS_ATTEMPT_TIMEOUT_MS) {
       try {
         return await withTimeout(query(new dns.Resolver()), timeoutMs);
       } catch (error) {
-        if (DEFINITE.has((error as { code?: string }).code ?? "")) throw error;
+        if (isNoSuchRecord(error)) throw error;
         lastError = error;
       }
     }
@@ -58,7 +62,34 @@ export function freshDnsLookups(timeoutMs = DNS_ATTEMPT_TIMEOUT_MS) {
       lookup((resolver) => resolver.resolveMx(absolute(name))),
     resolveCname: (name: string) =>
       lookup((resolver) => resolver.resolveCname(absolute(name))),
+    resolveNs: (name: string) =>
+      lookup((resolver) => resolver.resolveNs(absolute(name))),
   };
+}
+
+/** Labels a zone is looked for under, so a long name can't cause many lookups. */
+const MAX_ZONE_LABELS = 10;
+
+/** The zone that holds the domain's records, and who serves it: the closest
+ * name, from the domain up, with NS records. Null when it can't be told. */
+export async function findDnsZone(
+  domain: string,
+  {
+    resolveNs,
+  }: Pick<ReturnType<typeof freshDnsLookups>, "resolveNs"> = freshDnsLookups(),
+): Promise<{ zone: string; nameServers: string[] } | null> {
+  const labels = domain.split(".");
+  if (labels.length > MAX_ZONE_LABELS) return null;
+  for (let i = 0; i < labels.length - 1; i++) {
+    const zone = labels.slice(i).join(".");
+    try {
+      const nameServers = await resolveNs(zone);
+      if (nameServers.length > 0) return { zone, nameServers };
+    } catch (error) {
+      if (!isNoSuchRecord(error)) return null;
+    }
+  }
+  return null;
 }
 
 /** A fresh, bounded TXT lookup; see `freshDnsLookups`. */

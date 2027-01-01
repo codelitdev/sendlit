@@ -6,7 +6,7 @@
   "license": "AGPL-3.0-or-later",
   "scripts": {
     "prebuild": "codelit-billing generate --check --config billing.config.ts",
-    "build": "tsc --noEmit",
+    "build": "bun check",
     "dev": "bun --watch src/index.ts",
     "access-token": "bun scripts/token.ts",
     "billing": "bun scripts/billing.ts",
@@ -18,7 +18,7 @@
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
     "test": "bun test --parallel --timeout 20000 src",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "bun check",
     "check:auth-schema": "bun run build:deps && bun test --timeout 30000 src/auth/schema-drift.test.ts",
     "check:drift": "bun run billing:generate:check && bun run check:auth-schema",
     "test:conformance": "bun run build:deps && bun test --timeout 30000 src/platform-conformance.test.ts src/mcp/parity.test.ts",
@@ -29,7 +29,9 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.135.0",
+    "@aws-sdk/client-route-53": "3.1177.0",
     "@aws-sdk/client-sesv2": "3.1177.0",
+    "@aws-sdk/client-sns": "3.1177.0",
     "@better-auth/cimd": "1.7.22",
     "@better-auth/oauth-provider": "1.7.22",
     "@codelitdev/billing": "0.22.0",

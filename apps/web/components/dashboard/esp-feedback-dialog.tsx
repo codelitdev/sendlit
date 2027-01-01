@@ -274,6 +274,15 @@ export function EspFeedbackDialog({
               </a>
             </p>
 
+            {esp.connectionType === "api_key" && (
+              <p className="text-sm">
+                SendLit sets this up for ESPs connected with an API key. If something is
+                missing, edit the ESP and press{" "}
+                <span className="font-medium">Run setup again</span>. Change the topic
+                below only if you want to manage it yourself.
+              </p>
+            )}
+
             {connection && (
               <div className="space-y-1.5">
                 <Label>Webhook URL</Label>

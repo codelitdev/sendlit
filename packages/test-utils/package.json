@@ -10,7 +10,7 @@
     "./dom": "./src/dom.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "bun check"
   },
   "dependencies": {
     "@happy-dom/global-registrator": "21.0.4"

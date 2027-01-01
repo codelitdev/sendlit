@@ -1,5 +1,6 @@
 import { renderEmailToPlainText } from "@sendlit/email-editor";
 import type { SentMessageInfo } from "nodemailer";
+import { withSesConfigurationSet } from "../delivery-feedback/ses-configuration-set";
 import { captureError, captureEvent } from "../observability";
 import logger from "../services/log";
 import { assertMailingAddressConfigured } from "../settings/general/queries";
@@ -114,6 +115,9 @@ export async function sendMail({
       espConfigId,
       secretVersion,
     );
+    const sentHeaders = espConfigId
+      ? await withSesConfigurationSet(espConfigId, headers)
+      : headers;
     const releaseCapacity = espConfigId
       ? await acquireEspSendCapacity(espConfigId, purpose)
       : undefined;
@@ -126,7 +130,7 @@ export async function sendMail({
         html,
         text: text ?? renderEmailToPlainText(html),
         ...(replyTo ? { replyTo } : {}),
-        headers: transportHeaders(headers),
+        headers: transportHeaders(sentHeaders),
         messageId,
       });
     } catch (error) {
@@ -186,5 +190,6 @@ export async function sendTestMail({
     subject,
     html,
     text: renderEmailToPlainText(html),
+    headers: espConfigId ? await withSesConfigurationSet(espConfigId) : undefined,
   });
 }

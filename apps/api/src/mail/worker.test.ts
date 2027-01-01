@@ -232,6 +232,25 @@ describe("mail worker transactional processing", () => {
     await expect(isRecipientSuppressed(team.id, row.toEmail)).resolves.toBe(true);
   });
 
+  it("doesn't suppress recipients when the ESP's own key or setup is refused", async () => {
+    const { team } = await seedTeamAndContact(tdb);
+    for (const [responseCode, message] of [
+      [535, "Invalid login: 535 Authentication Credentials Invalid"],
+      [554, "554 Configuration set sendlit-whc_1 does not exist"],
+    ] as const) {
+      const row = await queuedEmail(team.id);
+      sendMailMock.mockRejectedValueOnce(
+        Object.assign(new Error(message), { responseCode }),
+      );
+      await expect(processor(job(row.id, 2))).rejects.toThrow(message);
+      await expect(getTransactionalEmailById(row.id)).resolves.toMatchObject({
+        status: "failed",
+        error: message,
+      });
+      await expect(isRecipientSuppressed(team.id, row.toEmail)).resolves.toBe(false);
+    }
+  });
+
   it("embeds tracking links that resolve against the tracking routes", async () => {
     const { team } = await seedTeamAndContact(tdb);
     const row = await queuedEmail(team.id, {
