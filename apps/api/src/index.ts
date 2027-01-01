@@ -9,6 +9,7 @@ import { createInitialOrganizationOwnerIfMissing } from "./bootstrap";
 import contactDeletionQueue from "./contacts/deletion-queue";
 import contactDeletionWorker from "./contacts/deletion-worker";
 import { checkDatabaseConnection, pool } from "./db/client";
+import { reportPendingMigrations } from "./db/pending-migrations";
 import {
   startDeliveryLifecycleJobs,
   stopDeliveryLifecycleJobs,
@@ -65,6 +66,10 @@ const port = process.env.PORT || 80;
 
 checkConfig()
   .then(checkDatabaseConnection)
+  .then(() => {
+    // Not awaited: a slow alert email must not delay startup.
+    void reportPendingMigrations(pool);
+  })
   .then(prepareBilling)
   .then(createInitialOrganizationOwnerIfMissing)
   .then(() => {

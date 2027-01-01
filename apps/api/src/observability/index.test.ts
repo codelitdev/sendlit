@@ -1,6 +1,6 @@
 import { describe, expect, it, mock } from "bun:test";
 import type { CaptureClient } from "@codelitdev/observability";
-import { getTeamId } from ".";
+import { databaseErrorCode, getTeamId } from ".";
 import { createSendLitObservability } from "./instance";
 
 function fakeClient() {
@@ -22,6 +22,15 @@ describe("SendLit observability", () => {
 
     expect(observability.enabled).toBe(false);
     expect(client.captureException).not.toHaveBeenCalled();
+  });
+
+  it("reads the database's own code from a wrapped query error", () => {
+    const failed = new Error("Failed query: insert into ...", {
+      cause: Object.assign(new Error("relation does not exist"), { code: "42P01" }),
+    });
+    expect(databaseErrorCode(failed)).toBe("42P01");
+    expect(databaseErrorCode(new Error("boom"))).toBeUndefined();
+    expect(databaseErrorCode(null)).toBeUndefined();
   });
 
   it("captures errors with allowlisted context only", () => {
