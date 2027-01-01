@@ -250,6 +250,13 @@ AES-256-GCM in `src/utils/secret-crypto.ts` and are never returned to clients.
 `/settings/esp` (singular) remains as a backward-compatible alias over the
 team's default user ESP.
 
+Amazon SES can also be connected with an IAM access key instead of SMTP
+credentials (`POST /settings/esps/connect`, `PUT .../:espId/key`,
+`POST .../:espId/setup`; the same three under `/organizations/:id/esps`).
+SendLit then derives the SMTP login itself and sets up the domain, bounce domain
+and SNS bounce notifications (`src/settings/esp/connect.ts`). See
+[ADR 0017](../../docs/decisions/0017-connect-esps-with-api-keys.md).
+
 Deleting an ESP never deletes delivery history. `DELETE /settings/esps/:espId`
 (and MCP `delete_esp`) answers `409` with a reason code when the ESP can't go:
 
@@ -379,7 +386,7 @@ missing value cannot expand to the client's complete capability set.
 MCP tools live in `src/mcp/tools/*` and cover contacts, templates, sequences,
 ESP settings (both the default-ESP singleton tools and the multi-ESP
 collection tools — `list_esps`/`create_esp`/`get_esp`/`update_esp`/
-`delete_esp`/`test_esp`), teams, API keys, and bounce/complaint delivery
+`delete_esp`/`test_esp`/`run_esp_setup`), teams, API keys, and bounce/complaint delivery
 feedback (`get_esp_feedback_connection`/`upsert_esp_feedback_connection`/
 `test_esp_feedback_connection`/`delete_esp_feedback_connection`,
 `list_delivery_events`/`get_delivery_event`,

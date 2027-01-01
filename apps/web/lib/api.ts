@@ -3,6 +3,7 @@ import {
   type AccountDeletionPreview,
   type BillingCatalogKey,
   type BillingPlan,
+  type ConnectEspInput,
   type ConsentEvent,
   type ContactDeletion,
   type ContactEvent,
@@ -12,6 +13,8 @@ import {
   type DeleteTagResult,
   type DeliveryOutcome,
   type DomainAuthentication,
+  type EspKeyCredentials,
+  type EspSetupResult,
   type EspWarmup,
   type EventDefinitionDetail,
   type ImportContactRow,
@@ -21,6 +24,7 @@ import {
   type PublishScope,
   type RenameTagResult,
   type Reputation,
+  type RunEspSetupInput,
   type SequenceDeletionPreview,
   type SequenceDeliveriesPage,
   type SequenceDeliveryOutcomeFilter,
@@ -878,6 +882,8 @@ export interface EspConfig {
   espId: string;
   name: string;
   provider: EspProvider;
+  /** `api_key`: SendLit runs the SMTP connection from the provider's key. */
+  connectionType: "smtp" | "api_key";
   host: string;
   port: number;
   secure: boolean;
@@ -955,6 +961,36 @@ export function updateEsp(
 ) {
   return unwrap<EspConfig>(
     client.settings.esps.update({ params: { espId }, body: patch }),
+  );
+}
+
+export type { ConnectEspInput, EspKeyCredentials, EspSetupResult };
+
+export type ConnectedEsp = { esp: EspConfig; setup: EspSetupResult };
+
+/** Creates an ESP from a provider API key and sets it up at the provider. */
+export function connectEsp(input: ConnectEspInput) {
+  return unwrap<ConnectedEsp>(client.settings.esps.connect({ body: input }));
+}
+
+/** Replaces an ESP's API key, or moves an SMTP ESP to one. */
+export function replaceEspKey(espId: string, credentials: EspKeyCredentials) {
+  return unwrap<ConnectedEsp>(
+    client.settings.esps.replaceKey({ params: { espId }, body: { credentials } }),
+  );
+}
+
+/** Whether SendLit could add the domain's DNS records itself. */
+export async function hasRoute53Dns(domain: string): Promise<boolean> {
+  const { host } = await unwrap<{ host: "route53" | null }>(
+    client.settings.esps.dnsHost({ query: { domain } }),
+  );
+  return host === "route53";
+}
+
+export function runEspSetup(espId: string, input: RunEspSetupInput = {}) {
+  return unwrap<EspSetupResult>(
+    client.settings.esps.setup({ params: { espId }, body: input }),
   );
 }
 
@@ -1608,6 +1644,35 @@ export function createOrganizationEsp(
     method: "POST",
     body: JSON.stringify(input),
   });
+}
+
+export function connectOrganizationEsp(organizationId: string, input: ConnectEspInput) {
+  return organizationRequest<ConnectedEsp>(
+    `/organizations/${organizationId}/esps/connect`,
+    { method: "POST", body: JSON.stringify(input) },
+  );
+}
+
+export function replaceOrganizationEspKey(
+  organizationId: string,
+  espId: string,
+  credentials: EspKeyCredentials,
+) {
+  return organizationRequest<ConnectedEsp>(
+    `/organizations/${organizationId}/esps/${espId}/key`,
+    { method: "PUT", body: JSON.stringify({ credentials }) },
+  );
+}
+
+export function runOrganizationEspSetup(
+  organizationId: string,
+  espId: string,
+  input: RunEspSetupInput = {},
+) {
+  return organizationRequest<EspSetupResult>(
+    `/organizations/${organizationId}/esps/${espId}/setup`,
+    { method: "POST", body: JSON.stringify(input) },
+  );
 }
 
 export function updateOrganizationEsp(

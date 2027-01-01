@@ -13,6 +13,14 @@ mock.module("./transport", () => ({
   getTeamTransport: getTeamTransportMock,
 }));
 
+const configurationSetMock = mock(async (_espConfigId: string, headers?: object) => ({
+  ...headers,
+  "X-SES-CONFIGURATION-SET": "sendlit-whc_1",
+}));
+mock.module("../delivery-feedback/ses-configuration-set", () => ({
+  withSesConfigurationSet: configurationSetMock,
+}));
+
 const acquireCapacityMock = mock(async () => async () => undefined);
 mock.module("./rate-limit", () => {
   class SendDeferredError extends Error {
@@ -148,6 +156,9 @@ describe("sendMail", () => {
 
     await sendMail(input);
     expect(acquireCapacityMock).toHaveBeenCalledWith("esp-internal", "transactional");
+    expect(espSendMail.mock.calls[0]?.[0]?.headers).toMatchObject({
+      "X-SES-CONFIGURATION-SET": "sendlit-whc_1",
+    });
 
     const deferred = await sendMail(input).catch((error) => error);
     expect(deferred.retryAfterMs).toBe(60_000);

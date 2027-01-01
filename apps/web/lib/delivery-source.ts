@@ -13,6 +13,18 @@ export function presentDeliverySourceError(error: string): string {
       return "Team-owned ESP delivery is disabled for this team. Choose the shared delivery source or ask an organization admin to change the policy.";
     case "esp_password_required":
       return "Enter the password again. It's needed when you change the host, port or TLS setting.";
+    case "esp_key_invalid":
+      return "Amazon SES doesn't accept this key. Check the access key ID, the secret and that the key is active in IAM.";
+    case "esp_provider_unavailable":
+      return "Couldn't reach Amazon SES to check the key. Check the region, then try again.";
+    case "from_email_missing":
+      return "Add a From email to this ESP first. Setup needs its domain.";
+    case "esp_managed_by_key":
+      return "This ESP is connected with an API key. To move it to SMTP, enter the host, port, username and password together.";
+    case "esp_not_connected_with_key":
+      return "This ESP uses SMTP credentials. Connect it with an API key to run setup.";
+    case "esp_management_credentials_in_use":
+      return "Teams' own sending domains use this key. Stop using those domains first.";
     case "content_held_for_review":
       return "This email is being reviewed by SendLit before it can be sent. We've emailed you; you can send it once it's approved, usually within a business day.";
     case "content_blocked":

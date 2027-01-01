@@ -35,6 +35,7 @@ import {
 } from "@/lib/api";
 import { ApiError } from "@/lib/api-client";
 import { espProviderLabel } from "@/lib/esp-providers";
+import { sendingDomainOf } from "@/lib/sending-domain";
 import { relativeTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
@@ -157,7 +158,7 @@ export function DomainAuthenticationDialog({
     return () => clearInterval(timer);
   }, [result]);
 
-  const domain = result?.domain ?? esp?.fromEmail?.split("@")[1] ?? "your domain";
+  const domain = result?.domain ?? sendingDomainOf(esp?.fromEmail) ?? "your domain";
   const provider = result ? espProviderLabel(result.provider) : "";
   const sections: Array<{ name: Section; check: CheckSummary }> = result
     ? [
@@ -272,7 +273,10 @@ function AuthSection({
 }) {
   const records = result.records.filter((record) => sectionOf(record) === name);
   const missing = records.filter((record) => !record.present).length;
-  const isSes = result.provider === "ses";
+  // With an API key, SendLit reads the real DKIM records from the provider.
+  // Without one, the user copies them there.
+  const known = records.length > 0 && records.every((record) => record.value);
+  const isSes = result.provider === "ses" && !known;
   const policy = name === "DMARC" ? result.dmarc.policy : null;
   const badge =
     check.status === "pass"
@@ -297,9 +301,11 @@ function AuthSection({
         : name === "DKIM"
           ? isSes
             ? `Amazon SES gives you three CNAME records for ${domain}. Copy each one from SES and add it at your DNS provider.`
-            : records.length > 0
-              ? `Copy the DKIM ${records.length === 1 ? "record" : "records"} from ${provider} and add ${records.length === 1 ? "it" : "them"} at your DNS provider.`
-              : "Publish your mail server's DKIM key as a TXT record, then enter its selector below to check it."
+            : known
+              ? `Add ${records.length === 1 ? "this record" : `these ${records.length} records`} at your DNS provider so ${provider} can sign mail for ${domain}.`
+              : records.length > 0
+                ? `Copy the DKIM ${records.length === 1 ? "record" : "records"} from ${provider} and add ${records.length === 1 ? "it" : "them"} at your DNS provider.`
+                : "Publish your mail server's DKIM key as a TXT record, then enter its selector below to check it."
           : "Add this record so inboxes know what to do with mail that fails SPF or DKIM. Start with p=none to monitor.";
 
   return (
@@ -376,7 +382,7 @@ function AuthSection({
           </p>
         )}
 
-        {name === "DKIM" && (
+        {name === "DKIM" && !(result.provider === "ses" && known) && (
           <SelectorField
             isSes={isSes}
             found={result.dkim.selector}

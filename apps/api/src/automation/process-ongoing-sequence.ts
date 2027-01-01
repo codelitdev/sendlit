@@ -38,6 +38,7 @@ import {
 } from "../sequences/content-versions";
 import logger from "../services/log";
 import { withoutProviderTracking } from "../settings/esp/provider-capabilities";
+import { isFatalEspError } from "../settings/esp/smtp-errors";
 import { trackingOriginForTeam } from "../settings/tracking-domain/queries";
 import { getTeam } from "../team/queries";
 import { TemplateValidationError } from "../templates/validation";
@@ -56,7 +57,6 @@ import {
 import { sequenceSendEarlyByMs } from "./send-timing";
 import {
   autoPauseSequence,
-  isFatalEspError,
   isSequencePaused,
   pauseIfUnhealthy,
   readSendingHealthConfig,

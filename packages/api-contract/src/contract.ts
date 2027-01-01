@@ -57,12 +57,19 @@ import {
   listDeliveryEventsQuerySchema,
 } from "./schemas/delivery-events";
 import {
+  connectEspBodySchema,
   createEspConfigBodySchema,
+  dnsHostQuerySchema,
+  dnsHostSchema,
   domainAuthenticationQuerySchema,
   domainAuthenticationSchema,
   espConfigSchema,
+  espConnectionResultSchema,
   espManagementCredentialsBodySchema,
+  espSetupResultSchema,
+  replaceEspKeyBodySchema,
   retireEspConfigBodySchema,
+  runEspSetupBodySchema,
   testEspConfigBodySchema,
   testEspConfigResponseSchema,
   updateEspConfigBodySchema,
@@ -1022,6 +1029,51 @@ const espCollectionContract = c.router(
       responses: { 201: espConfigSchema, 403: errorSchema },
       summary: "Create a user-managed ESP configuration",
     },
+    connect: {
+      method: "POST",
+      path: "/settings/esps/connect",
+      body: connectEspBodySchema,
+      responses: {
+        201: espConnectionResultSchema,
+        403: errorSchema,
+        422: errorSchema,
+        502: errorSchema,
+      },
+      summary: "Create a user-managed ESP from a provider API key",
+      description:
+        "Amazon SES only for now. SendLit sends over SMTP with a password derived from the key, and keeps the key, encrypted, for setup and domain checks; neither is returned. The key is checked first: 422 `esp_key_invalid` or 502 `esp_provider_unavailable`, and nothing is saved. Setup then registers the From domain, sets a bounce domain and connects bounce notifications. A step that fails is reported in `setup` and does not fail the request. The ESP starts as a draft: test it, then activate it.",
+    },
+    replaceKey: {
+      method: "PUT",
+      path: "/settings/esps/:espId/key",
+      body: replaceEspKeyBodySchema,
+      responses: {
+        200: espConnectionResultSchema,
+        403: errorSchema,
+        404: errorSchema,
+        409: errorSchema,
+        422: errorSchema,
+        502: errorSchema,
+      },
+      summary: "Replace a user-managed ESP's provider API key",
+      description:
+        "Also moves an SMTP ESP to an API key. Amazon SES only for now. SendLit sends over SMTP with a password derived from the key, and keeps the key, encrypted, for setup and domain checks; neither is returned. The key is checked first: 422 `esp_key_invalid` or 502 `esp_provider_unavailable`, and nothing is saved. Setup then registers the From domain, sets a bounce domain and connects bounce notifications. A step that fails is reported in `setup` and does not fail the request. The ESP returns to draft until it is tested and activated again. 422 `from_email_missing` when the ESP has no From address.",
+    },
+    setup: {
+      method: "POST",
+      path: "/settings/esps/:espId/setup",
+      body: runEspSetupBodySchema,
+      responses: {
+        200: espSetupResultSchema,
+        403: errorSchema,
+        404: errorSchema,
+        409: errorSchema,
+        422: errorSchema,
+      },
+      summary: "Run provider setup again for a user-managed ESP",
+      description:
+        "Safe to repeat: it creates what is missing and leaves the rest alone. Use it after fixing a permission or changing the From domain. With `addDnsRecords`, it also creates the missing DNS records when Route 53 in the same AWS account hosts the domain; the key needs the Route 53 permissions in the guide. 409 `esp_not_connected_with_key` for an ESP that uses SMTP credentials.",
+    },
     get: {
       method: "GET",
       path: "/settings/esps/:espId",
@@ -1046,7 +1098,7 @@ const espCollectionContract = c.router(
       },
       summary: "Update a user-managed ESP configuration",
       description:
-        "Changing `host`, `port` or `secure` while a password is saved needs `password` in the same request (an empty string clears it); otherwise 422 `esp_password_required`. A saved password is never sent to a server it wasn't entered for.",
+        "Changing `host`, `port` or `secure` while a password is saved needs `password` in the same request (an empty string clears it); otherwise 422 `esp_password_required`. A saved password is never sent to a server it wasn't entered for. For an ESP connected with an API key (`connectionType: api_key`), changing the provider or any SMTP field needs all of `host`, `port`, `secure`, `username` and `password`; that removes the key and switches the ESP to SMTP. Otherwise 422 `esp_managed_by_key`.",
     },
     remove: {
       method: "DELETE",
@@ -1060,6 +1112,15 @@ const espCollectionContract = c.router(
       summary: "Remove a user-managed ESP configuration",
       description:
         "Deletes an ESP that has never carried delivery history; delivery history is never deleted. Draft, paused, and completed sequences are detached first. 409 explains a blocked delete: `esp_is_default` (the team's live default; pick another default or retire it first), `delivery_source_in_use` (a sending sequence or broadcast, or queued email, needs it), or `esp_has_delivery_history` (transactional email, delivery feedback, or grants point at it; retire it instead).",
+    },
+    dnsHost: {
+      method: "GET",
+      path: "/settings/dns-host",
+      query: dnsHostQuerySchema,
+      responses: { 200: dnsHostSchema },
+      summary: "Check whether SendLit can add a domain's DNS records",
+      description:
+        "Looks up who hosts the domain's DNS. `route53` means SendLit can add the records itself, given a key of the same AWS account with the Route 53 permissions in the guide.",
     },
     domainAuthentication: {
       method: "GET",
@@ -1771,6 +1832,52 @@ const organizationsContract = c.router(
       },
       summary: "Create an organization-owned ESP configuration",
     },
+    connectEsp: {
+      method: "POST",
+      path: "/organizations/:organizationId/esps/connect",
+      body: connectEspBodySchema,
+      responses: {
+        201: espConnectionResultSchema,
+        403: errorSchema,
+        404: errorSchema,
+        422: errorSchema,
+        502: errorSchema,
+      },
+      summary: "Create an organization-owned ESP from a provider API key",
+      description:
+        "Amazon SES only for now. SendLit sends over SMTP with a password derived from the key, and keeps the key, encrypted, for setup and domain checks; neither is returned. The key is checked first: 422 `esp_key_invalid` or 502 `esp_provider_unavailable`, and nothing is saved. Setup then registers the From domain, sets a bounce domain and connects bounce notifications. A step that fails is reported in `setup` and does not fail the request. The ESP starts as a draft: test it, then activate it.",
+    },
+    replaceEspKey: {
+      method: "PUT",
+      path: "/organizations/:organizationId/esps/:espId/key",
+      body: replaceEspKeyBodySchema,
+      responses: {
+        200: espConnectionResultSchema,
+        403: errorSchema,
+        404: errorSchema,
+        409: errorSchema,
+        422: errorSchema,
+        502: errorSchema,
+      },
+      summary: "Replace an organization-owned ESP's provider API key",
+      description:
+        "Also moves an SMTP ESP to an API key. Amazon SES only for now. SendLit sends over SMTP with a password derived from the key, and keeps the key, encrypted, for setup and domain checks; neither is returned. The key is checked first: 422 `esp_key_invalid` or 502 `esp_provider_unavailable`, and nothing is saved. Setup then registers the From domain, sets a bounce domain and connects bounce notifications. A step that fails is reported in `setup` and does not fail the request. The ESP returns to draft until it is tested and activated again. 422 `from_email_missing` when the ESP has no From address.",
+    },
+    setupEsp: {
+      method: "POST",
+      path: "/organizations/:organizationId/esps/:espId/setup",
+      body: runEspSetupBodySchema,
+      responses: {
+        200: espSetupResultSchema,
+        403: errorSchema,
+        404: errorSchema,
+        409: errorSchema,
+        422: errorSchema,
+      },
+      summary: "Run provider setup again for an organization-owned ESP",
+      description:
+        "Safe to repeat: it creates what is missing and leaves the rest alone. Use it after fixing a permission or changing the From domain. With `addDnsRecords`, it also creates the missing DNS records when Route 53 in the same AWS account hosts the domain; the key needs the Route 53 permissions in the guide. 409 `esp_not_connected_with_key` for an ESP that uses SMTP credentials.",
+    },
     getEsp: {
       method: "GET",
       path: "/organizations/:organizationId/esps/:espId",
@@ -1794,7 +1901,7 @@ const organizationsContract = c.router(
       },
       summary: "Update an organization-owned ESP configuration",
       description:
-        "Changing `host`, `port` or `secure` while a password is saved needs `password` in the same request (an empty string clears it); otherwise 422 `esp_password_required`. A saved password is never sent to a server it wasn't entered for.",
+        "Changing `host`, `port` or `secure` while a password is saved needs `password` in the same request (an empty string clears it); otherwise 422 `esp_password_required`. A saved password is never sent to a server it wasn't entered for. For an ESP connected with an API key (`connectionType: api_key`), changing the provider or any SMTP field needs all of `host`, `port`, `secure`, `username` and `password`; that removes the key and switches the ESP to SMTP. Otherwise 422 `esp_managed_by_key`.",
     },
     testEsp: {
       method: "POST",
@@ -1882,11 +1989,12 @@ const organizationsContract = c.router(
         200: espConfigSchema,
         403: errorSchema,
         404: errorSchema,
+        409: errorSchema,
         422: errorSchema,
       },
       summary: "Store a shared ESP's provider API credential",
       description:
-        "Lets teams register their own sending domains on this mailbox. Amazon SES only for now (422 `provider_domain_unsupported` otherwise). The credential is encrypted at rest and never returned; the ESP shows `hasManagementCredentials`.",
+        "Lets teams register their own sending domains on this mailbox. Amazon SES only for now (422 `provider_domain_unsupported` otherwise). The credential is encrypted at rest and never returned; the ESP shows `hasManagementCredentials`. 409 `esp_managed_by_key` for an ESP connected with an API key: replace that key instead.",
     },
     removeEspManagementCredentials: {
       method: "DELETE",
@@ -1899,7 +2007,7 @@ const organizationsContract = c.router(
       },
       summary: "Remove a shared ESP's provider API credential",
       description:
-        "409 `esp_management_credentials_in_use` while teams' own sending domains are registered through the mailbox: remove those first.",
+        "409 `esp_management_credentials_in_use` while teams' own sending domains are registered through the mailbox: remove those first. 409 `esp_managed_by_key` for an ESP connected with an API key.",
     },
     getEspFeedback: {
       method: "GET",

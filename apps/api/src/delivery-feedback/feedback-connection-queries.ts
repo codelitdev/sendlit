@@ -198,8 +198,9 @@ function rotationPatch(
         }
       : {}),
     expectedTopicArn: topicArn,
+    // Setup saves the configuration set again once it publishes to the topic.
     ...(topicArn !== existing.expectedTopicArn
-      ? { subscriptionConfirmedAt: null }
+      ? { subscriptionConfirmedAt: null, sesConfigurationSet: null }
       : {}),
     // Re-saving a previously-erroring connection deserves a fresh
     // chance rather than staying flagged `error`.
@@ -207,6 +208,18 @@ function rotationPatch(
     lastErrorCode: null,
     updatedAt: new Date(),
   };
+}
+
+/** From now on, mail through the connection's ESP names this SES
+ * configuration set (see `withSesConfigurationSet`). */
+export async function saveSesConfigurationSet(
+  id: string,
+  configurationSet: string,
+): Promise<void> {
+  await db
+    .update(espFeedbackConnections)
+    .set({ sesConfigurationSet: configurationSet, updatedAt: new Date() })
+    .where(eq(espFeedbackConnections.id, id));
 }
 
 /** Backs the manual "test" action, which can't call the provider: checks

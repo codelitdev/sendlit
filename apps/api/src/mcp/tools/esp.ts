@@ -1,12 +1,14 @@
 import {
   domainAuthenticationQuerySchema,
   domainAuthenticationSchema,
+  espSetupResultSchema,
   MAX_EMAIL_LENGTH,
   upsertEspConfigBodySchema,
 } from "@sendlit/api-contract";
 import { z } from "zod";
 import { invalidateEspTransport, invalidateTeamTransport } from "../../mail/transport";
 import { warmupState } from "../../mail/warmup";
+import { espConnectErrorHttp, runEspSetup } from "../../settings/esp/connect";
 import { espDeleteBlockerMessage } from "../../settings/esp/delete-blockers";
 import {
   checkAndRememberDomainAuthentication,
@@ -38,6 +40,7 @@ function toPublicShape(config: EspConfig | null) {
     espId: config.espId,
     name: config.name,
     provider: config.provider,
+    connectionType: config.connectionType,
     host: config.host,
     port: config.port,
     secure: config.secure,
@@ -71,6 +74,13 @@ function lifecycleError(err: unknown): ToolError {
       reason: "esp_password_required",
       message:
         "Changing the host, port or TLS setting needs the password again: send `password` too.",
+    });
+  }
+  if (err instanceof Error && err.message === "esp_managed_by_key") {
+    return toolError("validation_failed", {
+      reason: "esp_managed_by_key",
+      message:
+        "This ESP is connected with an API key, so SendLit manages its SMTP settings. Replace the key in the dashboard, or send host, port, secure, username and password together to switch it to SMTP.",
     });
   }
   throw err;
@@ -407,6 +417,38 @@ export const espTools = (): SendLitMcpTool[] => [
           });
         }
         throw err;
+      }
+    },
+  }),
+
+  dedicatedTool({
+    name: "run_esp_setup",
+    title: "Run Sending Provider Setup",
+    operationId: "settings.esps.setup",
+    risk: "write",
+    description:
+      "For an ESP connected with an API key (connectionType api_key, Amazon SES only for now): registers the From domain with the provider, sets its bounce domain and connects bounce notifications, then returns each step's result and the DNS records to add. When Route 53 in the same AWS account hosts the domain (dnsRecords says not_requested), addDnsRecords also creates the missing records; ask the user first, since it changes their DNS. It never changes existing records. Safe to repeat, e.g. after a missing permission was granted. A failed step names the missing permission. API keys themselves are only entered in the dashboard.",
+    inputSchema: z.object({
+      espId: z.string().min(1),
+      addDnsRecords: z.boolean().optional(),
+    }),
+    outputSchema: espSetupResultSchema,
+    annotations: { idempotentHint: true, openWorldHint: true },
+    async handler({ context, args }) {
+      const config = await getEspConfigByEspId(context.teamId, args.espId);
+      if (!config) return notFound();
+      try {
+        return await runEspSetup(config, { addDnsRecords: args.addDnsRecords });
+      } catch (err) {
+        const mapped = espConnectErrorHttp(err);
+        if (!mapped) throw err;
+        return toolError(mapped.status === 409 ? "conflict" : "validation_failed", {
+          reason: mapped.body.error,
+          message:
+            mapped.body.error === "esp_not_connected_with_key"
+              ? "This ESP uses SMTP credentials. Add an API key in the dashboard first."
+              : "This ESP can't be set up: it is retired or has no From address.",
+        });
       }
     },
   }),
