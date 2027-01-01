@@ -161,7 +161,8 @@ export async function sendMail({
     throw error;
   }
 
-  logger.info({ to, subject, teamId }, "Mail sent");
+  // Logs ship to PostHog: never the recipient or the subject.
+  logger.info({ teamId }, "Mail sent");
   captureEvent({
     event: "email_sent",
     source: "mail.send",

@@ -172,7 +172,7 @@ async function sendOtpEmail(email: string, otp: string, type = "sign-in") {
   // Platform SMTP for login OTPs. Host is required; user/pass are optional so
   // auth-less sinks (Mailpit, local smtp4dev) work without dummy credentials.
   if (!process.env.EMAIL_HOST) {
-    logger.error({ email }, "Cannot send OTP email: SMTP is not configured");
+    logger.error("Cannot send OTP email: SMTP is not configured");
     return;
   }
 
