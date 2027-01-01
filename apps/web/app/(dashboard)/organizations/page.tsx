@@ -9,7 +9,6 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
-  Copy,
   Globe,
   KeyRound,
   LogIn,
@@ -37,6 +36,7 @@ import {
 import { toast } from "sonner";
 import { Banner } from "@/components/dashboard/banner";
 import { useSetBreadcrumb } from "@/components/dashboard/breadcrumb-context";
+import { CopyButton } from "@/components/dashboard/copy-button";
 import { DeleteConfirmationDialog } from "@/components/dashboard/delete-confirmation-dialog";
 import { EspApiKeyDialog } from "@/components/dashboard/esp-api-key-dialog";
 import { EspConfigurationDialog } from "@/components/dashboard/esp-configuration-dialog";
@@ -4895,7 +4895,6 @@ function CreateOrganizationKeyDialog({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<CreatedOrganizationApiKey | null>(null);
-  const [copied, setCopied] = useState(false);
   async function submit() {
     if (!name.trim() || scopes.length === 0) return;
     setSaving(true);
@@ -4918,7 +4917,6 @@ function CreateOrganizationKeyDialog({
       setCreated(null);
       setName("");
       setError(null);
-      setCopied(false);
       onOpenChange(openState);
       if (createdKey) void onCreated();
       return;
@@ -4945,18 +4943,8 @@ function CreateOrganizationKeyDialog({
             <Label>Organization key</Label>
             <div className="flex gap-2">
               <Input readOnly value={created.key} className="font-mono text-xs" />
-              <IconButton
-                title="Copy key"
-                aria-label="Copy organization key"
-                onClick={() => {
-                  navigator.clipboard.writeText(created.key);
-                  setCopied(true);
-                }}
-              >
-                <Copy className="size-4" />
-              </IconButton>
+              <CopyButton value={created.key} label="Copy organization key" />
             </div>
-            {copied && <p className="text-sm text-muted-foreground">Copied.</p>}
           </div>
         ) : (
           <div className="space-y-4">

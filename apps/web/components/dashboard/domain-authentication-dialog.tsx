@@ -39,8 +39,6 @@ import { sendingDomainOf } from "@/lib/sending-domain";
 import { relativeTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
-export { CopyButton } from "@/components/dashboard/dns-records-table";
-
 export type Status = DomainAuthentication["spf"]["status"];
 type DnsRecord = DomainAuthentication["records"][number];
 type Section = "SPF" | "DKIM" | "DMARC";

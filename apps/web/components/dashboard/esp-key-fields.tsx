@@ -7,7 +7,7 @@ import {
 } from "@sendlit/api-contract";
 import { ChevronRight, ExternalLink } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { CopyButton } from "@/components/dashboard/dns-records-table";
+import { CopyButton } from "@/components/dashboard/copy-button";
 import { Input } from "@/components/ui/codelit/input";
 import { Label } from "@/components/ui/codelit/label";
 import {

@@ -1,9 +1,8 @@
 "use client";
 
-import { Check, Copy } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
+import { CopyButton } from "@/components/dashboard/copy-button";
 import { Badge } from "@/components/ui/codelit/badge";
-import { IconButton } from "@/components/ui/codelit/icon-button";
 import {
   Table,
   TableBody,
@@ -115,28 +114,7 @@ function CopyableValue({ value, label }: { value: string; label: string }) {
   return (
     <div className="flex items-start gap-1.5">
       <span className="break-all font-mono text-xs leading-5">{value}</span>
-      <CopyButton value={value} label={label} />
+      <CopyButton value={value} label={label} className="-mt-0.5 shrink-0" />
     </div>
-  );
-}
-
-export function CopyButton({ value, label }: { value: string; label: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <IconButton
-      // Not a submit button: the ESP wizard shows this inside its form.
-      type="button"
-      title={copied ? "Copied" : "Copy"}
-      aria-label={label}
-      className="-mt-0.5 shrink-0"
-      onClick={() => {
-        void navigator.clipboard.writeText(value).then(() => {
-          setCopied(true);
-          setTimeout(() => setCopied(false), 1500);
-        });
-      }}
-    >
-      {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-    </IconButton>
   );
 }

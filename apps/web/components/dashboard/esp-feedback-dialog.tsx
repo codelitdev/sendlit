@@ -1,8 +1,9 @@
 "use client";
 
-import { CheckCircle2, Copy, ExternalLink, XCircle } from "lucide-react";
+import { CheckCircle2, ExternalLink, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Banner } from "@/components/dashboard/banner";
+import { CopyButton } from "@/components/dashboard/copy-button";
 import { DeleteConfirmationDialog } from "@/components/dashboard/delete-confirmation-dialog";
 import { Loading } from "@/components/dashboard/loading";
 import { Badge } from "@/components/ui/badge";
@@ -14,7 +15,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/codelit/dialog";
-import { IconButton } from "@/components/ui/codelit/icon-button";
 import { Input } from "@/components/ui/codelit/input";
 import { Label } from "@/components/ui/codelit/label";
 import {
@@ -139,7 +139,6 @@ export function EspFeedbackDialog({
     success: boolean;
     error?: string;
   } | null>(null);
-  const [copied, setCopied] = useState(false);
   const [disableConfirmationOpen, setDisableConfirmationOpen] = useState(false);
 
   useEffect(() => {
@@ -293,21 +292,12 @@ export function EspFeedbackDialog({
                     value={connection.webhookUrl}
                     className="font-mono text-xs"
                   />
-                  <IconButton
-                    type="button"
+                  <CopyButton
+                    value={connection.webhookUrl}
+                    label="Copy webhook URL"
                     variant="outline"
-                    title="Copy"
-                    aria-label="Copy webhook URL"
-                    onClick={() => {
-                      navigator.clipboard.writeText(connection.webhookUrl);
-                      setCopied(true);
-                      setTimeout(() => setCopied(false), 1500);
-                    }}
-                  >
-                    <Copy className="size-4" />
-                  </IconButton>
+                  />
                 </div>
-                {copied && <p className="text-xs text-muted-foreground">Copied.</p>}
                 <p className="text-xs text-muted-foreground">
                   {isSes ? (
                     <>

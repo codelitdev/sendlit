@@ -1,9 +1,10 @@
 "use client";
 
 import type { EventDefinition, EventPropertyType } from "@sendlit/email-blocks";
-import { Check, ChevronDown, Copy, Plus, Save, X } from "lucide-react";
+import { ChevronDown, Plus, Save, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Banner } from "@/components/dashboard/banner";
+import { CopyButton } from "@/components/dashboard/copy-button";
 import { Loading } from "@/components/dashboard/loading";
 import { Button } from "@/components/ui/codelit/button";
 import {
@@ -51,22 +52,6 @@ const TYPES: EventPropertyType[] = [
 ];
 
 type Row = { key: string; type: EventPropertyType; declared: boolean };
-
-export function CopyButton({ value, label }: { value: string; label: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <IconButton
-      aria-label={label}
-      onClick={() => {
-        void navigator.clipboard.writeText(value);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1500);
-      }}
-    >
-      {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
-    </IconButton>
-  );
-}
 
 function trackSnippet(name: string, rows: Row[]) {
   const properties = rows.length
